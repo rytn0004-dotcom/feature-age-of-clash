@@ -144,6 +144,76 @@ test('formation terrain flow: a clear unit passes while the next unit queues at 
   assert.equal(getFormationNarrowPassageTrafficScale('next', members, passage), 0);
 });
 
+
+test('formation terrain flow: only active occupants ahead hold an in-passage unit', () => {
+  const passage = {
+    x: 0,
+    z: 0,
+    directionX: 1,
+    directionZ: 0,
+    width: 1.8,
+    halfLength: 3,
+  };
+  const current = { id: 'middle', x: 0, z: 0 };
+  const behind = { id: 'behind', x: -1.5, z: 0 };
+  const ahead = { id: 'ahead', x: 1.5, z: 0 };
+
+  assert.equal(
+    getFormationNarrowPassageTrafficScale('middle', [behind, current], passage),
+    1,
+    'a unit behind the current member must not block its passage',
+  );
+  assert.equal(
+    getFormationNarrowPassageTrafficScale('middle', [behind, current, ahead], passage),
+    0,
+    'an active unit ahead consumes the one-unit corridor capacity',
+  );
+});
+
+test('formation terrain flow: lateral, invalid and abandoned members do not consume passage capacity', () => {
+  const passage = {
+    x: 0,
+    z: 0,
+    directionX: 1,
+    directionZ: 0,
+    width: 1.8,
+    halfLength: 3,
+  };
+  const current = { id: 'current', x: 0, z: 0 };
+  const irrelevantMembers = [
+    current,
+    { id: 'outside', x: 1, z: 5 },
+    { id: 'invalid', x: Number.NaN, z: 0 },
+    { id: 'abandoned', x: 1, z: 0, stuckDuration: FORMATION_REGROUP_ABANDON_STALL_SECONDS },
+  ];
+  assert.equal(getFormationNarrowPassageTrafficScale('current', irrelevantMembers, passage), 1);
+  assert.equal(getFormationNarrowPassageTrafficScale('missing', irrelevantMembers, passage), 1);
+});
+
+test('formation combat slots retain deterministic role ranks with large shuffled squads', () => {
+  const members = Array.from({ length: 160 }, (_, index) => ({
+    id: `melee-${String(index).padStart(3, '0')}`,
+    category: index % 4 === 0 ? 'ranged' as const : 'melee' as const,
+  }));
+  const input = {
+    unitId: 'melee-073',
+    members,
+    category: 'melee' as const,
+    groupOrigin: { x: 0, z: 0 },
+    memberPosition: { x: 0, z: 0 },
+    target: { x: 24, z: 7, radius: 0.5 },
+    attackRange: 1.8,
+    unitRadius: 0.4,
+  };
+  const first = getFormationTacticalSlot(input);
+  const second = getFormationTacticalSlot({ ...input, members: members.slice().reverse() });
+  assert.ok(first && second);
+  assert.equal(first.shieldWall, true);
+  assert.ok(Math.abs(first.x - second.x) < 1e-9);
+  assert.ok(Math.abs(first.z - second.z) < 1e-9);
+  assert.ok(Math.abs(first.lateralOffset - second.lateralOffset) < 1e-9);
+});
+
 test('formation terrain flow: exited and permanently unreachable units do not reserve passage capacity', () => {
   const passage = {
     x: 5,

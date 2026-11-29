@@ -299,64 +299,78 @@ export function getFormationNarrowPassageTrafficScale(
   members: readonly FormationTrafficMember[],
   passage: FormationNarrowPassage,
 ): number {
-  const activeMembers = members.filter(
-    (member) =>
+  // Find the caller's active position without creating a filtered roster.
+  // This function runs once per moving formation member, so temporary arrays
+  // here would multiply into per-frame O(groupSize²) allocations and scans.
+  let currentX = 0;
+  let currentZ = 0;
+  let foundCurrent = false;
+  for (const member of members) {
+    if (
+      member.id === memberId &&
       Number.isFinite(member.x) &&
       Number.isFinite(member.z) &&
       (!Number.isFinite(member.stuckDuration) ||
-        (member.stuckDuration as number) < FORMATION_REGROUP_ABANDON_STALL_SECONDS),
-  );
-  const current = activeMembers.find((member) => member.id === memberId);
-  if (!current) return 1;
+        (member.stuckDuration as number) < FORMATION_REGROUP_ABANDON_STALL_SECONDS)
+    ) {
+      currentX = member.x;
+      currentZ = member.z;
+      foundCurrent = true;
+      break;
+    }
+  }
+  if (!foundCurrent) return 1;
 
   const halfLength = Math.max(1.6, passage.halfLength);
   const corridorHalfWidth = Math.max(0.5, passage.width * 0.5 + 0.45);
   const lateralX = -passage.directionZ;
   const lateralZ = passage.directionX;
+  const currentDx = currentX - passage.x;
+  const currentDz = currentZ - passage.z;
+  const currentAlong = currentDx * passage.directionX + currentDz * passage.directionZ;
+  const currentLateral = currentDx * lateralX + currentDz * lateralZ;
+  const currentInside =
+    Math.abs(currentAlong) <= halfLength &&
+    Math.abs(currentLateral) <= corridorHalfWidth;
+  const capacity = Math.max(1, Math.floor((passage.width + 0.2) / 1.35));
 
-  const localPosition = (member: FormationTrafficMember) => {
+  // Count only active occupants in the corridor. Keep the original stable
+  // ordering rule for units already inside, including the 0.4m tie window.
+  let occupants = 0;
+  let unitsAhead = 0;
+  for (const member of members) {
+    if (
+      member.id === memberId ||
+      !Number.isFinite(member.x) ||
+      !Number.isFinite(member.z) ||
+      (Number.isFinite(member.stuckDuration) &&
+        (member.stuckDuration as number) >= FORMATION_REGROUP_ABANDON_STALL_SECONDS)
+    ) continue;
+
     const dx = member.x - passage.x;
     const dz = member.z - passage.z;
-    return {
-      along: dx * passage.directionX + dz * passage.directionZ,
-      lateral: dx * lateralX + dz * lateralZ,
-    };
-  };
+    const along = dx * passage.directionX + dz * passage.directionZ;
+    const lateral = dx * lateralX + dz * lateralZ;
+    if (Math.abs(along) > halfLength || Math.abs(lateral) > corridorHalfWidth) continue;
 
-  const currentLocal = localPosition(current);
-  const isInside = (member: FormationTrafficMember) => {
-    const local = localPosition(member);
-    return (
-      Math.abs(local.along) <= halfLength &&
-      Math.abs(local.lateral) <= corridorHalfWidth
-    );
-  };
-  const occupants = activeMembers.filter(
-    (member) => member.id !== current.id && isInside(member),
-  );
-  const capacity = Math.max(1, Math.floor((passage.width + 0.2) / 1.35));
-  const currentInside =
-    Math.abs(currentLocal.along) <= halfLength &&
-    Math.abs(currentLocal.lateral) <= corridorHalfWidth;
-
-  if (currentInside) {
-    const unitsAhead = occupants.filter((member) => {
-      const other = localPosition(member);
-      return (
-        other.along > currentLocal.along + 0.4 ||
-        (Math.abs(other.along - currentLocal.along) <= 0.4 && member.id < current.id)
-      );
-    }).length;
-    return unitsAhead >= capacity ? 0 : 1;
+    occupants++;
+    if (
+      currentInside &&
+      (along > currentAlong + 0.4 ||
+        (Math.abs(along - currentAlong) <= 0.4 && member.id < memberId))
+    ) {
+      unitsAhead++;
+    }
   }
 
-  const isQueuingAtEntrance =
-    currentLocal.along < -halfLength &&
-    currentLocal.along >= -halfLength - 3.8 &&
-    Math.abs(currentLocal.lateral) <= corridorHalfWidth + 3.0;
+  if (currentInside) return unitsAhead >= capacity ? 0 : 1;
 
-  if (isQueuingAtEntrance && occupants.length >= capacity) return 0;
-  return 1;
+  const isQueuingAtEntrance =
+    currentAlong < -halfLength &&
+    currentAlong >= -halfLength - 3.8 &&
+    Math.abs(currentLateral) <= corridorHalfWidth + 3.0;
+
+  return isQueuingAtEntrance && occupants >= capacity ? 0 : 1;
 }
 
 
@@ -440,16 +454,25 @@ export function getFormationTacticalSlot(
         : attackRange > 2.5 && (category === 'ranged' || category === 'special')
           ? 'backline'
           : 'frontline';
-  const shieldWall =
-    members.filter((member) => member.category === 'melee').length >= 2 &&
-    members.some((member) => member.category === 'ranged');
+  // Compute role composition and the stable ID rank in one pass. Tactical
+  // slots refresh when a target moves materially; sorting/copying the complete
+  // squad for every member at that moment created avoidable allocation bursts.
+  let meleeCount = 0;
+  let hasRanged = false;
+  let sameRoleMemberCount = 0;
+  let slotIndex = 0;
+  let foundUnit = false;
+  for (const member of members) {
+    if (member.category === 'melee') meleeCount++;
+    else if (member.category === 'ranged') hasRanged = true;
 
-  const sameRoleMembers = members
-    .filter((member) => member.category === category)
-    .slice()
-    .sort((a, b) => a.id.localeCompare(b.id));
-  const slotIndex = sameRoleMembers.findIndex((member) => member.id === unitId);
-  if (slotIndex < 0 || sameRoleMembers.length === 0) return null;
+    if (member.category !== category) continue;
+    sameRoleMemberCount++;
+    if (member.id === unitId) foundUnit = true;
+    else if (member.id.localeCompare(unitId) < 0) slotIndex++;
+  }
+  const shieldWall = meleeCount >= 2 && hasRanged;
+  if (!foundUnit || sameRoleMemberCount === 0) return null;
 
   let forwardX = target.x - groupOrigin.x;
   let forwardZ = target.z - groupOrigin.z;
@@ -488,13 +511,13 @@ export function getFormationTacticalSlot(
     baseDistance = targetRadius + Math.max(2.4, Math.min(role === 'siege' ? 14 : 11, preferredStandOff));
     baseDistance = Math.min(baseDistance, Math.max(targetRadius + 0.35, maxCenterDistance - 0.18));
     const spacing = role === 'siege' ? 2.3 : 1.85;
-    const centered = (slotIndex - (sameRoleMembers.length - 1) / 2) * spacing;
+    const centered = (slotIndex - (sameRoleMemberCount - 1) / 2) * spacing;
     const maxLateral = Math.sqrt(Math.max(0, maxCenterDistance ** 2 - baseDistance ** 2));
     lateralOffset = Math.max(-maxLateral, Math.min(maxLateral, centered));
   } else {
     // Mixed squads close infantry gaps so the front row acts as a screen for archers.
     const spacing = shieldWall ? 1.05 : 1.35;
-    const centered = (slotIndex - (sameRoleMembers.length - 1) / 2) * spacing;
+    const centered = (slotIndex - (sameRoleMemberCount - 1) / 2) * spacing;
     baseDistance = Math.min(baseDistance, Math.max(targetRadius + 0.25, maxCenterDistance - 0.2));
     const maxLateral = Math.sqrt(Math.max(0, maxCenterDistance ** 2 - baseDistance ** 2));
     lateralOffset = Math.max(-maxLateral, Math.min(maxLateral, centered));
