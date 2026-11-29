@@ -23,6 +23,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onEngineReady }) => {
   // Marquee selection box state
   const isMouseDownRef = useRef(false);
   const dragStartRef = useRef<{ x: number; y: number; shiftKey: boolean } | null>(null);
+  const marqueePointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const marqueeRafRef = useRef<number | null>(null);
+  const cancelPendingMarqueeFrame = () => {
+    if (marqueeRafRef.current !== null) {
+      window.cancelAnimationFrame(marqueeRafRef.current);
+      marqueeRafRef.current = null;
+    }
+  };
   const lastClickedUnitRef = useRef<{ id: string; defId: string; time: number } | null>(null);
   const lastHoverCheckRef = useRef(0);
   const wallPreviewPointerRef = useRef<{ clientX: number; clientY: number }>({ clientX: 0, clientY: 0 });
@@ -303,21 +311,28 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onEngineReady }) => {
   // Global pointer listeners fail-safe so dragging across HUD never loses marquee
   useEffect(() => {
     const handleGlobalPointerMove = (e: PointerEvent) => {
-      if (isMouseDownRef.current && dragStartRef.current) {
-        const startX = dragStartRef.current.x;
-        const startY = dragStartRef.current.y;
-        const curX = e.clientX;
-        const curY = e.clientY;
+      if (!isMouseDownRef.current || !dragStartRef.current) return;
+      marqueePointerRef.current.x = e.clientX;
+      marqueePointerRef.current.y = e.clientY;
+      // High-polling mice may emit more pointer events than the display can
+      // paint. Coalesce marquee state updates to one per animation frame.
+      if (marqueeRafRef.current !== null) return;
+      marqueeRafRef.current = window.requestAnimationFrame(() => {
+        marqueeRafRef.current = null;
+        const start = dragStartRef.current;
+        if (!isMouseDownRef.current || !start) return;
+        const { x: curX, y: curY } = marqueePointerRef.current;
         setMarqueeBox({
-          left: Math.min(startX, curX),
-          top: Math.min(startY, curY),
-          width: Math.abs(curX - startX),
-          height: Math.abs(curY - startY),
+          left: Math.min(start.x, curX),
+          top: Math.min(start.y, curY),
+          width: Math.abs(curX - start.x),
+          height: Math.abs(curY - start.y),
         });
-      }
+      });
     };
 
     const handleGlobalPointerUp = (e: PointerEvent) => {
+      cancelPendingMarqueeFrame();
       if (isMouseDownRef.current) {
         finishSelection(e.clientX, e.clientY);
       }
@@ -326,6 +341,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onEngineReady }) => {
     window.addEventListener('pointermove', handleGlobalPointerMove);
     window.addEventListener('pointerup', handleGlobalPointerUp);
     return () => {
+      cancelPendingMarqueeFrame();
       window.removeEventListener('pointermove', handleGlobalPointerMove);
       window.removeEventListener('pointerup', handleGlobalPointerUp);
     };
@@ -1000,6 +1016,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onEngineReady }) => {
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch (_) {}
+    cancelPendingMarqueeFrame();
     finishSelection(e.clientX, e.clientY);
   };
 

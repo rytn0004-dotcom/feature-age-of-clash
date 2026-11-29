@@ -3182,7 +3182,9 @@ export const HUD: React.FC<HUDProps> = ({
                       selectedBuilding.buildingType === 'town_center' ||
                       selectedBuilding.buildingType === 'lumber_camp' ||
                       selectedBuilding.buildingType === 'mining_camp') && (() => {
-                      const bResTelemetry = engine.getFactionResourceTelemetry(selectedBuilding.faction);
+                      const bResTelemetry = selectedBuilding.faction === observedFactionId
+                        ? observedTelemetry
+                        : engine.getFactionResourceTelemetry(selectedBuilding.faction);
                       const isFarmControl =
                         selectedBuilding.buildingType === 'farm' ||
                         selectedBuilding.buildingType === 'granary' ||
