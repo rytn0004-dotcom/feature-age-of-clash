@@ -5364,14 +5364,14 @@ export class RtsEngine {
           const meta = this.getResourceDisplayMeta(node);
           worker.targetResourceNodeId = node.id;
           worker.state = 'gathering';
-          worker.currentActionText = \`\${meta.icon} 復工\${meta.action}\`;
+          worker.currentActionText = `${meta.icon} 復工${meta.action}`;
         }
       }
 
       const totalRecalled = totalReleased + recalledInTransit;
       if (totalRecalled > 0 && this.isHumanControlled(faction)) {
         if (recalledInTransit > 0 && totalReleased === 0) sound.playGarrison();
-        this.addFloatingText(tc.x, 3.4, tc.z, \`🔔 解除避難：\${totalRecalled} 名村民復工\`, '#4ade80');
+        this.addFloatingText(tc.x, 3.4, tc.z, `🔔 解除避難：${totalRecalled} 名村民復工`, '#4ade80');
         if (recalledInTransit > 0) this.onSelectionChange?.();
       }
       return totalRecalled > 0 ? 'ungarrisoned' : 'none';
@@ -5474,7 +5474,7 @@ export class RtsEngine {
       worker.targetX = undefined;
       worker.targetZ = undefined;
       worker.state = 'garrisoning';
-      worker.currentActionText = \`🔔 緊急避難前往\${shelter.bldg.buildingDef.name.split(' ')[0]}\`;
+      worker.currentActionText = `🔔 緊急避難前往${shelter.bldg.buildingDef.name.split(' ')[0]}`;
       ordered++;
     }
 
@@ -5484,7 +5484,7 @@ export class RtsEngine {
       this.townBellEvacuationWorkerIdsByFaction.set(faction, orderedWorkerIds);
       if (this.isHumanControlled(faction)) {
         sound.playGarrison();
-        this.addFloatingText(tc.x, 3.4, tc.z, \`🔔 鳴鐘避難：\${ordered} 名村民進入掩體\`, '#fbbf24');
+        this.addFloatingText(tc.x, 3.4, tc.z, `🔔 鳴鐘避難：${ordered} 名村民進入掩體`, '#fbbf24');
         this.onSelectionChange?.();
       }
     }
