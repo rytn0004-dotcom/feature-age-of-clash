@@ -104,3 +104,42 @@ test('wildlife initialization: sanitizes malformed headings and clamps extreme l
   assert.equal(excessive.animalVz, -8);
   assert.ok((excessive.animalYaw ?? 0) > Math.PI * 2 - 0.51);
 });
+
+
+test('wildlife initialization: defaults and sanitization run once per node without overwriting live state', () => {
+  const node: WildlifeSimulationState = {
+    animalAlive: true,
+    animalHp: 32,
+    animalMaxHp: 32,
+    animalVx: Number.POSITIVE_INFINITY,
+    animalVz: -120,
+  };
+  const initialized = new WeakSet<object>();
+
+  assert.equal(initializeWildlifeSimulationStateOnce(node, 4, 200, initialized), true);
+  assert.equal(node.animalVx, 0);
+  assert.equal(node.animalVz, -8);
+  assert.equal(node.animalMaxHp, 32);
+
+  // Runtime state changes after spawn are owned by simulation, not initialization.
+  node.animalHp = 11;
+  node.animalVx = 2.5;
+  node.animalVz = -1.25;
+  assert.equal(initializeWildlifeSimulationStateOnce(node, 4, 200, initialized), false);
+  assert.equal(node.animalHp, 11);
+  assert.equal(node.animalVx, 2.5);
+  assert.equal(node.animalVz, -1.25);
+  assert.equal(node.animalMaxHp, 32);
+});
+
+test('wildlife initialization: distinct newly spawned nodes still initialize independently', () => {
+  const initialized = new WeakSet<object>();
+  const first: WildlifeSimulationState = { animalAlive: true };
+  const second: WildlifeSimulationState = { animalAlive: false };
+
+  assert.equal(initializeWildlifeSimulationStateOnce(first, 1, 32, initialized), true);
+  assert.equal(initializeWildlifeSimulationStateOnce(second, 2, 200, initialized), true);
+  assert.equal(first.animalMaxHp, 32);
+  assert.equal(second.animalMaxHp, 200);
+  assert.equal(second.animalAlive, false);
+});

@@ -6,6 +6,19 @@ export type WildlifeSimulationState = Pick<
   'animalAlive' | 'animalHp' | 'animalMaxHp' | 'animalVx' | 'animalVz' | 'animalYaw'
 >;
 
+export function initializeWildlifeSimulationStateOnce<T extends WildlifeSimulationState>(
+  node: T,
+  wildlifeIndex: number,
+  defaultMaxHp: number,
+  initializedNodes: WeakSet<object>,
+): boolean {
+  if (initializedNodes.has(node)) return false;
+  initializeWildlifeSimulationState(node, wildlifeIndex, defaultMaxHp);
+  initializedNodes.add(node);
+  return true;
+}
+
+
 /**
  * Initialize health and movement independently.
  * A spawned animal may already have animalAlive=true before its first simulation

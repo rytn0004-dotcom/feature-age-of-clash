@@ -65,7 +65,7 @@ import {
   getUnitRoleBadgeIcon,
   type UnitBadgeLookupCache,
 } from './unitBadgeCache';
-import { initializeWildlifeSimulationState } from './wildlifeInitialization';
+import { initializeWildlifeSimulationStateOnce } from './wildlifeInitialization';
 import { rebuildWildlifeResourceNodeIndices } from './wildlifeResourceRoster';
 import {
   getWildlifeHuntFallbackAngle,
@@ -753,6 +753,8 @@ export class RtsEngine {
   private wildlifeResourceNodeIndices: number[] = [];
   private wildlifeResourceRosterSource: ResourceNode[] | null = null;
   private wildlifeResourceRosterLength = -1;
+  /** Wildlife health/motion defaults are sanitized once per resource-node object, never per step. */
+  private initializedWildlifeNodes = new WeakSet<ResourceNode>();
   /** Reused delivery candidates, built once per faction/resource on each simulation step. */
   private returnDropOffBuildingsByKey = new Map<string, BuildingEntity[]>();
   private returnDropOffReadyKeys = new Set<string>();
@@ -12663,7 +12665,12 @@ export class RtsEngine {
       // The indexed loop already provides a deterministic seed index. Avoid
       // indexOf(node), which would rescan the entire resource roster for every
       // newly initialized animal on the first wildlife update.
-      initializeWildlifeSimulationState(node, nodeIndex, maxHp);
+      initializeWildlifeSimulationStateOnce(
+        node,
+        nodeIndex,
+        maxHp,
+        this.initializedWildlifeNodes,
+      );
       if (mesh) this.updateWildlifeOverheadBadge(node, mesh);
       if (!node.animalAlive) {
         if (mesh) {
