@@ -78,3 +78,17 @@ test('squared distance thresholds preserve beyond-radius strict boundary and edg
   assert.equal(isWithinRadius2D(0, 0, 0, 0, -1), false);
   assert.equal(isBeyondRadius2D(0, 0, 0, 0, -1), true);
 });
+
+
+test('animation movement threshold: squared-distance path preserves the strict 0.18 speed cutoff', () => {
+  const stepDurations = [0.001, 0.016, 0.05, 0.2];
+  for (const dt of stepDurations) {
+    const threshold = dt * 0.18;
+    for (const distance of [threshold - 1e-7, threshold, threshold + 1e-7, threshold * 2]) {
+      const oldResult = Math.hypot(distance, 0) / dt > 0.18;
+      const fastResult = dt > 0.0001 && isBeyondRadius2D(distance, 0, 0, 0, threshold);
+      assert.equal(fastResult, oldResult, `dt=${dt} distance=${distance}`);
+    }
+  }
+  assert.equal(0.0001 > 0.0001, false);
+});

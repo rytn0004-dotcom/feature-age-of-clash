@@ -14669,11 +14669,15 @@ export class RtsEngine {
     anim.turnLean = dampScalar(anim.turnLean, Math.max(-0.2, Math.min(0.2, -rawTurnRate * 0.024)), 12, dt);
 
     // Track exact post-collision displacement so stride cadence locks to ground velocity (zero ice-skating!)
-    const distMoved = Math.hypot(unit.x - anim.prevX, unit.z - anim.prevZ);
+    // Idle units need no displacement square root. For moving units, the
+    // squared-distance helper preserves the strict 0.18 world-units/s threshold
+    // and falls back to Math.hypot only for values close to its boundary.
+    const activelyTranslating =
+      hasVelocityIntent &&
+      dt > 0.0001 &&
+      isBeyondRadius2D(unit.x, unit.z, anim.prevX, anim.prevZ, dt * 0.18);
     anim.prevX = unit.x;
     anim.prevZ = unit.z;
-    const actualSpeed = dt > 0.0001 ? distMoved / dt : 0;
-    const activelyTranslating = hasVelocityIntent && actualSpeed > 0.18;
     anim.moveBlend = dampScalar(anim.moveBlend, activelyTranslating ? 1 : 0, activelyTranslating ? 15 : 12, dt);
 
     // 0.5 Emissive Hit-Flash + Exclusive Saiyan Veteran Rank Halo + Buff Aura Ring
