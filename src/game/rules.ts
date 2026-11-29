@@ -3323,8 +3323,22 @@ export function selectClusterFocusTarget(
 ): UnitEntity | BuildingEntity | null {
   if (squadUnits.length === 0) return null;
 
-  const cx = squadUnits.reduce((sum, unit) => sum + unit.x, 0) / squadUnits.length;
-  const cz = squadUnits.reduce((sum, unit) => sum + unit.z, 0) / squadUnits.length;
+  // The previous reduce/find/some traversed the same squad three times.
+  // Preserve each source-order rule while collecting all aggregate data in one pass.
+  let sumX = 0;
+  let sumZ = 0;
+  let representative: UnitEntity | null = null;
+  let hasSiegeUnit = false;
+  for (const unit of squadUnits) {
+    sumX += unit.x;
+    sumZ += unit.z;
+    if (!representative && unit.hp > 0) representative = unit;
+    if (unit.hp > 0 && (unit.unitDef.category === 'siege' || unit.unitDefId === 'fantasy_treant')) {
+      hasSiegeUnit = true;
+    }
+  }
+  const cx = sumX / squadUnits.length;
+  const cz = sumZ / squadUnits.length;
   const requestedRange = options.maxEnemyRangeFromCentroid;
   const maxRange =
     requestedRange === Infinity
@@ -3336,10 +3350,7 @@ export function selectClusterFocusTarget(
   const rangeSquaredSlack = Number.isFinite(maxRangeSquared)
     ? Math.max(1, maxRangeSquared) * Number.EPSILON * 4
     : 0;
-  const representative = squadUnits.find((unit) => unit.hp > 0) || squadUnits[0];
-  const hasSiegeUnit = squadUnits.some(
-    (unit) => unit.hp > 0 && (unit.unitDef.category === 'siege' || unit.unitDefId === 'fantasy_treant')
-  );
+  const squadRepresentative = representative || squadUnits[0];
 
   let bestTarget: UnitEntity | BuildingEntity | null = null;
   let bestScore = -Infinity;
@@ -3347,19 +3358,12 @@ export function selectClusterFocusTarget(
   // Compare units and structures in one scoring pass. Returning as soon as a unit is
   // found would make defensive buildings invisible whenever even a low-value worker
   // happened to be inside the acquisition radius.
-  const consider = (target: UnitEntity | BuildingEntity, score: number) => {
-    const tied = Math.abs(score - bestScore) <= 0.0001;
-    if (
-      score > bestScore + 0.0001 ||
-      (tied && (!bestTarget || target.id.localeCompare(bestTarget.id) < 0))
-    ) {
-      bestScore = score;
-      bestTarget = target;
-    }
-  };
-
   for (const unit of hostileUnits) {
-    if (unit.hp <= 0 || unit.garrisonedInBuildingId || !areFactionTeamsHostile(representative.faction, representative.team, unit.faction, unit.team)) continue;
+    if (
+      unit.hp <= 0 ||
+      unit.garrisonedInBuildingId ||
+      !areFactionTeamsHostile(squadRepresentative.faction, squadRepresentative.team, unit.faction, unit.team)
+    ) continue;
     const dx = unit.x - cx;
     const dz = unit.z - cz;
     const distanceSquared = dx * dx + dz * dz;
@@ -3382,11 +3386,27 @@ export function selectClusterFocusTarget(
       unitScore += 40;
     }
     unitScore -= distance * 1.4;
-    consider(unit, unitScore);
+
+    const tied = Math.abs(unitScore - bestScore) <= 0.0001;
+    if (
+      unitScore > bestScore + 0.0001 ||
+      (tied && (!bestTarget || unit.id.localeCompare(bestTarget.id) < 0))
+    ) {
+      bestScore = unitScore;
+      bestTarget = unit;
+    }
   }
 
   for (const building of hostileBuildings) {
-    if (building.hp <= 0 || !areFactionTeamsHostile(representative.faction, representative.team, building.faction, building.team)) continue;
+    if (
+      building.hp <= 0 ||
+      !areFactionTeamsHostile(
+        squadRepresentative.faction,
+        squadRepresentative.team,
+        building.faction,
+        building.team,
+      )
+    ) continue;
     const dx = building.x - cx;
     const dz = building.z - cz;
     const distanceSquared = dx * dx + dz * dz;
@@ -3408,7 +3428,15 @@ export function selectClusterFocusTarget(
     const hpRatio = Math.max(0, Math.min(1, building.hp / Math.max(1, building.maxHp)));
     buildingScore += (1 - hpRatio) * 25;
     buildingScore -= distance * (hasSiegeUnit ? 1.25 : 1.45);
-    consider(building, buildingScore);
+
+    const tied = Math.abs(buildingScore - bestScore) <= 0.0001;
+    if (
+      buildingScore > bestScore + 0.0001 ||
+      (tied && (!bestTarget || building.id.localeCompare(bestTarget.id) < 0))
+    ) {
+      bestScore = buildingScore;
+      bestTarget = building;
+    }
   }
 
   return bestTarget;
