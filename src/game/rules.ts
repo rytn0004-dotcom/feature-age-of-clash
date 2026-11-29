@@ -1410,8 +1410,10 @@ export function selectAiWorkerResourceFallbackOrder(
   desiredAlloc: Readonly<Record<ResourceType, number>>,
   availableTypes: readonly ResourceType[],
   excludedTypes?: ReadonlySet<ResourceType>,
+  reusableOutput?: ResourceType[],
 ): ResourceType[] {
-  const ordered: ResourceType[] = [];
+  const ordered = reusableOutput ?? [];
+  ordered.length = 0;
 
   for (let rank = 0; rank < AI_RESOURCE_TYPES.length; rank++) {
     let bestType: ResourceType | null = null;

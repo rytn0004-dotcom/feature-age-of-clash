@@ -89,6 +89,7 @@ import {
 import {
   AgeLevel,
   BuildingEntity,
+  AiRule,
   BuildingType,
   CivilizationId,
   FactionId,
@@ -606,6 +607,9 @@ export class RtsEngine {
   private aiLandResourceNodeScratch: ResourceNode[] = [];
   private aiAvailableResourceTypeScratch: ResourceType[] = [];
   private aiAvailableResourceTypeSetScratch = new Set<ResourceType>();
+  private aiWorkerResourceFallbackScratch: ResourceType[] = [];
+  private aiWorkerFallbackExcludedTypesScratch = new Set<ResourceType>();
+  private aiMergedRulesScratch: AiRule[] = [];
   public playerResources: Resources = { food: 250, wood: 200, gold: 120, stone: 60 };
   public enemyResources: Resources = { food: 250, wood: 200, gold: 120, stone: 60 };
   public activeMods: GameMod[] = JSON.parse(JSON.stringify(INITIAL_MODS));
@@ -14523,7 +14527,14 @@ export class RtsEngine {
       this.aiWildlifeHuntReservationFactionScratch,
       this.aiWildlifeHuntContestedNodeScratch,
     );
-    const modRules = this.activeMods.flatMap((m) => (m.enabled ? m.aiRules : []));
+    // Merge enabled mod rules into persistent storage; flatMap previously
+    // allocated a new array (and empty per-mod arrays) on every AI decision.
+    const modRules = this.aiMergedRulesScratch;
+    modRules.length = 0;
+    for (const mod of this.activeMods) {
+      if (!mod.enabled) continue;
+      for (const rule of mod.aiRules) modRules.push(rule);
+    }
     const standardRules = modRules.length > 0 ? modRules : DEFAULT_AI_RULES;
     const teamByFaction = this.aiFactionTeamByIdScratch;
     teamByFaction.clear();
@@ -15529,6 +15540,8 @@ export class RtsEngine {
           activeCounts,
           desiredAlloc,
           availableResourceTypes,
+          undefined,
+          this.aiWorkerResourceFallbackScratch,
         );
         for (const resourceType of fallbackOrder) {
           if (assignWorkerToType(w, resourceType)) break;
@@ -15618,11 +15631,15 @@ export class RtsEngine {
           if (!reassigned) {
             // If the top-ranked resource has no reachable deposit, try the
             // next genuine deficit before restoring the worker's old assignment.
+            const excludedResourceTypes = this.aiWorkerFallbackExcludedTypesScratch;
+            excludedResourceTypes.clear();
+            excludedResourceTypes.add(workerReassignment.to);
             const fallbackOrder = selectAiWorkerResourceFallbackOrder(
               activeCounts,
               desiredAlloc,
               availableResourceTypes,
-              new Set([workerReassignment.to]),
+              excludedResourceTypes,
+              this.aiWorkerResourceFallbackScratch,
             );
             for (const resourceType of fallbackOrder) {
               if (assignWorkerToType(reassignable, resourceType)) {

@@ -67,7 +67,7 @@ import {
   STAR_RELIC_CHANNEL_SEC,
   STAR_RELIC_FALL_AT,
 } from './rules';
-import { AiRule, ResourceNode, EntityCommon, UnitEntity } from '../types/game';
+import { AiRule, ResourceNode, EntityCommon, UnitEntity, ResourceType } from '../types/game';
 import {
   DEER_ASSET_FORWARD_ALIGNMENT_YAW,
   getWildlifeFacingYaw,
@@ -5242,5 +5242,28 @@ test('pending garrison reservations aggregate by building and discard stale entr
   assert.deepEqual([...counts.entries()], [['keep-a', 2], ['keep-b', 1]]);
   assert.equal(countPendingGarrisonReservations('keep-a', 'blue', units), 2);
   assert.equal(countPendingGarrisonReservations('keep-b', 'blue', units), 1);
+});
+
+test('AI worker fallback order reuses and clears a caller-owned output buffer', () => {
+  const output: ResourceType[] = ['stone'];
+  const first = selectAiWorkerResourceFallbackOrder(
+    { food: 0, wood: 1, gold: 0, stone: 0 },
+    { food: 3, wood: 1, gold: 2, stone: 1 },
+    ['food', 'wood', 'gold', 'stone'],
+    undefined,
+    output,
+  );
+  assert.equal(first, output);
+  assert.deepEqual(first, ['food', 'gold', 'stone']);
+
+  const second = selectAiWorkerResourceFallbackOrder(
+    { food: 2, wood: 1, gold: 0, stone: 0 },
+    { food: 2, wood: 1, gold: 0, stone: 0 },
+    ['food', 'wood', 'gold', 'stone'],
+    new Set<ResourceType>(['wood']),
+    output,
+  );
+  assert.equal(second, first);
+  assert.deepEqual(second, []);
 });
 
