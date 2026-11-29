@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   advanceUnitAttackWindup,
+  advanceUnitAttackRecovery,
   getUnitAttackTiming,
   getUnitAttackRecoveryMovementMode,
   shouldContinueCommittedUnitAttack,
@@ -41,6 +42,8 @@ test('a committed attack still releases after its target leaves range', () => {
     attackerStillAttacking: true,
     sameTarget: true,
     targetAlive: true,
+    effectiveDistance: 8.5,
+    attackRange: 1.8,
   };
   assert.equal(shouldContinueCommittedUnitAttack(commitment), true);
 
@@ -83,12 +86,23 @@ test('a new move order, a retarget, or a dead target cancels an unreleased attac
   }
 });
 
-test('attack recovery permits pursuit without ending the recovery timer', () => {
+test('attack recovery permits pursuit and tactical repositioning without unlocking another strike', () => {
   assert.equal(getUnitAttackRecoveryMovementMode(0.18, 4.5, 1.8), 'pursue');
   assert.equal(getUnitAttackRecoveryMovementMode(0.18, 1.4, 1.8), 'hold');
-  assert.equal(getUnitAttackRecoveryMovementMode(0, 4.5, 1.8), 'ready');
+  assert.equal(getUnitAttackRecoveryMovementMode(0.18, 1.4, 1.8, true), 'reposition');
+  assert.equal(getUnitAttackRecoveryMovementMode(0, 4.5, 1.8, true), 'ready');
   assert.equal(getUnitAttackRecoveryMovementMode(-0.1, 4.5, 1.8), 'ready');
-  assert.equal(getUnitAttackRecoveryMovementMode(0.18, Number.NaN, 1.8), 'hold');
+  assert.equal(getUnitAttackRecoveryMovementMode(0.18, Number.NaN, 1.8, true), 'hold');
+});
+
+test('attack recovery timer continues to elapse regardless of movement', () => {
+  const duringPursuit = advanceUnitAttackRecovery(0.22, 0.1);
+  assert.ok(Math.abs(duringPursuit - 0.12) < 1e-9);
+  const duringFormationReposition = advanceUnitAttackRecovery(duringPursuit, 0.1);
+  assert.ok(Math.abs(duringFormationReposition - 0.02) < 1e-9);
+  assert.equal(advanceUnitAttackRecovery(duringFormationReposition, 0.05), 0);
+  assert.equal(advanceUnitAttackRecovery(0.1, Number.NaN), 0.1);
+  assert.equal(advanceUnitAttackRecovery(Number.NaN, 0.1), 0);
 });
 
 test('invalid frame deltas cannot skip the windup', () => {

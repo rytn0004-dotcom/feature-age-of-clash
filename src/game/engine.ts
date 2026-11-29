@@ -9,6 +9,7 @@ import {
 } from './unitLodSelection';
 import {
   advanceUnitAttackWindup,
+  advanceUnitAttackRecovery,
   getUnitAttackTiming,
   getUnitAttackRecoveryMovementMode,
   shouldContinueCommittedUnitAttack,
@@ -8613,8 +8614,8 @@ export class RtsEngine {
       if (unit.attackCooldown > 0) {
         unit.attackCooldown -= dt * attackRateBuff * attackRateSlow * moraleModifiers.attackRateMultiplier * suppressionModifiers.attackRateMultiplier;
       }
-      if ((unit.attackRecoveryRemaining ?? 0) > 0) {
-        unit.attackRecoveryRemaining = Math.max(0, (unit.attackRecoveryRemaining ?? 0) - dt);
+      if (unit.attackRecoveryRemaining !== undefined) {
+        unit.attackRecoveryRemaining = advanceUnitAttackRecovery(unit.attackRecoveryRemaining, dt);
       }
       if (unit.state !== 'attacking' && unit.unitDefId !== 'mongol_mangudai' && unit.attackWindupTargetId) {
         this.cancelUnitAttackWindup(unit);
@@ -9619,22 +9620,30 @@ export class RtsEngine {
         : getBuildingCollisionRadius(target as BuildingEntity);
     const effectiveDist = Math.max(0, dist - targetRadius);
     const tacticalSlot = this.resolveFormationTacticalSlot(unit, target, targetRadius);
+    const tacticalSlotNeedsReposition = !!tacticalSlot &&
+      getDistance(unit.x, unit.z, tacticalSlot.x, tacticalSlot.z) > 0.9;
 
     if (unit.unitDefId !== 'mongol_mangudai') {
       const recoveryMode = getUnitAttackRecoveryMovementMode(
         unit.attackRecoveryRemaining ?? 0,
         effectiveDist,
         range,
+        tacticalSlotNeedsReposition,
       );
       if (recoveryMode !== 'ready') {
         this.cancelUnitAttackWindup(unit);
         unit.stuckDuration = 0;
         unit.stuckAccumulator = 0;
-        if (recoveryMode === 'pursue') {
+        if (recoveryMode === 'pursue' || recoveryMode === 'reposition') {
           // The recovery clock keeps ticking globally while the unit advances;
-          // it may close distance but cannot begin another windup until recovery ends.
-          this.moveUnitAlongPath(unit, tacticalSlot?.x ?? target.x, tacticalSlot?.z ?? target.z, dt);
-          unit.currentActionText = '⚔️ 攻擊後搖 · 移動追擊';
+          // it may pursue or restore its formation slot but cannot begin another strike.
+          const recoveryGoal = recoveryMode === 'reposition' && tacticalSlot
+            ? tacticalSlot
+            : { x: target.x, z: target.z };
+          this.moveUnitAlongPath(unit, recoveryGoal.x, recoveryGoal.z, dt);
+          unit.currentActionText = recoveryMode === 'pursue'
+            ? '⚔️ 攻擊後搖 · 移動追擊'
+            : '⚔️ 攻擊後搖 · 編隊重新站位';
         } else {
           unit.velocity = { x: 0, z: 0 };
           (unit as any)._desiredYaw = Math.atan2(target.x - unit.x, target.z - unit.z);
@@ -9691,9 +9700,10 @@ export class RtsEngine {
     }
 
     if (
+      !hasCommittedAttackWindup &&
       tacticalSlot &&
       !kitingRetreating &&
-      getDistance(unit.x, unit.z, tacticalSlot.x, tacticalSlot.z) > 0.9
+      tacticalSlotNeedsReposition
     ) {
       this.cancelUnitAttackWindup(unit);
       this.moveUnitAlongPath(unit, tacticalSlot.x, tacticalSlot.z, dt);

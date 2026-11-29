@@ -31,6 +31,9 @@ export interface AttackWindupCommitmentState {
   attackerStillAttacking: boolean;
   sameTarget: boolean;
   targetAlive: boolean;
+  /** Diagnostic values: they are intentionally ignored after a valid in-range commitment begins. */
+  effectiveDistance?: number;
+  attackRange?: number;
 }
 
 /** Once a swing starts in range, distance is no longer a cancellation condition. */
@@ -40,19 +43,31 @@ export function shouldContinueCommittedUnitAttack(
   return state.attackerStillAttacking && state.sameTarget && state.targetAlive;
 }
 
-export type UnitAttackRecoveryMovementMode = 'ready' | 'hold' | 'pursue';
+/** Advance the recovery clock independently of whether the unit is moving, holding or repositioning. */
+export function advanceUnitAttackRecovery(
+  remainingSeconds: number,
+  deltaSeconds: number,
+): number {
+  if (!Number.isFinite(remainingSeconds) || remainingSeconds <= 0) return 0;
+  const safeDelta = Number.isFinite(deltaSeconds) ? Math.max(0, deltaSeconds) : 0;
+  return Math.max(0, remainingSeconds - safeDelta);
+}
+
+export type UnitAttackRecoveryMovementMode = 'ready' | 'hold' | 'pursue' | 'reposition';
 
 /** Recovery remains active while moving; out-of-range targets may be pursued during it. */
 export function getUnitAttackRecoveryMovementMode(
   remainingSeconds: number,
   effectiveDistance: number,
   attackRange: number,
+  tacticalRepositionNeeded = false,
 ): UnitAttackRecoveryMovementMode {
   if (!Number.isFinite(remainingSeconds) || remainingSeconds <= 0) return 'ready';
   if (!Number.isFinite(effectiveDistance) || !Number.isFinite(attackRange) || attackRange < 0) {
     return 'hold';
   }
-  return effectiveDistance > attackRange ? 'pursue' : 'hold';
+  if (effectiveDistance > attackRange) return 'pursue';
+  return tacticalRepositionNeeded ? 'reposition' : 'hold';
 }
 
 export function advanceUnitAttackWindup(
