@@ -318,7 +318,7 @@ import {
   resolveUnitResourceCollisions,
   resolveUnitUnitCollisions,
 } from './collision';
-import { buildNavGrid, buildWaterNavGrid, findPath, NavGrid, TerrainNavObstacles, worldToGrid } from './pathfinding';
+import { buildNavGrid, buildWaterNavGrid, createPathfindingScratch, findPath, NavGrid, TerrainNavObstacles, worldToGrid } from './pathfinding';
 import { generateMapLayout, MapLayoutResult } from './mapGenerator';
 import { BattleStressRole, BattleStressUnitCount, createBattleStressPlan } from './battleStress';
 import { updateAmbientTreeWind } from './ambientTreeWind';
@@ -764,6 +764,8 @@ export class RtsEngine {
   // Pathfinding Navigation Grid Cache (land + naval waterway)
   private navGrid: NavGrid | null = null;
   private navGridDirty = true;
+  /** One synchronous A* workspace reused by movement, formation recovery and economy estimates. */
+  private pathfindingScratch = createPathfindingScratch();
   private waterNavGrid: NavGrid | null = null;
   private waterNavGridDirty = true;
   /** Cached route lengths are tied to a specific immutable navigation-grid instance. */
@@ -3181,7 +3183,7 @@ export class RtsEngine {
     const startZ = node.z + dirZ * gatherRange;
     const goalX = nearest.x - dirX * depositRange;
     const goalZ = nearest.z - dirZ * depositRange;
-    const points = findPath(startX, startZ, goalX, goalZ, grid);
+    const points = findPath(startX, startZ, goalX, goalZ, grid, this.pathfindingScratch);
     let routeDistance = 0;
     let previous = { x: startX, z: startZ };
     for (const point of points) {
@@ -8084,7 +8086,7 @@ export class RtsEngine {
               getDistance(stalledUnit.pathGoal.x, stalledUnit.pathGoal.z, goalX, goalZ) <= 1.8;
             const route = pathIsCurrent
               ? stalledUnit.waypoints!
-              : findPath(stalledUnit.x, stalledUnit.z, goalX, goalZ, navGrid);
+              : findPath(stalledUnit.x, stalledUnit.z, goalX, goalZ, navGrid, this.pathfindingScratch);
             const passage = findNarrowPassageOnRoute(
               [{ x: stalledUnit.x, z: stalledUnit.z }, ...route],
               (x, z, directionX, directionZ) =>
@@ -9089,7 +9091,7 @@ export class RtsEngine {
         (participant) => participant.id === unit.faction && participant.controller === 'ai'
       );
       const pathSearchStartedAt = measurePathSearch ? performance.now() : 0;
-      const nextWaypoints = findPath(unit.x, unit.z, goalX, goalZ, navGrid);
+      const nextWaypoints = findPath(unit.x, unit.z, goalX, goalZ, navGrid, this.pathfindingScratch);
       if (measurePathSearch) {
         this.pathSearchTiming = recordPathSearchTiming(
           this.pathSearchTiming,

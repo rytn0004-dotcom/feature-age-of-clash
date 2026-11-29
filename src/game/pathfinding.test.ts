@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findPath, type NavGrid } from './pathfinding';
+import { createPathfindingScratch, findPath, hasLineOfSight, type NavGrid } from './pathfinding';
 
 function createGrid(dim: number, blocked: Uint8Array): NavGrid {
   return { cellSize: 1, dim, halfExtent: dim / 2, blocked };
@@ -25,4 +25,56 @@ test('findPath still routes around a wall with an open end', () => {
   const route = findPath(-2, 0, 2, 0, grid);
   assert.ok(route.length > 0);
   assert.ok(route.some((point) => point.z < -3 || point.z > 3) || route.length > 1);
+});
+
+test('findPath reuses a workspace without leaking search state or mutating returned routes', () => {
+  const dim = 13;
+  const blocked = new Uint8Array(dim * dim);
+  const scratch = createPathfindingScratch();
+  const grid = createGrid(dim, blocked);
+
+  const firstRoute = findPath(-5, -3, 5, 3, grid, scratch);
+  const firstSnapshot = firstRoute.map((point) => ({ ...point }));
+  assert.ok(firstRoute.length > 0);
+
+  // A second search on a different route must not rewrite the first result.
+  const secondRoute = findPath(-5, 3, 5, -3, grid, scratch);
+  assert.ok(secondRoute.length > 0);
+  assert.deepEqual(firstRoute, firstSnapshot);
+
+  // The same workspace must not reuse visited/closed state after obstacles change.
+  for (let gz = 0; gz < dim; gz++) blocked[gz * dim + 6] = 1;
+  assert.deepEqual(findPath(-5, 0, 5, 0, grid, scratch), []);
+  blocked.fill(0);
+  const recovered = findPath(-5, 0, 5, 0, grid, scratch);
+  assert.ok(recovered.length > 0);
+  assert.deepEqual(recovered, findPath(-5, 0, 5, 0, grid));
+});
+
+test('findPath resizes reusable workspaces when navigation-grid dimensions change', () => {
+  const scratch = createPathfindingScratch(9);
+  const small = createGrid(9, new Uint8Array(9 * 9));
+  const large = createGrid(17, new Uint8Array(17 * 17));
+
+  assert.ok(findPath(-3, -2, 3, 2, small, scratch).length > 0);
+  assert.ok(findPath(-7, -4, 7, 4, large, scratch).length > 0);
+  assert.equal(scratch.capacity, 17 * 17);
+  assert.ok(findPath(-3, -2, 3, 2, small, scratch).length > 0);
+  assert.equal(scratch.capacity, 9 * 9);
+});
+
+test('hasLineOfSight checks the full thick corridor without changing edge clamping', () => {
+  const dim = 11;
+  const blocked = new Uint8Array(dim * dim);
+  const grid = createGrid(dim, blocked);
+
+  assert.equal(hasLineOfSight(grid, { x: -4, z: 0 }, { x: 4, z: 0 }), true);
+  // A blocked cell intersecting only the positive lateral wing must reject the route.
+  blocked[6 * dim + 5] = 1;
+  assert.equal(hasLineOfSight(grid, { x: -4, z: 0 }, { x: 4, z: 0 }), false);
+  // Samples outside the grid retain the previous clamp-to-edge behavior.
+  blocked.fill(0);
+  blocked[5 * dim] = 1;
+  assert.equal(hasLineOfSight(grid, { x: -20, z: 0 }, { x: -18, z: 0 }), true);
+  blocked[5 * dim] = 0;
 });

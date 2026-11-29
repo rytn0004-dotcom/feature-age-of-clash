@@ -33,6 +33,65 @@ export interface NavGrid {
   blocked: Uint8Array;
 }
 
+/**
+ * Reusable working storage for synchronous A* requests.
+ *
+ * Generation stamps lazily initialize cells touched by the current search,
+ * avoiding a full-grid fill/allocation for every unit route. The caller must
+ * not run overlapping searches through the same scratch object.
+ */
+export interface PathfindingScratch {
+  capacity: number;
+  searchGeneration: number;
+  gScore: Float32Array;
+  fScore: Float32Array;
+  cameFrom: Int32Array;
+  seenGeneration: Uint32Array;
+  closedGeneration: Uint32Array;
+  heapNodes: number[];
+  pathIndices: number[];
+}
+
+export function createPathfindingScratch(dim = NAV_GRID_DIM): PathfindingScratch {
+  const capacity = Math.max(1, Math.floor(dim * dim));
+  return {
+    capacity,
+    searchGeneration: 0,
+    gScore: new Float32Array(capacity),
+    fScore: new Float32Array(capacity),
+    cameFrom: new Int32Array(capacity),
+    seenGeneration: new Uint32Array(capacity),
+    closedGeneration: new Uint32Array(capacity),
+    heapNodes: [],
+    pathIndices: [],
+  };
+}
+
+function preparePathfindingScratch(scratch: PathfindingScratch, total: number): number {
+  if (scratch.capacity !== total) {
+    scratch.capacity = total;
+    scratch.searchGeneration = 0;
+    scratch.gScore = new Float32Array(total);
+    scratch.fScore = new Float32Array(total);
+    scratch.cameFrom = new Int32Array(total);
+    scratch.seenGeneration = new Uint32Array(total);
+    scratch.closedGeneration = new Uint32Array(total);
+    scratch.heapNodes.length = 0;
+    scratch.pathIndices.length = 0;
+  }
+
+  scratch.searchGeneration = (scratch.searchGeneration + 1) >>> 0;
+  if (scratch.searchGeneration === 0) {
+    // Extremely long-running sessions can eventually wrap the stamp counter.
+    scratch.seenGeneration.fill(0);
+    scratch.closedGeneration.fill(0);
+    scratch.searchGeneration = 1;
+  }
+  scratch.heapNodes.length = 0;
+  scratch.pathIndices.length = 0;
+  return scratch.searchGeneration;
+}
+
 export function worldToGrid(
   wx: number,
   wz: number,
@@ -233,14 +292,29 @@ function findNearestWalkableCell(
  * Checks whether a thick corridor (center + perpendicular wing offsets) between two world points
  * is obstacle-free on the grid so string-pull smoothing never clips corners.
  */
-export function hasLineOfSight(
+function isBlockedAtWorldPoint(grid: NavGrid, x: number, z: number): boolean {
+  // Match worldToGrid's clamped edge behavior without allocating a coordinate object.
+  const gx = Math.max(0, Math.min(
+    grid.dim - 1,
+    Math.floor((x + grid.halfExtent) / grid.cellSize),
+  ));
+  const gz = Math.max(0, Math.min(
+    grid.dim - 1,
+    Math.floor((z + grid.halfExtent) / grid.cellSize),
+  ));
+  return grid.blocked[gz * grid.dim + gx] === 1;
+}
+
+function hasLineOfSightCoordinates(
   grid: NavGrid,
-  p1: Point2D,
-  p2: Point2D,
-  halfWidth = 0.34
+  p1x: number,
+  p1z: number,
+  p2x: number,
+  p2z: number,
+  halfWidth = 0.34,
 ): boolean {
-  const dx = p2.x - p1.x;
-  const dz = p2.z - p1.z;
+  const dx = p2x - p1x;
+  const dz = p2z - p1z;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.001) return true;
 
@@ -250,32 +324,44 @@ export function hasLineOfSight(
 
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
-    const wx = p1.x + dx * t;
-    const wz = p1.z + dz * t;
+    const wx = p1x + dx * t;
+    const wz = p1z + dz * t;
 
-    const c = worldToGrid(wx, wz, grid.halfExtent, grid.cellSize, grid.dim);
-    if (grid.blocked[c.gz * grid.dim + c.gx] === 1) return false;
-
+    if (isBlockedAtWorldPoint(grid, wx, wz)) return false;
     if (halfWidth > 0) {
-      const l = worldToGrid(wx + nx * halfWidth, wz + nz * halfWidth, grid.halfExtent, grid.cellSize, grid.dim);
-      if (grid.blocked[l.gz * grid.dim + l.gx] === 1) return false;
-
-      const r = worldToGrid(wx - nx * halfWidth, wz - nz * halfWidth, grid.halfExtent, grid.cellSize, grid.dim);
-      if (grid.blocked[r.gz * grid.dim + r.gx] === 1) return false;
+      if (
+        isBlockedAtWorldPoint(grid, wx + nx * halfWidth, wz + nz * halfWidth) ||
+        isBlockedAtWorldPoint(grid, wx - nx * halfWidth, wz - nz * halfWidth)
+      ) return false;
     }
   }
   return true;
 }
 
 /**
+ * Checks whether a thick corridor (center + perpendicular wing offsets) between two world points
+ * is obstacle-free on the grid so string-pull smoothing never clips corners.
+ */
+export function hasLineOfSight(
+  grid: NavGrid,
+  p1: Point2D,
+  p2: Point2D,
+  halfWidth = 0.34,
+): boolean {
+  return hasLineOfSightCoordinates(grid, p1.x, p1.z, p2.x, p2.z, halfWidth);
+}
+
+/**
  * Min-heap for fast A* open set extraction.
  */
 class MinHeap {
-  private nodes: number[] = [];
+  private nodes: number[];
   private scores: Float32Array;
 
-  constructor(scores: Float32Array) {
+  constructor(scores: Float32Array, reusableNodes?: number[]) {
     this.scores = scores;
+    this.nodes = reusableNodes ?? [];
+    this.nodes.length = 0;
   }
 
   get size() {
@@ -360,7 +446,8 @@ export function findPath(
   startZ: number,
   goalX: number,
   goalZ: number,
-  grid: NavGrid
+  grid: NavGrid,
+  reusableScratch?: PathfindingScratch,
 ): Point2D[] {
   const startRaw = worldToGrid(startX, startZ, grid.halfExtent, grid.cellSize, grid.dim);
   const goalRaw = worldToGrid(goalX, goalZ, grid.halfExtent, grid.cellSize, grid.dim);
@@ -378,11 +465,11 @@ export function findPath(
       ? { x: goalX, z: goalZ }
       : gridToWorld(goal.gx, goal.gz, grid.halfExtent, grid.cellSize);
 
-  // Fast-path straight line only when thick LOS is unobstructed
+  // Fast-path straight line only when thick LOS is unobstructed.
   if (
     grid.blocked[start.gz * grid.dim + start.gx] === 0 &&
     grid.blocked[goal.gz * grid.dim + goal.gx] === 0 &&
-    hasLineOfSight(grid, startPoint, goalPoint)
+    hasLineOfSightCoordinates(grid, startPoint.x, startPoint.z, goalPoint.x, goalPoint.z)
   ) {
     return [goalPoint];
   }
@@ -393,13 +480,13 @@ export function findPath(
 
   const dim = grid.dim;
   const total = dim * dim;
-  const gScore = new Float32Array(total);
-  gScore.fill(Infinity);
-  const fScore = new Float32Array(total);
-  fScore.fill(Infinity);
-  const cameFrom = new Int32Array(total);
-  cameFrom.fill(-1);
-  const closed = new Uint8Array(total);
+  const scratch = reusableScratch ?? createPathfindingScratch(dim);
+  const generation = preparePathfindingScratch(scratch, total);
+  const gScore = scratch.gScore;
+  const fScore = scratch.fScore;
+  const cameFrom = scratch.cameFrom;
+  const seenGeneration = scratch.seenGeneration;
+  const closedGeneration = scratch.closedGeneration;
 
   const startIdx = start.gz * dim + start.gx;
   const goalIdx = goal.gz * dim + goal.gx;
@@ -410,10 +497,11 @@ export function findPath(
     return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
   };
 
+  seenGeneration[startIdx] = generation;
   gScore[startIdx] = 0;
   fScore[startIdx] = heuristic(start.gx, start.gz);
 
-  const open = new MinHeap(fScore);
+  const open = new MinHeap(fScore, scratch.heapNodes);
   open.push(startIdx);
 
   let found = false;
@@ -427,8 +515,8 @@ export function findPath(
       found = true;
       break;
     }
-    if (closed[current]) continue;
-    closed[current] = 1;
+    if (closedGeneration[current] === generation) continue;
+    closedGeneration[current] = generation;
 
     const cx = current % dim;
     const cz = (current - cx) / dim;
@@ -441,17 +529,21 @@ export function findPath(
       if (nx < 0 || nx >= dim || nz < 0 || nz >= dim) continue;
 
       const nIdx = nz * dim + nx;
-      if (closed[nIdx] || grid.blocked[nIdx] === 1) continue;
+      if (closedGeneration[nIdx] === generation || grid.blocked[nIdx] === 1) continue;
 
-      // Prevent diagonal corner cutting through blocked orthogonal neighbors
+      // Prevent diagonal corner cutting through blocked orthogonal neighbors.
       if (dx !== 0 && dz !== 0) {
-        if (grid.blocked[cz * dim + nx] === 1 || grid.blocked[nz * grid.dim + cx] === 1) {
+        if (grid.blocked[cz * dim + nx] === 1 || grid.blocked[nz * dim + cx] === 1) {
           continue;
         }
       }
 
       const tentativeG = currentG + stepCost;
-      if (tentativeG < gScore[nIdx]) {
+      const previousG = seenGeneration[nIdx] === generation
+        ? gScore[nIdx]
+        : Number.POSITIVE_INFINITY;
+      if (tentativeG < previousG) {
+        seenGeneration[nIdx] = generation;
         cameFrom[nIdx] = current;
         gScore[nIdx] = tentativeG;
         fScore[nIdx] = tentativeG + heuristic(nx, nz);
@@ -460,41 +552,55 @@ export function findPath(
     }
   }
 
-  if (!found) {
-    // An unreachable target is not a direct-movement fallback. Callers can retry
-    // after a cooldown or choose another approach point without walking into walls.
-    return [];
-  }
+  if (!found) return [];
 
-  // Reconstruct raw cell path
-  const rawPoints: Point2D[] = [];
+  // Reconstruct cell indices into reusable scratch rather than allocating one
+  // Point2D object for every A* cell before smoothing.
+  const rawPath = scratch.pathIndices;
   let curr = goalIdx;
   while (curr !== -1 && curr !== startIdx) {
-    const gx = curr % dim;
-    const gz = (curr - gx) / dim;
-    rawPoints.push(
-      curr === goalIdx ? goalPoint : gridToWorld(gx, gz, grid.halfExtent, grid.cellSize)
-    );
+    rawPath.push(curr);
     curr = cameFrom[curr];
   }
-  rawPoints.reverse();
+  rawPath.reverse();
 
-  if (rawPoints.length <= 1) return rawPoints;
+  if (rawPath.length <= 1) return [goalPoint];
 
-  // String-pull smoothing with thick LOS capsule
+  // String-pull smoothing with thick LOS capsule. Only final route waypoints
+  // become objects; intermediate cell coordinates stay scalar values.
   const smoothed: Point2D[] = [];
-  let anchor = startPoint;
+  let anchorX = startPoint.x;
+  let anchorZ = startPoint.z;
   let i = 0;
-  while (i < rawPoints.length) {
+  while (i < rawPath.length) {
     let furthest = i;
-    for (let j = rawPoints.length - 1; j > i; j--) {
-      if (hasLineOfSight(grid, anchor, rawPoints[j])) {
+    for (let j = rawPath.length - 1; j > i; j--) {
+      const candidateIdx = rawPath[j];
+      const candidateX = candidateIdx === goalIdx
+        ? goalPoint.x
+        : -grid.halfExtent + ((candidateIdx % dim) + 0.5) * grid.cellSize;
+      const candidateZ = candidateIdx === goalIdx
+        ? goalPoint.z
+        : -grid.halfExtent + (Math.floor(candidateIdx / dim) + 0.5) * grid.cellSize;
+      if (hasLineOfSightCoordinates(grid, anchorX, anchorZ, candidateX, candidateZ)) {
         furthest = j;
         break;
       }
     }
-    smoothed.push(rawPoints[furthest]);
-    anchor = rawPoints[furthest];
+
+    const selectedIdx = rawPath[furthest];
+    const selectedX = selectedIdx === goalIdx
+      ? goalPoint.x
+      : -grid.halfExtent + ((selectedIdx % dim) + 0.5) * grid.cellSize;
+    const selectedZ = selectedIdx === goalIdx
+      ? goalPoint.z
+      : -grid.halfExtent + (Math.floor(selectedIdx / dim) + 0.5) * grid.cellSize;
+    const selectedPoint = selectedIdx === goalIdx
+      ? goalPoint
+      : { x: selectedX, z: selectedZ };
+    smoothed.push(selectedPoint);
+    anchorX = selectedX;
+    anchorZ = selectedZ;
     i = furthest + 1;
   }
 
