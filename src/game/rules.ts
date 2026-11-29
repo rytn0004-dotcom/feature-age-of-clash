@@ -2485,15 +2485,24 @@ export function generateSpawnPositions(
 /**
  * Returns true if two entities are hostile (different teams and neither is neutral).
  */
+/** Primitive-only hostility check for hot paths that already have faction/team values. */
+export function areFactionTeamsHostile(
+  factionA: FactionId,
+  teamA: number | undefined,
+  factionB: FactionId,
+  teamB: number | undefined,
+): boolean {
+  if (factionA === 'neutral' || factionB === 'neutral') return false;
+  if (teamA !== undefined && teamB !== undefined) return teamA !== teamB;
+  return factionA !== factionB;
+}
+
+/** Returns true when two entities belong to different non-neutral teams. */
 export function areHostile(
   a: { faction: FactionId; team?: number },
   b: { faction: FactionId; team?: number }
 ): boolean {
-  if (a.faction === 'neutral' || b.faction === 'neutral') return false;
-  if (a.team !== undefined && b.team !== undefined) {
-    return a.team !== b.team;
-  }
-  return a.faction !== b.faction;
+  return areFactionTeamsHostile(a.faction, a.team, b.faction, b.team);
 }
 
 /**
@@ -2823,7 +2832,6 @@ export function selectOptimalCombatTarget(
   scratch?: CombatTargetSelectionScratch,
 ): UnitEntity | BuildingEntity | null {
   const maxRange = context.maxSearchRange ?? Infinity;
-  const selfRef = { faction: attacker.faction, team: attacker.team };
 
   const nearbyAllies = scratch?.nearbyAllies ?? [];
   nearbyAllies.length = 0;
@@ -2847,7 +2855,7 @@ export function selectOptimalCombatTarget(
   let bestScore = -Infinity;
 
   for (const u of hostileUnits) {
-    if (u.hp <= 0 || u.garrisonedInBuildingId || !areHostile(selfRef, u)) continue;
+    if (u.hp <= 0 || u.garrisonedInBuildingId || !areHostile(attacker, u)) continue;
     const d = getDistance(attacker.x, attacker.z, u.x, u.z);
     if (d > maxRange) continue;
     const s = scoreUnitMatchupTargetInternal(attacker, u, nearbyAllies, context, true, alliesOnTargetCounts, d);
@@ -2858,7 +2866,7 @@ export function selectOptimalCombatTarget(
   }
 
   for (const b of hostileBuildings) {
-    if (b.hp <= 0 || !areHostile(selfRef, b)) continue;
+    if (b.hp <= 0 || !areHostile(attacker, b)) continue;
     const d = getDistance(attacker.x, attacker.z, b.x, b.z);
     if (d > maxRange) continue;
     const s = scoreUnitMatchupTargetInternal(attacker, b, nearbyAllies, context, true, alliesOnTargetCounts, d);
@@ -2888,7 +2896,7 @@ export function shouldSwitchCombatTarget(
     !candidateTarget ||
     candidateTarget.hp <= 0 ||
     (candidateTarget.type === 'unit' && !!(candidateTarget as UnitEntity).garrisonedInBuildingId) ||
-    !areHostile({ faction: attacker.faction, team: attacker.team }, candidateTarget)
+    !areHostile(attacker, candidateTarget)
   ) {
     return false;
   }
@@ -2897,7 +2905,7 @@ export function shouldSwitchCombatTarget(
     !currentTarget ||
     currentTarget.hp <= 0 ||
     (currentTarget.type === 'unit' && !!(currentTarget as UnitEntity).garrisonedInBuildingId) ||
-    !areHostile({ faction: attacker.faction, team: attacker.team }, currentTarget)
+    !areHostile(attacker, currentTarget)
   ) {
     return true;
   }

@@ -296,6 +296,7 @@ import {
   selectWildBoarAggroTarget,
   getWildlifeRangedHuntPlan,
   isAllAiMatch,
+  areFactionTeamsHostile,
   MatchWinnerSummary,
   resolveMatchOutcome,
   assignRaidTargets,
@@ -728,6 +729,8 @@ export class RtsEngine {
     nearbyAllies: [],
     alliesOnTargetCounts: new Map(),
   };
+  /** Reused context object for synchronous per-unit target scans; never escapes this engine. */
+  private combatTargetContextScratch: CombatTargetContext = {};
   private cavalryRetreatQueryScratch: CombatSpatialCandidates<UnitEntity, BuildingEntity> = {
     units: [],
     buildings: [],
@@ -1682,13 +1685,14 @@ export class RtsEngine {
   public isHostile(a: { faction: FactionId; team?: number }, b: { faction: FactionId; team?: number }): boolean {
     const teamA = a.team ?? this.getParticipant(a.faction)?.team;
     const teamB = b.team ?? this.getParticipant(b.faction)?.team;
-    return areHostile({ faction: a.faction, team: teamA }, { faction: b.faction, team: teamB });
+    return areFactionTeamsHostile(a.faction, teamA, b.faction, teamB);
   }
 
   public isHostileToPlayer(entity: { faction: FactionId; team?: number }): boolean {
     const refFaction = this.getObservedFactionId();
     const refTeam = this.getParticipant(refFaction)?.team ?? this.humanTeam;
-    return this.isHostile({ faction: refFaction, team: refTeam }, entity);
+    const entityTeam = entity.team ?? this.getParticipant(entity.faction)?.team;
+    return areFactionTeamsHostile(refFaction, refTeam, entity.faction, entityTeam);
   }
 
   public getResourcesForFaction(faction: FactionId): Resources {
@@ -1747,6 +1751,9 @@ export class RtsEngine {
     seed?: number
   ) {
     this.battleStressInfo = null;
+    this.combatTargetContextScratch.defendAnchor = undefined;
+    this.combatTargetContextScratch.clusterFocusTargetId = undefined;
+    this.combatTargetContextScratch.maxSearchRange = undefined;
     this.aiEconomyFlowByFaction.clear();
     this.aiWorkerRebalanceReadyAt.clear();
     this.aiWorkerRebalanceCursorByFaction.clear();
@@ -8726,7 +8733,7 @@ export class RtsEngine {
     attacker: UnitEntity,
     maxSearchRange: number,
     includeBuildings = true,
-    context: CombatTargetContext = {},
+    context?: CombatTargetContext,
   ): UnitEntity | BuildingEntity | null {
     if (!this.combatSpatialIndex) this.rebuildCombatSpatialIndex();
     const safeRange = Number.isFinite(maxSearchRange)
@@ -8740,12 +8747,16 @@ export class RtsEngine {
       queryRadius,
       this.combatTargetQueryScratch,
     );
+    const scoreContext = this.combatTargetContextScratch;
+    scoreContext.defendAnchor = context?.defendAnchor;
+    scoreContext.clusterFocusTargetId = context?.clusterFocusTargetId;
+    scoreContext.maxSearchRange = safeRange;
     return selectOptimalCombatTarget(
       attacker,
       candidates.units,
       includeBuildings ? candidates.buildings : [],
       candidates.units,
-      { ...context, maxSearchRange: safeRange },
+      scoreContext,
       this.combatTargetSelectionScratch,
     );
   }
@@ -17331,6 +17342,9 @@ export class RtsEngine {
     this.aiDecisionFactionIds.length = 0;
     this.aiDecisionSchedulerState.accumulatorSeconds = 0;
     this.aiDecisionSchedulerState.cursor = 0;
+    this.combatTargetContextScratch.defendAnchor = undefined;
+    this.combatTargetContextScratch.clusterFocusTargetId = undefined;
+    this.combatTargetContextScratch.maxSearchRange = undefined;
     this.cancelDeleteHold(false);
     this.cancelPlacement();
     this.fieldSiegeProjects.forEach((project) => this.disposeFieldSiegeProject(project));

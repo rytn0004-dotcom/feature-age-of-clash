@@ -913,7 +913,7 @@ test('controlGroups: supports assigning, appending, and pruning dead units', asy
 });
 
 test('teams & spawns: distinct spawn positions and team-based hostility', async () => {
-  const { generateSpawnPositions, areHostile } = await import('./rules');
+  const { generateSpawnPositions, areHostile, areFactionTeamsHostile } = await import('./rules');
   const spawns = generateSpawnPositions(6, 58);
   assert.equal(spawns.length, 6);
   for (let i = 0; i < spawns.length; i++) {
@@ -926,6 +926,19 @@ test('teams & spawns: distinct spawn positions and team-based hostility', async 
   assert.equal(areHostile({ faction: 'slot_1', team: 1 }, { faction: 'slot_2', team: 1 }), false);
   assert.equal(areHostile({ faction: 'slot_1', team: 1 }, { faction: 'slot_2', team: 2 }), true);
   assert.equal(areHostile({ faction: 'slot_1', team: 1 }, { faction: 'neutral' }), false);
+
+  // Primitive hot-path checks must match the object-based public rules, including
+  // missing-team fallback and neutral factions.
+  assert.equal(areFactionTeamsHostile('slot_1', 1, 'slot_2', 1), false);
+  assert.equal(areFactionTeamsHostile('slot_1', 1, 'slot_2', 2), true);
+  assert.equal(areFactionTeamsHostile('slot_1', undefined, 'slot_2', undefined), true);
+  assert.equal(areFactionTeamsHostile('slot_1', 1, 'slot_1', undefined), false);
+  assert.equal(areFactionTeamsHostile('slot_1', 1, 'neutral', 2), false);
+  assert.equal(areFactionTeamsHostile('neutral', undefined, 'slot_2', undefined), false);
+  assert.equal(
+    areFactionTeamsHostile('slot_1', 1, 'slot_2', undefined),
+    areHostile({ faction: 'slot_1', team: 1 }, { faction: 'slot_2' }),
+  );
 });
 
 test('civilizations: each civ has distinct workers, buildable structures, training rosters, and tech upgrades', async () => {
