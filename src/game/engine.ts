@@ -45,6 +45,11 @@ import {
   isCompletedBuildingConstructionVisualStable,
   shouldUpdateCompletedBuildingConstructionVisual,
 } from './buildingConstructionVisualCache';
+import {
+  createBuildingDamageVisualSnapshot,
+  hasBuildingDefenseCapability,
+  shouldUpdateBuildingDamageVisual,
+} from './buildingRuntimeWork';
 import { hideActiveSelectionRings, showAndTrackSelectionRing } from './selectionRingTracking';
 import {
   buildWallPatrolRoutes,
@@ -13642,13 +13647,29 @@ export class RtsEngine {
           bMesh.userData.completedConstructionVisualStable =
             isCompletedBuildingConstructionVisualStable(bldg.isConstructed, constructionImpulse);
         }
-        applyBuildingDamageVisuals(
-          bMesh,
+        const hitFlashActive = !!((bldg as any).hitFlashTimer && (bldg as any).hitFlashTimer > 0);
+        let damageVisualSnapshot = bMesh.userData.buildingDamageVisualSnapshot as
+          | ReturnType<typeof createBuildingDamageVisualSnapshot>
+          | undefined;
+        if (!damageVisualSnapshot) {
+          damageVisualSnapshot = createBuildingDamageVisualSnapshot();
+          bMesh.userData.buildingDamageVisualSnapshot = damageVisualSnapshot;
+        }
+        if (shouldUpdateBuildingDamageVisual(
+          damageVisualSnapshot,
           visState.damageSeverity,
-          !!((bldg as any).hitFlashTimer && (bldg as any).hitFlashTimer > 0),
+          hitFlashActive,
           visState.sagTiltRad,
-          this.simTime
-        );
+          this.simTime,
+        )) {
+          applyBuildingDamageVisuals(
+            bMesh,
+            visState.damageSeverity,
+            hitFlashActive,
+            visState.sagTiltRad,
+            this.simTime,
+          );
+        }
 
         // Emit periodic rising smoke & glowing embers from damaged buildings
         if (visState.isSmoking || visState.isBurning) {
@@ -13745,15 +13766,17 @@ export class RtsEngine {
 
       if (!bldg.isConstructed) continue;
 
-      // Garrisoned Building & Fortification Defensive Volleys (Towers, Castles, manned TCs & Special Buildings)
-      const defenderTechs = this.getResearchedTechs(bldg.faction);
-      const defProfile = computeGarrisonDefenseProfile(
-        bldg,
-        this.units,
-        defenderTechs,
-        this.combatUnitLookupById,
-      );
-      if (defProfile.volleyCount > 0 && defProfile.range > 0) {
+      // Unarmed structures skip tech lookup and garrison-profile work entirely.
+      if (hasBuildingDefenseCapability(bldg.buildingDef)) {
+        // Garrisoned Building & Fortification Defensive Volleys (Towers, Castles, manned TCs & Special Buildings)
+        const defenderTechs = this.getResearchedTechs(bldg.faction);
+        const defProfile = computeGarrisonDefenseProfile(
+          bldg,
+          this.units,
+          defenderTechs,
+          this.combatUnitLookupById,
+        );
+        if (defProfile.volleyCount > 0 && defProfile.range > 0) {
         if (bldg.attackCooldown > 0) bldg.attackCooldown -= dt;
         if (bldg.attackCooldown <= 0) {
           const spatialIndex = this.combatSpatialIndex;
@@ -13834,6 +13857,7 @@ export class RtsEngine {
             }
           }
         }
+      }
       }
 
       // Passive Resource Generation & Civ Unique Building Effects

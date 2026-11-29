@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  createBuildingDamageVisualSnapshot,
+  hasBuildingDefenseCapability,
+  shouldUpdateBuildingDamageVisual,
+} from './buildingRuntimeWork';
+
+test('building defense work: skips buildings without intrinsic or garrison attack', () => {
+  assert.equal(hasBuildingDefenseCapability({ attack: 0 }), false);
+  assert.equal(hasBuildingDefenseCapability({ attack: undefined }), false);
+  assert.equal(hasBuildingDefenseCapability({}), false);
+  assert.equal(hasBuildingDefenseCapability(null), false);
+});
+
+test('building defense work: keeps towers, castles and garrison-only attackers eligible', () => {
+  assert.equal(hasBuildingDefenseCapability({ attack: 12 }), true);
+  assert.equal(hasBuildingDefenseCapability({ attack: 0, canGarrisonAttack: true }), true);
+  assert.equal(hasBuildingDefenseCapability({ attack: 1, canGarrisonAttack: false }), true);
+  assert.equal(hasBuildingDefenseCapability({ attack: -2, canGarrisonAttack: false }), false);
+});
+
+test('building damage visual cache: initializes once then skips unchanged intact buildings', () => {
+  const snapshot = createBuildingDamageVisualSnapshot();
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0, false, 0, 0), true);
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0, false, 0, 0.05), false);
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0, false, 0, 30), false);
+});
+
+test('building damage visual cache: refreshes when damage, flash or sag state changes', () => {
+  const snapshot = createBuildingDamageVisualSnapshot();
+  shouldUpdateBuildingDamageVisual(snapshot, 0.2, false, 0.03, 1);
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.25, false, 0.04, 1), true);
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.25, true, 0.04, 1), true);
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.25, false, 0.04, 1), true);
+});
+
+test('building damage visual cache: severe ember pulse remains animated at 20 Hz, not every substep', () => {
+  const snapshot = createBuildingDamageVisualSnapshot();
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.8, false, 0.1, 2), true);
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.8, false, 0.1, 2.01), false);
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.8, false, 0.1, 2.05), true);
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.8, true, 0.1, 2.06), true);
+  assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.8, true, 0.1, 2.07), false);
+});
