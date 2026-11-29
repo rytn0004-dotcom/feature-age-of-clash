@@ -34,6 +34,12 @@ import {
   getBombardCannonSplashDamage,
 } from './artilleryBalance';
 import { hasAmbientBuildingAnimation } from './ambientBuildingAnimation';
+import { advanceVisualUpdateCadence } from './visualUpdateCadence';
+import {
+  isCompletedBuildingConstructionVisualStable,
+  shouldUpdateCompletedBuildingConstructionVisual,
+} from './buildingConstructionVisualCache';
+import { hideActiveSelectionRings, showAndTrackSelectionRing } from './selectionRingTracking';
 import {
   buildWallPatrolRoutes,
   findNearestWallPatrolRoute,
@@ -964,6 +970,10 @@ export class RtsEngine {
   };
   private projectileAssets: Record<Projectile['type'], { geo: THREE.BufferGeometry; mat: THREE.Material }> | null = null;
   private selectionRings = new Map<string, THREE.Mesh>();
+  /** Only currently visible rings are revisited; the map remains a reusable cache. */
+  private activeSelectionRings: THREE.Mesh[] = [];
+  private ambientVisualCadence = { accumulatedSeconds: 0 };
+  private fishAnimationCadence = { accumulatedSeconds: 0 };
   private commandIndicators: Array<{ mesh: THREE.Mesh; age: number; maxAge: number }> = [];
   private fieldSiegeProjects: FieldSiegeProject[] = [];
   private rallyFlagMesh: THREE.Group | null = null;
@@ -1874,6 +1884,9 @@ export class RtsEngine {
     }
     this.selectionRings.forEach((r) => this.scene.remove(r));
     this.selectionRings.clear();
+    this.activeSelectionRings.length = 0;
+    this.ambientVisualCadence.accumulatedSeconds = 0;
+    this.fishAnimationCadence.accumulatedSeconds = 0;
     this.commandIndicators.forEach((c) => this.scene.remove(c.mesh));
     this.commandIndicators = [];
     this.particlePool.forEach((p) => {
@@ -7788,9 +7801,16 @@ export class RtsEngine {
       }
 
       this.updateUnitVisualLods(rawDt);
-      this.fishAnimatedNodeMeshes.forEach((mesh) => {
-        if (mesh.userData.fishAssetLod) updateFishAssetAnimations(mesh, rawDt);
-      });
+      // Fish swim cycles remain animated while paused, but mixers need only a 30 Hz visual step.
+      const fishAnimationElapsed = advanceVisualUpdateCadence(this.fishAnimationCadence, rawDt, 1 / 30);
+      if (fishAnimationElapsed > 0 && this.fishAnimatedNodeMeshes.size > 0) {
+        const fishAnimationDt = Math.min(fishAnimationElapsed, 0.1);
+        for (const mesh of this.fishAnimatedNodeMeshes) {
+          if (mesh.parent && mesh.userData.fishAssetLod) {
+            updateFishAssetAnimations(mesh, fishAnimationDt);
+          }
+        }
+      }
       let renderCallMs = 0;
       if (this.performanceOverlayVisible) {
         const renderStartedAt = performance.now();
@@ -7836,44 +7856,49 @@ export class RtsEngine {
   private updateSimulation(dt: number) {
     this.simTime += dt;
 
-    // 0. World environmental animations (water ripples, fluttering banners, gentle tree/deer sway)
-    const waterNorm = getWaterRippleNormalMap();
-    // Preserve the previous combined scroll rate while updating the shared normal map only once.
-    waterNorm.offset.x = (this.simTime * 0.074) % 1;
-    waterNorm.offset.y = (this.simTime * 0.044) % 1;
+    // Purely ambient scene details do not need a full simulation-step refresh.
+    // A 20 Hz visual cadence keeps cloth, crystals, water and tree sway lively
+    // while avoiding repeated trigonometry and scene-node writes at every substep.
+    const ambientVisualElapsed = advanceVisualUpdateCadence(this.ambientVisualCadence, dt, 0.05);
+    if (ambientVisualElapsed > 0) {
+      const waterNorm = getWaterRippleNormalMap();
+      waterNorm.offset.x = (this.simTime * 0.074) % 1;
+      waterNorm.offset.y = (this.simTime * 0.044) % 1;
 
-    let flagIdx = 0;
-    this.animatedBuildingMeshes.forEach((bMesh) => {
-      const animFlags = bMesh.userData.animFlags as THREE.Object3D[] | undefined;
-      if (animFlags) {
-        for (let i = 0; i < animFlags.length; i++) {
-          animFlags[i].rotation.y = Math.sin(this.simTime * 5.0 + flagIdx * 1.1) * 0.3;
-          flagIdx++;
+      let flagIdx = 0;
+      this.animatedBuildingMeshes.forEach((bMesh) => {
+        const animFlags = bMesh.userData.animFlags as THREE.Object3D[] | undefined;
+        if (animFlags) {
+          for (let i = 0; i < animFlags.length; i++) {
+            animFlags[i].rotation.y = Math.sin(this.simTime * 5.0 + flagIdx * 1.1) * 0.3;
+            flagIdx++;
+          }
         }
-      }
-      const animCrystals = bMesh.userData.animCrystals as Array<{ obj: THREE.Object3D; baseY: number }> | undefined;
-      if (animCrystals) {
-        for (let i = 0; i < animCrystals.length; i++) {
-          const entry = animCrystals[i];
-          if (!entry || !entry.obj) continue;
-          entry.obj.rotation.y = this.simTime * 1.8 + flagIdx * 0.7;
-          entry.obj.position.y = entry.baseY + Math.sin(this.simTime * 2.8 + flagIdx) * 0.14;
-          flagIdx++;
+        const animCrystals = bMesh.userData.animCrystals as Array<{ obj: THREE.Object3D; baseY: number }> | undefined;
+        if (animCrystals) {
+          for (let i = 0; i < animCrystals.length; i++) {
+            const entry = animCrystals[i];
+            if (!entry || !entry.obj) continue;
+            entry.obj.rotation.y = this.simTime * 1.8 + flagIdx * 0.7;
+            entry.obj.position.y = entry.baseY + Math.sin(this.simTime * 2.8 + flagIdx) * 0.14;
+            flagIdx++;
+          }
         }
-      }
-    });
+      });
 
+      if (this.rallyFlagMesh) {
+        const rFlag = this.rallyFlagMesh.getObjectByName('animatedFlag');
+        if (rFlag) rFlag.rotation.y = Math.sin(this.simTime * 5.8) * 0.35;
+      }
+      updateAmbientTreeWind(this.windAnimatedNodeMeshes, this.simTime);
+    }
+
+    // Short construction-age transitions stay on the simulation clock for smooth easing.
     this.ageEvolutionTransitionMeshes.forEach((bMesh) => {
       if (!bMesh.parent || !updateBuildingAgeEvolutionTransition(bMesh, dt)) {
         this.ageEvolutionTransitionMeshes.delete(bMesh);
       }
     });
-    if (this.rallyFlagMesh) {
-      const rFlag = this.rallyFlagMesh.getObjectByName('animatedFlag');
-      if (rFlag) rFlag.rotation.y = Math.sin(this.simTime * 5.8) * 0.35;
-    }
-
-    updateAmbientTreeWind(this.windAnimatedNodeMeshes, this.simTime);
 
     // 1. Camera Input pan & smooth camera focus damping
     this.handleCameraMovement(dt);
@@ -13381,12 +13406,22 @@ export class RtsEngine {
       const visState = computeBuildingVisualState(bldg.isConstructed, bldg.buildProgress, bldg.hp, bldg.maxHp);
       if (bMesh) {
         if (bldg.buildingType === 'gate') updateGateDoorAnimation(bMesh, !!bldg.gateOpen || !!bldg.wallBreached, dt);
-        applyBuildingConstructionVisuals(
-          bMesh,
-          visState,
-          this.simTime,
-          (bldg as any)._constructImpulse || 0
-        );
+        const constructionImpulse = (bldg as any)._constructImpulse || 0;
+        const constructionVisualStable = bMesh.userData.completedConstructionVisualStable === true;
+        if (shouldUpdateCompletedBuildingConstructionVisual(
+          bldg.isConstructed,
+          constructionVisualStable,
+          constructionImpulse,
+        )) {
+          applyBuildingConstructionVisuals(
+            bMesh,
+            visState,
+            this.simTime,
+            constructionImpulse,
+          );
+          bMesh.userData.completedConstructionVisualStable =
+            isCompletedBuildingConstructionVisualStable(bldg.isConstructed, constructionImpulse);
+        }
         applyBuildingDamageVisuals(
           bMesh,
           visState.damageSeverity,
@@ -14195,8 +14230,8 @@ export class RtsEngine {
   }
 
   private updateSelectionVisuals() {
-    // Hide old rings
-    this.selectionRings.forEach((ring) => (ring.visible = false));
+    // The cache may contain many historically selected objects; hide only the previous active set.
+    hideActiveSelectionRings(this.activeSelectionRings);
 
     // Show for currently selected units (skip sheltered units hidden inside buildings)
     this.selectedUnitIds.forEach((uid) => {
@@ -14210,7 +14245,7 @@ export class RtsEngine {
         this.selectionRings.set(uid, ring);
       }
       ring.position.set(unit.x, 0.03, unit.z);
-      ring.visible = true;
+      showAndTrackSelectionRing(this.activeSelectionRings, ring);
     });
 
     // Show for currently selected resource node
@@ -14224,7 +14259,7 @@ export class RtsEngine {
           this.selectionRings.set('node_' + node.id, nodeRing);
         }
         nodeRing.position.set(node.x, 0.03, node.z);
-        nodeRing.visible = true;
+        showAndTrackSelectionRing(this.activeSelectionRings, nodeRing);
       }
     }
 
@@ -14239,7 +14274,7 @@ export class RtsEngine {
           this.selectionRings.set('shrine_' + point.id, shrineRing);
         }
         shrineRing.position.set(point.x, 0.05, point.z);
-        shrineRing.visible = true;
+        showAndTrackSelectionRing(this.activeSelectionRings, shrineRing);
       }
     }
 
@@ -17480,6 +17515,7 @@ export class RtsEngine {
       this.scene.remove(mesh);
     }
     this.unitMeshes.clear();
+    this.activeSelectionRings.length = 0;
     for (const effect of this.dyingEffects) {
       disposeUnitVisualResources(effect.mesh);
       this.scene.remove(effect.mesh);

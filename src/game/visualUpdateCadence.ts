@@ -1,0 +1,21 @@
+export interface VisualUpdateCadenceState {
+  accumulatedSeconds: number;
+}
+
+/** Returns elapsed time since the previous refresh when due, preserving remainder and avoiding catch-up bursts. */
+export function advanceVisualUpdateCadence(
+  state: VisualUpdateCadenceState,
+  deltaSeconds: number,
+  intervalSeconds: number,
+): number {
+  if (!Number.isFinite(intervalSeconds) || intervalSeconds <= 0) return 0;
+  const previous = Number.isFinite(state.accumulatedSeconds) ? Math.max(0, state.accumulatedSeconds) : 0;
+  const elapsed = Number.isFinite(deltaSeconds) && deltaSeconds > 0 ? deltaSeconds : 0;
+  const accumulated = previous + elapsed;
+  if (accumulated < intervalSeconds) {
+    state.accumulatedSeconds = accumulated;
+    return 0;
+  }
+  state.accumulatedSeconds = accumulated % intervalSeconds;
+  return accumulated;
+}
