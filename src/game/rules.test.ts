@@ -4930,6 +4930,33 @@ test('AI node relocation selects the most urgent safe worker without reordering 
   assert.equal(selected?.worker.id, 'a-worker', 'equal worker candidates use stable ID ordering');
 });
 
+test('AI node relocation indexed path preserves deterministic selection with linear scratch lookup', () => {
+  const nodes = [
+    { id: 'node-b', amount: 5, resourceType: 'wood' as const, subtype: 'wood' as const },
+    { id: 'node-a', amount: 5, resourceType: 'wood' as const, subtype: 'wood' as const },
+    { id: 'node-unused', amount: 2, resourceType: 'gold' as const, subtype: 'gold' as const },
+  ];
+  const workers = [
+    { id: 'z-worker', state: 'gathering', targetResourceNodeId: 'node-a' },
+    { id: 'b-worker', state: 'gathering', targetResourceNodeId: 'node-b' },
+    { id: 'a-worker', state: 'gathering', targetResourceNodeId: 'node-b' },
+  ];
+  const nodeById = new Map(nodes.map((node) => [node.id, node] as const));
+  const scratch = new Map<string, (typeof workers)[number]>();
+  const selected = selectAiResourceNodeRelocation(
+    nodes,
+    new Map([['node-a', 1], ['node-b', 1]]),
+    workers,
+    12,
+    nodeById,
+    scratch,
+  );
+
+  assert.equal(selected?.node.id, 'node-a', 'equal urgency keeps the lower node ID');
+  assert.equal(selected?.worker.id, 'a-worker', 'each node keeps its lowest-ID eligible worker');
+  assert.equal(scratch.size, 0, 'the reusable lookup releases worker references after selection');
+});
+
 test('AI node relocation ignores unsafe deposits and never mutates candidate arrays', () => {
   const nodes = [
     { id: 'dead', amount: 0, resourceType: 'wood' as const, subtype: 'wood' as const },

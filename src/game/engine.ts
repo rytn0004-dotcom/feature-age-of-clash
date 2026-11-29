@@ -620,6 +620,8 @@ export class RtsEngine {
   };
   private aiNodeWorkerCountScratch = new Map<string, number>();
   private aiNodeGatherRateScratch = new Map<string, number>();
+  /** Reusable worker-by-resource lookup for the O(workers + nodes) depletion scan. */
+  private aiNodeRelocationWorkerByNodeScratch = new Map<string, UnitEntity>();
   private aiLandResourceNodeScratch: ResourceNode[] = [];
   private aiAvailableResourceTypeScratch: ResourceType[] = [];
   private aiAvailableResourceTypeSetScratch = new Set<ResourceType>();
@@ -1868,6 +1870,7 @@ export class RtsEngine {
     this.aiWildlifeHuntPartyScratch.rangedDistances.length = 0;
     this.aiNodeWorkerCountScratch.clear();
     this.aiNodeGatherRateScratch.clear();
+    this.aiNodeRelocationWorkerByNodeScratch.clear();
     this.aiLandResourceNodeScratch.length = 0;
     this.aiAvailableResourceTypeScratch.length = 0;
     this.aiAvailableResourceTypeSetScratch.clear();
@@ -5425,6 +5428,9 @@ export class RtsEngine {
       candidate.order = buildingIndex;
       shelters.push(candidate);
       candidateIndex++;
+    }
+    if (this.garrisonShelterCandidatePool.length > candidateIndex) {
+      this.garrisonShelterCandidatePool.length = candidateIndex;
     }
 
     if (shelters.length === 0) return 'none';
@@ -14800,6 +14806,9 @@ export class RtsEngine {
           aiShelterCandidates.push(candidate);
           candidateIndex++;
         }
+        if (this.garrisonShelterCandidatePool.length > candidateIndex) {
+          this.garrisonShelterCandidatePool.length = candidateIndex;
+        }
         return aiShelterCandidates;
       };
 
@@ -15717,6 +15726,8 @@ export class RtsEngine {
           nodeGatherRateById,
           aiEconomicWorkers,
           12,
+          resourceNodeById,
+          this.aiNodeRelocationWorkerByNodeScratch,
         );
         if (relocation) {
           const { node: depletedNode, worker: relocatingWorker } = relocation;
@@ -17245,6 +17256,7 @@ export class RtsEngine {
     this.garrisonShelterCandidatesScratch.length = 0;
     this.garrisonShelterCandidatePool.length = 0;
     this.aiPendingGarrisonReservationsScratch.clear();
+    this.aiNodeRelocationWorkerByNodeScratch.clear();
     this.aiDecisionFactionIds.length = 0;
     this.aiDecisionSchedulerState.accumulatorSeconds = 0;
     this.aiDecisionSchedulerState.cursor = 0;

@@ -1561,13 +1561,63 @@ export function selectAiResourceNodeRelocation<
   gatherRateByNodeId: ReadonlyMap<string, number>,
   workers: readonly TWorker[],
   leadTimeSeconds = 12,
+  nodesById?: ReadonlyMap<string, TNode>,
+  workerByNodeIdScratch?: Map<string, TWorker>,
 ): { node: TNode; worker: TWorker } | null {
+  workerByNodeIdScratch?.clear();
   if (!Number.isFinite(leadTimeSeconds) || leadTimeSeconds <= 0) return null;
 
   let bestNode: TNode | null = null;
   let bestWorker: TWorker | null = null;
   let bestRemainingSeconds = Number.POSITIVE_INFINITY;
 
+  // The engine has already rebuilt its resource ID index for this AI tick.
+  // Use it to identify the best eligible worker for each node in one roster
+  // pass, then compare depleted nodes in a second pass: O(workers + nodes).
+  if (nodesById && workerByNodeIdScratch) {
+    for (const worker of workers) {
+      const nodeId = worker.targetResourceNodeId;
+      if (!nodeId) continue;
+      const node = nodesById.get(nodeId);
+      if (!isAiWorkerEligibleForEconomicReassignment(worker, node)) continue;
+
+      const current = workerByNodeIdScratch.get(nodeId);
+      if (!current || worker.id.localeCompare(current.id) < 0) {
+        workerByNodeIdScratch.set(nodeId, worker);
+      }
+    }
+
+    for (const node of nodes) {
+      const totalRate = gatherRateByNodeId.get(node.id);
+      if (
+        !Number.isFinite(totalRate) ||
+        !shouldRelocateFromResourceNode(node.amount, totalRate as number, leadTimeSeconds)
+      ) continue;
+
+      const remainingSeconds = node.amount / (totalRate as number);
+      if (!Number.isFinite(remainingSeconds)) continue;
+      const nodeWorker = workerByNodeIdScratch.get(node.id);
+      if (!nodeWorker) continue;
+
+      if (
+        !bestNode ||
+        remainingSeconds < bestRemainingSeconds - 1e-9 ||
+        (
+          Math.abs(remainingSeconds - bestRemainingSeconds) <= 1e-9 &&
+          node.id.localeCompare(bestNode.id) < 0
+        )
+      ) {
+        bestNode = node;
+        bestWorker = nodeWorker;
+        bestRemainingSeconds = remainingSeconds;
+      }
+    }
+
+    workerByNodeIdScratch.clear();
+    return bestNode && bestWorker ? { node: bestNode, worker: bestWorker } : null;
+  }
+
+  // Compatibility path for standalone callers without a prebuilt node index.
   for (const node of nodes) {
     const totalRate = gatherRateByNodeId.get(node.id);
     if (
