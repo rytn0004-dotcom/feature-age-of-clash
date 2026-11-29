@@ -16,6 +16,11 @@ export function advanceVisualUpdateCadence(
     state.accumulatedSeconds = accumulated;
     return 0;
   }
-  state.accumulatedSeconds = accumulated % intervalSeconds;
+  let remainder = accumulated % intervalSeconds;
+  const remainderEpsilon = Math.max(1e-12, intervalSeconds * 1e-10);
+  if (remainder < remainderEpsilon || intervalSeconds - remainder < remainderEpsilon) {
+    remainder = 0;
+  }
+  state.accumulatedSeconds = remainder;
   return accumulated;
 }
