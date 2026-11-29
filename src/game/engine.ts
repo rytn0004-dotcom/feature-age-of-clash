@@ -11291,13 +11291,11 @@ export class RtsEngine {
       unit.currentActionText = isNaval ? '⚓ 需碼頭卸魚' : '💤 無存放建築待命';
       return;
     }
-    const minDist = Math.sqrt(minDistanceSquared);
-
     const depositRange = Math.max(
       2.6,
       getBuildingCollisionRadius(nearest) + (nearest.buildingType === 'dock' ? 3.6 : 1.85)
     );
-    if (minDist > depositRange) {
+    if (minDistanceSquared > depositRange * depositRange) {
       this.moveUnitAlongPath(unit, nearest.x, nearest.z, dt);
     } else {
       const resType = unit.carryingResource.type;
@@ -11348,8 +11346,7 @@ export class RtsEngine {
     const angle = (Math.max(0, builderIndex) / Math.max(1, project.builderUnitIds.length)) * Math.PI * 2;
     const slotX = project.x + Math.cos(angle) * 2.65;
     const slotZ = project.z + Math.sin(angle) * 2.65;
-    const distance = getDistance(unit.x, unit.z, slotX, slotZ);
-    if (distance > 0.72) {
+    if (isBeyondRadius2D(unit.x, unit.z, slotX, slotZ, 0.72)) {
       this.moveUnitAlongPath(unit, slotX, slotZ, dt);
       unit.currentActionText = '🪵 集結組裝位置 (' + Math.round(project.progress * 100) + '%)';
     } else {
@@ -12336,11 +12333,10 @@ export class RtsEngine {
     const bName = getDisplayFirstWord(bldg.buildingDef.name);
     unit.currentActionText = `🛡️ 前往進駐${bName}`;
 
-    const dist = getDistance(unit.x, unit.z, bldg.x, bldg.z);
     const uRadius = getUnitColliderRadius(unit.unitDef.category, unit.unitDef.visual.scale);
     const enterDist = Math.max(2.6, getBuildingCollisionRadius(bldg) + uRadius + 1.35);
 
-    if (dist > enterDist) {
+    if (isBeyondRadius2D(unit.x, unit.z, bldg.x, bldg.z, enterDist)) {
       this.moveUnitAlongPath(unit, bldg.x, bldg.z, dt);
       return;
     }
