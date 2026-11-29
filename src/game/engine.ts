@@ -66,6 +66,7 @@ import {
   type UnitBadgeLookupCache,
 } from './unitBadgeCache';
 import { initializeWildlifeSimulationState } from './wildlifeInitialization';
+import { rebuildWildlifeResourceNodeIndices } from './wildlifeResourceRoster';
 import {
   getWildlifeHuntFallbackAngle,
   writeWildlifeIdleMotion,
@@ -748,6 +749,10 @@ export class RtsEngine {
   private resourceNodeLookupById = new Map<string, ResourceNode>();
   private resourceNodeLookupSource: ResourceNode[] | null = null;
   private resourceNodeLookupLength = -1;
+  /** Cached indices of huntable wildlife; mineral, crop and fish nodes are not rescanned every step. */
+  private wildlifeResourceNodeIndices: number[] = [];
+  private wildlifeResourceRosterSource: ResourceNode[] | null = null;
+  private wildlifeResourceRosterLength = -1;
   /** Reused delivery candidates, built once per faction/resource on each simulation step. */
   private returnDropOffBuildingsByKey = new Map<string, BuildingEntity[]>();
   private returnDropOffReadyKeys = new Set<string>();
@@ -2057,6 +2062,9 @@ export class RtsEngine {
     this.moraleShockQueryScratch.length = 0;
     this.moraleRoutQueryScratch.length = 0;
     this.resourceNodes = [];
+    this.wildlifeResourceNodeIndices.length = 0;
+    this.wildlifeResourceRosterSource = null;
+    this.wildlifeResourceRosterLength = -1;
     this.contestedPoints = [];
     this.starRelicPhase = 'waiting';
     this.starRelicChannel = 0;
@@ -12586,7 +12594,19 @@ export class RtsEngine {
       this.addFloatingText(node.x, 1.8, node.z, label, '#fca5a5');
     };
 
-    for (let nodeIndex = 0; nodeIndex < this.resourceNodes.length; nodeIndex++) {
+    if (
+      this.wildlifeResourceRosterSource !== this.resourceNodes ||
+      this.wildlifeResourceRosterLength !== this.resourceNodes.length
+    ) {
+      rebuildWildlifeResourceNodeIndices(this.resourceNodes, this.wildlifeResourceNodeIndices);
+      this.wildlifeResourceRosterSource = this.resourceNodes;
+      this.wildlifeResourceRosterLength = this.resourceNodes.length;
+    }
+
+    // Walk only animal nodes. Keep each original resource-roster index so existing
+    // deterministic wildlife initialization and facing remain unchanged.
+    for (let wildlifeIndex = 0; wildlifeIndex < this.wildlifeResourceNodeIndices.length; wildlifeIndex++) {
+      const nodeIndex = this.wildlifeResourceNodeIndices[wildlifeIndex];
       const node = this.resourceNodes[nodeIndex];
       const isBoar = node.subtype === 'boar';
       const isAurochs = node.subtype === 'aurochs';
@@ -17531,6 +17551,9 @@ export class RtsEngine {
     this.unitMeshes.clear();
     this.activeSelectionRings.length = 0;
     this.activeParticlePoolIndices.length = 0;
+    this.wildlifeResourceNodeIndices.length = 0;
+    this.wildlifeResourceRosterSource = null;
+    this.wildlifeResourceRosterLength = -1;
     for (const effect of this.dyingEffects) {
       disposeUnitVisualResources(effect.mesh);
       this.scene.remove(effect.mesh);
