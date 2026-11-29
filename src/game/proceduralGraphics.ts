@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isGateDoorRotationSettled } from './gateDoorAnimation';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { BuildingEntity, BuildingType, CivilizationId, FactionId, UnitDefinition, LandmarkType, ShrineType } from '../types/game';
@@ -3559,14 +3560,39 @@ export function createGateMesh(faction: FactionId, civId?: CivilizationId): THRE
 
 /** Smoothly swings both gate leaves clear of the opening when the gate is unlocked. */
 export function updateGateDoorAnimation(group: THREE.Group, open: boolean, dt: number): void {
-  const left = group.getObjectByName('gateLeftLeaf');
-  const right = group.getObjectByName('gateRightLeaf');
-  if (!left || !right) return;
+  let leaves = group.userData.gateDoorLeaves as {
+    left: THREE.Object3D;
+    right: THREE.Object3D;
+  } | undefined;
+  if (!leaves) {
+    const left = group.getObjectByName('gateLeftLeaf');
+    const right = group.getObjectByName('gateRightLeaf');
+    if (!left || !right) return;
+    leaves = { left, right };
+    group.userData.gateDoorLeaves = leaves;
+  }
+
   const speed = 6.5;
   const leftTarget = open ? Math.PI * 0.48 : 0;
   const rightTarget = open ? -Math.PI * 0.48 : 0;
-  left.rotation.y = THREE.MathUtils.damp(left.rotation.y, leftTarget, speed, dt);
-  right.rotation.y = THREE.MathUtils.damp(right.rotation.y, rightTarget, speed, dt);
+  const tolerance = 0.0005;
+
+  // Once a leaf reaches its target, stop issuing transforms until the gate state changes.
+  const leftDelta = leftTarget - leaves.left.rotation.y;
+  if (!Number.isFinite(leftDelta)) {
+    leaves.left.rotation.y = leftTarget;
+  } else if (!isGateDoorRotationSettled(leaves.left.rotation.y, leftTarget, tolerance)) {
+    leaves.left.rotation.y = THREE.MathUtils.damp(leaves.left.rotation.y, leftTarget, speed, dt);
+    if (isGateDoorRotationSettled(leaves.left.rotation.y, leftTarget, tolerance)) leaves.left.rotation.y = leftTarget;
+  }
+
+  const rightDelta = rightTarget - leaves.right.rotation.y;
+  if (!Number.isFinite(rightDelta)) {
+    leaves.right.rotation.y = rightTarget;
+  } else if (!isGateDoorRotationSettled(leaves.right.rotation.y, rightTarget, tolerance)) {
+    leaves.right.rotation.y = THREE.MathUtils.damp(leaves.right.rotation.y, rightTarget, speed, dt);
+    if (isGateDoorRotationSettled(leaves.right.rotation.y, rightTarget, tolerance)) leaves.right.rotation.y = rightTarget;
+  }
 }
 
 const sharedCastleTowerGeo = makeLatheGeo([
