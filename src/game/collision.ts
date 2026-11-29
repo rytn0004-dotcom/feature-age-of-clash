@@ -268,7 +268,7 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
         : 0;
       if (!Number.isFinite(radius) || radius <= 0) {
         if (existing) {
-          removeCollisionEntry(index, existing);
+          removeCollisionEntry(index, existing, true);
           index.entries[itemIndex] = undefined;
         }
         continue;
@@ -276,7 +276,7 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
 
       let entry = existing;
       if (entry && entry.item !== item) {
-        removeCollisionEntry(index, entry);
+        removeCollisionEntry(index, entry, true);
         entry = undefined;
       }
       const key = collisionKey(item.x, item.z);
@@ -387,10 +387,12 @@ export function createCollisionResolutionScratch(): CollisionResolutionScratch {
 function removeCollisionEntry<T extends { x: number; z: number }>(
   index: CollisionIndex<T>,
   entry: CollisionEntry<T>,
+  recycleEntry = false,
 ): void {
   const oldBucket = index.buckets.get(entry.key);
   if (!oldBucket) {
     entry.bucketIndex = -1;
+    if (recycleEntry) index.reusableEntries.push(entry);
     return;
   }
 
@@ -418,6 +420,7 @@ function removeCollisionEntry<T extends { x: number; z: number }>(
     oldBucket.length = 0;
     index.reusableBuckets.push(oldBucket);
   }
+  if (recycleEntry) index.reusableEntries.push(entry);
 }
 
 function insertCollisionEntry<T extends { x: number; z: number }>(
