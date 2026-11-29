@@ -319,7 +319,7 @@ import {
   resolveUnitResourceCollisions,
   resolveUnitUnitCollisions,
 } from './collision';
-import { buildNavGrid, buildWaterNavGrid, createPathfindingScratch, findPath, NavGrid, TerrainNavObstacles, worldToGrid } from './pathfinding';
+import { buildNavGrid, buildWaterNavGrid, createPathfindingScratch, findPath, isNavGridPointWalkable, NavGrid, TerrainNavObstacles, worldToGrid } from './pathfinding';
 import { generateMapLayout, MapLayoutResult } from './mapGenerator';
 import { BattleStressRole, BattleStressUnitCount, createBattleStressPlan } from './battleStress';
 import { updateAmbientTreeWind } from './ambientTreeWind';
@@ -7997,30 +7997,32 @@ export class RtsEngine {
     directionX: number,
     directionZ: number,
   ): number {
-    if (![x, z, directionX, directionZ].every(Number.isFinite)) return 0;
+    if (
+      !Number.isFinite(x) ||
+      !Number.isFinite(z) ||
+      !Number.isFinite(directionX) ||
+      !Number.isFinite(directionZ)
+    ) return 0;
+
     const sideX = -directionZ;
     const sideZ = directionX;
-    const isWalkable = (offset: number): boolean => {
-      const cell = worldToGrid(
-        x + sideX * offset,
-        z + sideZ * offset,
-        navGrid.halfExtent,
-        navGrid.cellSize,
-        navGrid.dim,
-      );
-      return navGrid.blocked[cell.gz * navGrid.dim + cell.gx] === 0;
-    };
-    if (!isWalkable(0)) return 0;
+    if (!isNavGridPointWalkable(navGrid, x, z)) return 0;
 
     let leftWidth = 0;
     let rightWidth = 0;
     for (let offset = navGrid.cellSize; offset <= 4.5; offset += navGrid.cellSize) {
-      if (isWalkable(offset)) leftWidth = offset;
-      else break;
+      if (isNavGridPointWalkable(navGrid, x + sideX * offset, z + sideZ * offset)) {
+        leftWidth = offset;
+      } else {
+        break;
+      }
     }
     for (let offset = navGrid.cellSize; offset <= 4.5; offset += navGrid.cellSize) {
-      if (isWalkable(-offset)) rightWidth = offset;
-      else break;
+      if (isNavGridPointWalkable(navGrid, x - sideX * offset, z - sideZ * offset)) {
+        rightWidth = offset;
+      } else {
+        break;
+      }
     }
     return leftWidth + rightWidth + navGrid.cellSize;
   }

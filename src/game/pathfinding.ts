@@ -104,6 +104,23 @@ export function worldToGrid(
   return { gx, gz };
 }
 
+/**
+ * Tests a world coordinate against the navigation grid without allocating a
+ * temporary grid-coordinate object. Coordinates retain worldToGrid's edge clamp.
+ */
+export function isNavGridPointWalkable(grid: NavGrid, x: number, z: number): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  const gx = Math.max(0, Math.min(
+    grid.dim - 1,
+    Math.floor((x + grid.halfExtent) / grid.cellSize),
+  ));
+  const gz = Math.max(0, Math.min(
+    grid.dim - 1,
+    Math.floor((z + grid.halfExtent) / grid.cellSize),
+  ));
+  return grid.blocked[gz * grid.dim + gx] === 0;
+}
+
 export function gridToWorld(
   gx: number,
   gz: number,
@@ -293,16 +310,7 @@ function findNearestWalkableCell(
  * is obstacle-free on the grid so string-pull smoothing never clips corners.
  */
 function isBlockedAtWorldPoint(grid: NavGrid, x: number, z: number): boolean {
-  // Match worldToGrid's clamped edge behavior without allocating a coordinate object.
-  const gx = Math.max(0, Math.min(
-    grid.dim - 1,
-    Math.floor((x + grid.halfExtent) / grid.cellSize),
-  ));
-  const gz = Math.max(0, Math.min(
-    grid.dim - 1,
-    Math.floor((z + grid.halfExtent) / grid.cellSize),
-  ));
-  return grid.blocked[gz * grid.dim + gx] === 1;
+  return !isNavGridPointWalkable(grid, x, z);
 }
 
 function hasLineOfSightCoordinates(

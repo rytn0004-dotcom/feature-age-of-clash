@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPathfindingScratch, findPath, hasLineOfSight, type NavGrid } from './pathfinding';
+import { createPathfindingScratch, findPath, hasLineOfSight, isNavGridPointWalkable, worldToGrid, type NavGrid } from './pathfinding';
 
 function createGrid(dim: number, blocked: Uint8Array): NavGrid {
   return { cellSize: 1, dim, halfExtent: dim / 2, blocked };
@@ -85,3 +85,32 @@ test('hasLineOfSight checks the full thick corridor without changing edge clampi
   blocked[5 * dim] = 1;
   assert.equal(hasLineOfSight(grid, { x: -20, z: 0 }, { x: -18, z: 0 }), false);
 });
+
+test('scalar nav-grid walkability matches worldToGrid clamping and rejects malformed coordinates', () => {
+  const dim = 7;
+  const blocked = new Uint8Array(dim * dim);
+  blocked[0] = 1;
+  blocked[3 * dim + 3] = 1;
+  blocked[6 * dim + 6] = 1;
+  const grid = createGrid(dim, blocked);
+  const points = [
+    [-20, -20],
+    [-3.5, -3.5],
+    [0, 0],
+    [3.49, 3.49],
+    [20, 20],
+    [-20, 20],
+    [20, -20],
+  ] as const;
+
+  for (const [x, z] of points) {
+    const cell = worldToGrid(x, z, grid.halfExtent, grid.cellSize, grid.dim);
+    assert.equal(
+      isNavGridPointWalkable(grid, x, z),
+      blocked[cell.gz * grid.dim + cell.gx] === 0,
+    );
+  }
+  assert.equal(isNavGridPointWalkable(grid, Number.NaN, 0), false);
+  assert.equal(isNavGridPointWalkable(grid, 0, Number.POSITIVE_INFINITY), false);
+});
+
