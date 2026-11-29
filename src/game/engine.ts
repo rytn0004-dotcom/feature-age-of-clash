@@ -153,7 +153,6 @@ import {
   getLandmarkTrainingSpeedMultiplier,
   isBuildingBuildableForCiv,
   getLevelTitle,
-  getResourceGatherTechMultiplier,
   getTrainableUnitsForBuilding,
   getTrainingTimeMultiplier,
 } from './civilizations';
@@ -180,6 +179,11 @@ import {
 } from './combatMorale';
 import { applySuppressionImpact, decaySuppression, getSuppressionCombatModifiers, getSuppressionImpact } from './combatSuppression';
 import { createUnitCombatModifierCache, updateUnitCombatModifierCache, type UnitCombatModifierCache } from './combatModifierCache';
+import {
+  createResourceGatherTechMultiplierCache,
+  getCachedResourceGatherTechMultiplier,
+  invalidateResourceGatherTechMultiplierCache,
+} from './resourceGatherMultiplierCache';
 import {
   AGE_ADVANCE_HOTKEY,
   FIELD_ENGINEERING_HOTKEY,
@@ -960,6 +964,8 @@ export class RtsEngine {
 
   // Civilization Progression & Research State
   public researchedTechsByFaction: Record<string, string[]> = {};
+  /** Gather-rate bonuses only change when a faction completes a research. */
+  private resourceGatherTechMultiplierCache = createResourceGatherTechMultiplierCache();
   public autoReseedFarmsByFaction: Record<string, boolean> = {};
   public pendingCommandMode: 'normal' | 'attack_move' = 'normal';
 
@@ -2055,6 +2061,7 @@ export class RtsEngine {
     this.ageByFaction = {};
     this.landmarksByFaction = {};
     this.researchedTechsByFaction = {};
+    this.resourceGatherTechMultiplierCache.clear();
     this.aiDecisionFactionIds = this.participants
       .filter((participant) => participant.controller === 'ai')
       .map((participant) => participant.id);
@@ -3618,6 +3625,7 @@ export class RtsEngine {
     }
     if (!this.researchedTechsByFaction[faction].includes(tech.id)) {
       this.researchedTechsByFaction[faction].push(tech.id);
+      invalidateResourceGatherTechMultiplierCache(this.resourceGatherTechMultiplierCache, faction);
     }
 
     const cooldownMult = tech.effect.cooldownMultiplier || 1;
@@ -10948,9 +10956,11 @@ export class RtsEngine {
       const tierMult = getNodeTierGatherMultiplier(node.nodeTier);
       const oathGather =
         (this.starOathUntil[unit.faction] || 0) > this.simTime ? STAR_RELIC_OATH_GATHER : 1;
-      const resTechMult = getResourceGatherTechMultiplier(
+      const resTechMult = getCachedResourceGatherTechMultiplier(
+        this.resourceGatherTechMultiplierCache,
+        unit.faction,
         this.getResearchedTechs(unit.faction),
-        node.resourceType
+        node.resourceType,
       );
       const gatherRate = baseGatherRate * subtypeMult * tierMult * oathGather * resTechMult;
       const prevAmount = node.amount;
