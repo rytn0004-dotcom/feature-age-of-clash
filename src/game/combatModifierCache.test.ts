@@ -36,8 +36,12 @@ test('unit combat modifier cache skips continuous score changes inside the same 
     UNIT_COMBAT_MORALE_CACHE_DIRTY,
   );
   assert.equal(updateUnitCombatModifierCache(cache, 55, 11), 0);
-  assert.equal(updateUnitCombatModifierCache(cache, 35, 19.9), UNIT_COMBAT_MORALE_CACHE_DIRTY);
-  assert.equal(updateUnitCombatModifierCache(cache, 34.5, 20), UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY);
+  assert.equal(updateUnitCombatModifierCache(cache, 35, 19.9), 0, '35 remains in the shaken band');
+  assert.equal(
+    updateUnitCombatModifierCache(cache, 34.5, 20),
+    UNIT_COMBAT_MORALE_CACHE_DIRTY | UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY,
+    '34.5 and 20 cross their respective modifier thresholds',
+  );
   assert.equal(updateUnitCombatModifierCache(cache, 30, 44.99), 0);
   assert.equal(
     updateUnitCombatModifierCache(cache, 11.99, 45),
