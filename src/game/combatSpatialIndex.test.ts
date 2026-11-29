@@ -14,9 +14,70 @@ import {
   queryCombatSpatialBuildings,
   queryCombatSpatialUnits,
   queryCombatAuraUnits,
+  selectFarthestCombatVolleyTargets,
   rebuildCombatSpatialIndexInPlace,
 } from './combatSpatialIndex';
 
+
+
+test('defensive volley target selection keeps only farthest targets with stable roster ties', () => {
+  const candidates = [
+    { id: 'near', x: 2, z: 0 },
+    { id: 'far-later', x: -5, z: 0 },
+    { id: 'middle', x: 3, z: 0 },
+    { id: 'far-first', x: 5, z: 0 },
+    { id: 'outside-data', x: Number.NaN, z: 100 },
+  ];
+  const rosterOrder = new Map([
+    ['near', 0],
+    ['far-later', 8],
+    ['middle', 2],
+    ['far-first', 4],
+  ]);
+  const output: typeof candidates = [];
+  const distances: number[] = [];
+
+  const topTwo = selectFarthestCombatVolleyTargets(
+    candidates,
+    0,
+    0,
+    2,
+    rosterOrder,
+    output,
+    distances,
+  );
+  assert.deepEqual(topTwo.map((unit) => unit.id), ['far-first', 'far-later']);
+  assert.equal(topTwo, output);
+  assert.deepEqual(distances, [25, 25]);
+
+  const all = selectFarthestCombatVolleyTargets(
+    candidates,
+    0,
+    0,
+    9,
+    rosterOrder,
+    output,
+    distances,
+  );
+  assert.deepEqual(all.map((unit) => unit.id), ['far-first', 'far-later', 'middle', 'near']);
+  assert.deepEqual(distances, [25, 25, 9, 4]);
+});
+
+test('defensive volley target selection clears reusable scratch for invalid requests', () => {
+  const output = [{ id: 'stale', x: 1, z: 1 }];
+  const distances = [2];
+  selectFarthestCombatVolleyTargets(
+    [{ id: 'valid', x: 1, z: 0 }],
+    Number.NaN,
+    0,
+    2,
+    new Map([['valid', 0]]),
+    output,
+    distances,
+  );
+  assert.deepEqual(output, []);
+  assert.deepEqual(distances, []);
+});
 
 test('combat aura query: includes nearby field units, building garrisons and transport cargo', () => {
   const units = [

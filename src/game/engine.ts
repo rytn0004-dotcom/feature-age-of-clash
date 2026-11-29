@@ -77,6 +77,7 @@ import {
   queryCombatSpatialBuildings,
   queryCombatSpatialUnits,
   queryCombatAuraUnits,
+  selectFarthestCombatVolleyTargets,
   rebuildCombatSpatialIndexInPlace,
   type CombatSpatialCandidates,
   type CombatSpatialIndex,
@@ -619,6 +620,9 @@ export class RtsEngine {
   private combatUnitOrderById = new Map<string, number>();
   /** Reused nearby hostile candidates for tower / castle defensive volleys. */
   private buildingDefenseTargetsScratch: UnitEntity[] = [];
+  /** Bounded top-K output for defensive volleys; at most nine targets per building. */
+  private buildingDefenseVolleyTargetsScratch: UnitEntity[] = [];
+  private buildingDefenseVolleyDistancesScratch: number[] = [];
   /** Reused neighboring building candidates for production-speed aura checks. */
   private buildingProximityCandidatesScratch: BuildingEntity[] = [];
   /** Reused aura candidate/result buffers; includes sheltered units without scanning the full roster. */
@@ -13052,16 +13056,20 @@ export class RtsEngine {
             }
           }
 
-          // The old full-roster sort was stable for equal distances. The cached
-          // roster rank keeps that same tie-break after spatial preselection.
-          enemiesInRange.sort((a, b) =>
-            getDistance(bldg.x, bldg.z, b.x, b.z) -
-              getDistance(bldg.x, bldg.z, a.x, a.z) ||
-            (this.combatUnitOrderById.get(a.id) ?? 0) -
-              (this.combatUnitOrderById.get(b.id) ?? 0)
+          // Only the farthest volleyCount targets can be fired on this tick.
+          // Preserve original roster order for exact-distance ties without
+          // sorting every enemy in the building's full attack radius.
+          const volleyTargets = selectFarthestCombatVolleyTargets(
+            enemiesInRange,
+            bldg.x,
+            bldg.z,
+            defProfile.volleyCount,
+            this.combatUnitOrderById,
+            this.buildingDefenseVolleyTargetsScratch,
+            this.buildingDefenseVolleyDistancesScratch,
           );
 
-          if (enemiesInRange.length > 0) {
+          if (volleyTargets.length > 0) {
             bldg.attackCooldown = defProfile.cooldown;
             const startY =
               bldg.buildingType === 'castle' || bldg.buildingType === 'landmark_citadel'
@@ -13074,7 +13082,7 @@ export class RtsEngine {
                 ? 'fireball'
                 : 'arrow';
             for (let i = 0; i < defProfile.volleyCount; i++) {
-              const targetEnemy = enemiesInRange[i % enemiesInRange.length];
+              const targetEnemy = volleyTargets[i % volleyTargets.length];
               const spread = (i - (defProfile.volleyCount - 1) / 2) * 0.55;
               this.spawnProjectile(
                 bldg.x + spread,

@@ -63,6 +63,70 @@ export interface CombatSpatialCandidates<
   buildings: Building[];
 }
 
+/**
+ * Keeps only the farthest-first targets a defensive volley can actually use.
+ * The output and distance arrays are caller-owned scratch; the insertion pass
+ * is O(candidateCount × volleyLimit), where normal building volleys are capped
+ * at nine bolts, rather than sorting every enemy in range.
+ */
+export function selectFarthestCombatVolleyTargets<
+  Unit extends Pick<CombatSpatialUnit, 'id' | 'x' | 'z'>,
+>(
+  candidates: readonly Unit[],
+  originX: number,
+  originZ: number,
+  targetLimit: number,
+  rosterOrderById: ReadonlyMap<string, number>,
+  output: Unit[],
+  distanceSquaredScratch: number[],
+): Unit[] {
+  output.length = 0;
+  distanceSquaredScratch.length = 0;
+  if (
+    !Number.isFinite(originX) ||
+    !Number.isFinite(originZ) ||
+    !Number.isFinite(targetLimit) ||
+    targetLimit <= 0
+  ) return output;
+
+  const limit = Math.min(candidates.length, Math.floor(targetLimit));
+  if (limit <= 0) return output;
+
+  for (const candidate of candidates) {
+    if (!Number.isFinite(candidate.x) || !Number.isFinite(candidate.z)) continue;
+    const dx = candidate.x - originX;
+    const dz = candidate.z - originZ;
+    const distanceSquared = dx * dx + dz * dz;
+    const candidateOrder = rosterOrderById.get(candidate.id) ?? 0;
+    let insertAt = 0;
+
+    while (insertAt < output.length) {
+      const existing = output[insertAt];
+      const existingDistanceSquared = distanceSquaredScratch[insertAt];
+      const existingOrder = rosterOrderById.get(existing.id) ?? 0;
+      if (
+        distanceSquared > existingDistanceSquared ||
+        (distanceSquared === existingDistanceSquared && candidateOrder < existingOrder)
+      ) break;
+      insertAt++;
+    }
+
+    if (insertAt >= limit) continue;
+    const nextLength = Math.min(limit, output.length + 1);
+    for (let index = nextLength - 1; index > insertAt; index--) {
+      output[index] = output[index - 1];
+      distanceSquaredScratch[index] = distanceSquaredScratch[index - 1];
+    }
+    output[insertAt] = candidate;
+    distanceSquaredScratch[insertAt] = distanceSquared;
+    output.length = nextLength;
+    distanceSquaredScratch.length = nextLength;
+  }
+
+  return output;
+}
+
+
 type CombatSpatialBucketKey = number | string;
 
 const PACKED_SPATIAL_KEY_RADIX = 2 ** 26;
