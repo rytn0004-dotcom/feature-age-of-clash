@@ -5429,9 +5429,6 @@ export class RtsEngine {
       shelters.push(candidate);
       candidateIndex++;
     }
-    if (this.garrisonShelterCandidatePool.length > candidateIndex) {
-      this.garrisonShelterCandidatePool.length = candidateIndex;
-    }
 
     if (shelters.length === 0) return 'none';
 
@@ -14805,9 +14802,6 @@ export class RtsEngine {
           candidate.order = undefined;
           aiShelterCandidates.push(candidate);
           candidateIndex++;
-        }
-        if (this.garrisonShelterCandidatePool.length > candidateIndex) {
-          this.garrisonShelterCandidatePool.length = candidateIndex;
         }
         return aiShelterCandidates;
       };
