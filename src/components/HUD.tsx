@@ -185,12 +185,14 @@ export const HUD: React.FC<HUDProps> = ({
   };
 
   // Selected entities
+  // Use the engine's roster index so selecting a large army is O(selected units),
+  // not a repeated full-unit-array scan for every selected ID.
   const selectedUnits = engine.selectedUnitIds
-    .map((id) => engine.units.find((u) => u.id === id))
-    .filter((u): u is NonNullable<typeof u> => !!u);
+    .map((id) => engine.getUnitById(id))
+    .filter((unit): unit is NonNullable<typeof unit> => !!unit);
 
   const selectedBuilding = engine.selectedBuildingId
-    ? engine.buildings.find((b) => b.id === engine.selectedBuildingId)
+    ? engine.getBuildingById(engine.selectedBuildingId) ?? null
     : null;
 
   const pendingConstructionCancellationCount = engine.getPendingConstructionCancellationEntries().length;
@@ -231,7 +233,7 @@ export const HUD: React.FC<HUDProps> = ({
   }, [engine, selectedBuilding?.id, selectedUnits.length, engine.gameState]);
 
   const selectedNode = engine.selectedNodeId
-    ? engine.resourceNodes.find((n) => n.id === engine.selectedNodeId)
+    ? engine.getResourceNodeById(engine.selectedNodeId) ?? null
     : null;
 
   const selectedContestedPoint = engine.selectedContestedPointId
