@@ -7,7 +7,7 @@ import {
   getUnitAnimationUpdateIntervalSeconds,
   getUnitAnimationPhaseOffsetSeconds,
 } from './unitLodSelection';
-import { setUnitVelocity } from './unitMotion';
+import { hasMovementGoalShifted, setUnitVelocity } from './unitMotion';
 import {
   createUnitDecorationInstanceSnapshot,
   updateUnitDecorationInstanceSnapshot,
@@ -9421,8 +9421,12 @@ export class RtsEngine {
   private moveUnitAlongPath(unit: UnitEntity, goalX: number, goalZ: number, dt: number) {
     const isNaval = !!unit.unitDef.isNaval || unit.unitDefId === 'fishing_boat';
     const navGrid = isNaval ? this.getWaterNavGrid() : this.getNavGrid();
-    const goalShifted =
-      !unit.pathGoal || getDistance(unit.pathGoal.x, unit.pathGoal.z, goalX, goalZ) > 1.8;
+    const goalShifted = !unit.pathGoal || hasMovementGoalShifted(
+      unit.pathGoal.x,
+      unit.pathGoal.z,
+      goalX,
+      goalZ,
+    );
 
     // A materially new destination starts a fresh progress window; do not carry a stall
     // timer from an abandoned order into the next movement command.
