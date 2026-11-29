@@ -1293,15 +1293,20 @@ export function selectAiConstructionResumeWorkers<
     ) continue;
 
     selection.availableWorkerCount++;
-    const distance = getDistance(worker.x, worker.z, targetX, targetZ);
-    if (!first || distance < firstDistance) {
+    // Only relative ordering matters here; squared distances are monotonic and
+    // avoid a square root for every eligible worker. Strict comparisons retain
+    // the original roster order when two workers are equally close.
+    const dx = worker.x - targetX;
+    const dz = worker.z - targetZ;
+    const distanceSquared = dx * dx + dz * dz;
+    if (!first || distanceSquared < firstDistance) {
       second = first;
       secondDistance = firstDistance;
       first = worker;
-      firstDistance = distance;
-    } else if (!second || distance < secondDistance) {
+      firstDistance = distanceSquared;
+    } else if (!second || distanceSquared < secondDistance) {
       second = worker;
-      secondDistance = distance;
+      secondDistance = distanceSquared;
     }
   }
 
