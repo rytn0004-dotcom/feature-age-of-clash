@@ -634,6 +634,10 @@ export class RtsEngine {
 
   // RTS Multi-Participant & Team State
   public participants: MatchParticipant[] = createDefaultParticipants();
+  /** Participant records are immutable by ID for a match; reuse O(1) faction lookups. */
+  private participantLookupById = new Map<string, MatchParticipant>();
+  private participantLookupSource: MatchParticipant[] | null = null;
+  private participantLookupLength = -1;
   public isSpectatorMode = false;
   public battleStressInfo: { unitCount: number; seed: number; mapPreset: MapPresetId } | null = null;
   public humanPlayerId: string = 'player';
@@ -1705,7 +1709,17 @@ export class RtsEngine {
   }
 
   public getParticipant(factionId: FactionId): MatchParticipant | undefined {
-    return this.participants.find((p) => p.id === factionId);
+    if (
+      this.participantLookupSource !== this.participants ||
+      this.participantLookupLength !== this.participants.length
+    ) {
+      // Preserve Array.find's first-match behavior if a malformed custom roster
+      // contains duplicate faction IDs.
+      rebuildEntityIdIndex(this.participantLookupById, this.participants);
+      this.participantLookupSource = this.participants;
+      this.participantLookupLength = this.participants.length;
+    }
+    return this.participantLookupById.get(factionId);
   }
 
   public getCivilizationForFaction(factionId: FactionId): CivilizationId {
@@ -17505,6 +17519,9 @@ export class RtsEngine {
     this.garrisonShelterCandidatePool.length = 0;
     this.aiPendingGarrisonReservationsScratch.clear();
     this.aiNodeRelocationWorkerByNodeScratch.clear();
+    this.participantLookupById.clear();
+    this.participantLookupSource = null;
+    this.participantLookupLength = -1;
     this.resourceGatherTechMultiplierCache.clear();
     this.returnDropOffBuildingsByKey.clear();
     this.returnDropOffReadyKeys.clear();
