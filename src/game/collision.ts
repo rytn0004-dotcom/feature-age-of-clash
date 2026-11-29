@@ -132,6 +132,16 @@ export function getResourceColliderRadius(
 
 const COLLISION_CELL_SIZE = 8;
 
+const getUnitCollisionRadiusForEntity = (unit: UnitEntity): number =>
+  getUnitColliderRadius(unit.unitDef.category, unit.unitDef.visual.scale);
+const isActiveUnitForCollision = (unit: UnitEntity): boolean =>
+  unit.hp > 0 && !unit.garrisonedInBuildingId;
+const isActiveBuildingForCollision = (building: BuildingEntity): boolean => building.hp > 0;
+const getResourceCollisionRadiusForNode = (node: ResourceNode): number =>
+  getResourceColliderRadius(node.resourceType, node.subtype);
+const isActiveResourceForCollision = (node: ResourceNode): boolean =>
+  node.amount > 0 && !(node.resourceType === 'food' && (!node.subtype || node.subtype === 'farm'));
+
 export type CollisionBucketKey = number | string;
 
 export interface CollisionEntry<T> { item: T; index: number; radius: number; key: CollisionBucketKey }
@@ -305,12 +315,23 @@ function moveCollisionEntry<T extends { x: number; z: number }>(
   if (oldBucket) {
     const at = oldBucket.indexOf(entry);
     if (at >= 0) oldBucket.splice(at, 1);
-    if (oldBucket.length === 0) index.buckets.delete(entry.key);
+    if (oldBucket.length === 0) {
+      index.buckets.delete(entry.key);
+      // A moving entry can empty its previous cell. Recycle that bucket array
+      // so a later move into a vacant cell does not allocate a replacement.
+      oldBucket.length = 0;
+      index.reusableBuckets.push(oldBucket);
+    }
   }
   entry.key = nextKey;
   const nextBucket = index.buckets.get(nextKey);
   if (nextBucket) nextBucket.push(entry);
-  else index.buckets.set(nextKey, [entry]);
+  else {
+    const recycledBucket = index.reusableBuckets.pop() ?? [];
+    recycledBucket.length = 0;
+    recycledBucket.push(entry);
+    index.buckets.set(nextKey, recycledBucket);
+  }
   return true;
 }
 
@@ -334,7 +355,9 @@ function nearbyCollisionEntries<T extends { x: number; z: number }>(
       for (const entry of bucket) found.push(entry);
     }
   }
-  found.sort(compareCollisionEntriesByIndex);
+  // Cell buckets are already ordered only when a single bucket is visited;
+  // zero/one candidates are inherently ordered and need no native sort call.
+  if (found.length > 1) found.sort(compareCollisionEntriesByIndex);
   return found;
 }
 
@@ -381,13 +404,13 @@ export function resolveUnitUnitCollisions(
     ? rebuildCollisionIndexInPlace(
         scratch.unitIndex,
         units,
-        (unit) => getUnitColliderRadius(unit.unitDef.category, unit.unitDef.visual.scale),
-        (unit) => unit.hp > 0 && !unit.garrisonedInBuildingId,
+        getUnitCollisionRadiusForEntity,
+        isActiveUnitForCollision,
       )
     : createCollisionIndex(
         units,
-        (unit) => getUnitColliderRadius(unit.unitDef.category, unit.unitDef.visual.scale),
-        (unit) => unit.hp > 0 && !unit.garrisonedInBuildingId,
+        getUnitCollisionRadiusForEntity,
+        isActiveUnitForCollision,
       );
   const candidates = scratch?.unitCandidates ?? [];
 
@@ -476,8 +499,8 @@ export function resolveUnitBuildingCollisions(
   scratch?: CollisionResolutionScratch,
 ): void {
   const index = scratch
-    ? rebuildCollisionIndexInPlace(scratch.buildingIndex, buildings, getBuildingCollisionRadius, (building) => building.hp > 0)
-    : createCollisionIndex(buildings, getBuildingCollisionRadius, (building) => building.hp > 0);
+    ? rebuildCollisionIndexInPlace(scratch.buildingIndex, buildings, getBuildingCollisionRadius, isActiveBuildingForCollision)
+    : createCollisionIndex(buildings, getBuildingCollisionRadius, isActiveBuildingForCollision);
   if (index.entryCount === 0) return;
   const candidates = scratch?.buildingCandidates ?? [];
   for (const unit of units) {
@@ -545,13 +568,13 @@ export function resolveUnitResourceCollisions(
     ? rebuildCollisionIndexInPlace(
         scratch.resourceIndex,
         nodes,
-        (node) => getResourceColliderRadius(node.resourceType, node.subtype),
-        (node) => node.amount > 0 && !(node.resourceType === 'food' && (!node.subtype || node.subtype === 'farm')),
+        getResourceCollisionRadiusForNode,
+        isActiveResourceForCollision,
       )
     : createCollisionIndex(
         nodes,
-        (node) => getResourceColliderRadius(node.resourceType, node.subtype),
-        (node) => node.amount > 0 && !(node.resourceType === 'food' && (!node.subtype || node.subtype === 'farm')),
+        getResourceCollisionRadiusForNode,
+        isActiveResourceForCollision,
       );
   if (index.entryCount === 0) return;
   const candidates = scratch?.resourceCandidates ?? [];
