@@ -9545,11 +9545,17 @@ export class RtsEngine {
     const mongolSlow = unit.slowUntil && unit.slowUntil > this.simTime
       ? Math.max(0.35, Math.min(1, unit.slowFactor ?? 0.65))
       : 1;
+    // updateUnits refreshes this cache once before dispatching each unit's state
+    // handler. Movement can be requested more than once by a tactical sub-path,
+    // so only initialize here as a defensive fallback; never re-evaluate the same
+    // morale/suppression bands again during the same simulation step.
     const modifierRuntime = unit as UnitEntity & { _combatModifierCache?: UnitCombatModifierCache };
-    const combatModifierCache =
-      modifierRuntime._combatModifierCache ??
-      (modifierRuntime._combatModifierCache = createUnitCombatModifierCache());
-    updateUnitCombatModifierCache(combatModifierCache, unit.morale ?? 100, unit.suppression ?? 0);
+    let combatModifierCache = modifierRuntime._combatModifierCache;
+    if (!combatModifierCache) {
+      combatModifierCache = createUnitCombatModifierCache();
+      modifierRuntime._combatModifierCache = combatModifierCache;
+      updateUnitCombatModifierCache(combatModifierCache, unit.morale ?? 100, unit.suppression ?? 0);
+    }
     const moraleSpeed = unit.moraleRoutGoal ? 1 : combatModifierCache.moraleMovementSpeedMultiplier;
     const suppressionSpeed = unit.moraleRoutGoal ? 1 : combatModifierCache.suppressionMovementSpeedMultiplier;
     const routSpeed = unit.moraleRoutGoal ? 1.12 : 1;
