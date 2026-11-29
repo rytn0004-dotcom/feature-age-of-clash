@@ -36,6 +36,10 @@ import {
 import { hasAmbientBuildingAnimation } from './ambientBuildingAnimation';
 import { advanceVisualUpdateCadence } from './visualUpdateCadence';
 import {
+  activateParticlePoolEntry,
+  deactivateParticlePoolEntry,
+} from './activeParticlePool';
+import {
   isCompletedBuildingConstructionVisualStable,
   shouldUpdateCompletedBuildingConstructionVisual,
 } from './buildingConstructionVisualCache';
@@ -527,6 +531,7 @@ interface PooledParticle {
   baseScale: number;
   scale: number;
   active: boolean;
+  activeListIndex: number;
 }
 
 interface FieldSiegeProject {
@@ -991,6 +996,8 @@ export class RtsEngine {
   private lastHudSelectionSyncTime = 0;
   private lastTimerSec = -1;
   private particlePool: PooledParticle[] = [];
+  /** Dense list of only the live particle slots; the fixed pool is not rescanned every tick. */
+  private activeParticlePoolIndices: number[] = [];
   private particleCursor = 0;
   private particleSolidBatch: THREE.InstancedMesh | null = null;
   private particleSmokeBatch: THREE.InstancedMesh | null = null;
@@ -1427,6 +1434,7 @@ export class RtsEngine {
 
     const hiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
     this.particlePool = [];
+    this.activeParticlePoolIndices.length = 0;
     for (let i = 0; i < count; i++) {
       this.particleSolidBatch.setMatrixAt(i, hiddenMatrix);
       this.particleSmokeBatch.setMatrixAt(i, hiddenMatrix);
@@ -1449,6 +1457,7 @@ export class RtsEngine {
         baseScale: 1,
         scale: 0,
         active: false,
+        activeListIndex: -1,
       });
     }
     this.markParticleBatchesDirty(true, true, true);
@@ -1536,7 +1545,7 @@ export class RtsEngine {
           : kind === 'meat'
             ? 0.2 + Math.random() * 0.18
             : 0.32 + Math.random() * 0.24;
-      p.active = true;
+      activateParticlePoolEntry(p, this.activeParticlePoolIndices);
 
       const batch = targetLayer === 'smoke' ? this.particleSmokeBatch : this.particleSolidBatch;
       if (batch) batch.visible = true;
@@ -1554,15 +1563,17 @@ export class RtsEngine {
     let smokeChanged = false;
     let solidActive = false;
     let smokeActive = false;
-    for (let i = 0; i < this.particlePool.length; i++) {
-      const p = this.particlePool[i];
-      if (!p.active) continue;
+    const activeIndices = this.activeParticlePoolIndices;
+    let activeCursor = 0;
+    while (activeCursor < activeIndices.length) {
+      const p = this.particlePool[activeIndices[activeCursor]];
       p.life += dt;
       if (p.life >= p.maxLife) {
-        p.active = false;
+        deactivateParticlePoolEntry(p, this.particlePool, activeIndices);
         this.writeParticleInstance(p, false);
         if (p.renderLayer === 'smoke') smokeChanged = true;
         else solidChanged = true;
+        // Swap-removal places the last live particle into this cursor.
         continue;
       }
       const prog = p.life / p.maxLife;
@@ -1591,6 +1602,7 @@ export class RtsEngine {
         solidChanged = true;
         solidActive = true;
       }
+      activeCursor++;
     }
     if (this.particleSolidBatch) this.particleSolidBatch.visible = solidActive;
     if (this.particleSmokeBatch) this.particleSmokeBatch.visible = smokeActive;
@@ -1889,8 +1901,10 @@ export class RtsEngine {
     this.fishAnimationCadence.accumulatedSeconds = 0;
     this.commandIndicators.forEach((c) => this.scene.remove(c.mesh));
     this.commandIndicators = [];
+    this.activeParticlePoolIndices.length = 0;
     this.particlePool.forEach((p) => {
       p.active = false;
+      p.activeListIndex = -1;
       this.writeParticleInstance(p, false);
     });
     this.markParticleBatchesDirty(true, true);
@@ -7589,7 +7603,7 @@ export class RtsEngine {
       resourceCollisionAverageMs +
       unitVisualSyncAverageMs;
     const simulationOtherAverageMs = Math.max(0, simulationUpdateAverageMs - measuredPhaseAverageMs);
-    const activeParticles = this.particlePool.reduce((total, particle) => total + (particle.active ? 1 : 0), 0);
+    const activeParticles = this.activeParticlePoolIndices.length;
     const aliveUnits = this.units.reduce((total, unit) => total + (unit.hp > 0 ? 1 : 0), 0);
     const renderInfo = this.renderer.info;
     const render = renderInfo.render;
@@ -17516,6 +17530,7 @@ export class RtsEngine {
     }
     this.unitMeshes.clear();
     this.activeSelectionRings.length = 0;
+    this.activeParticlePoolIndices.length = 0;
     for (const effect of this.dyingEffects) {
       disposeUnitVisualResources(effect.mesh);
       this.scene.remove(effect.mesh);
