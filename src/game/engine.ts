@@ -4267,6 +4267,9 @@ export class RtsEngine {
         return;
       }
 
+      // A direct move interrupts an unreleased swing immediately, but intentionally
+      // leaves attackCooldown and post-hit recovery untouched.
+      this.cancelUnitAttackWindup(unit);
       unit.commandQueue = undefined;
       unit.queuedGatherStopAfterDeposit = false;
       unit.wildlifeHuntRetreating = undefined;
@@ -8620,7 +8623,8 @@ export class RtsEngine {
         unit.attackCooldown -= dt * attackRateBuff * attackRateSlow * moraleModifiers.attackRateMultiplier * suppressionModifiers.attackRateMultiplier;
       }
       if (unit.attackRecoveryRemaining !== undefined) {
-        unit.attackRecoveryRemaining = advanceUnitAttackRecovery(unit.attackRecoveryRemaining, dt);
+        const recoveryRemaining = advanceUnitAttackRecovery(unit.attackRecoveryRemaining, dt);
+        unit.attackRecoveryRemaining = recoveryRemaining > 0 ? recoveryRemaining : undefined;
       }
       if (unit.state !== 'attacking' && unit.unitDefId !== 'mongol_mangudai' && unit.attackWindupTargetId) {
         this.cancelUnitAttackWindup(unit);
