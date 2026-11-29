@@ -270,21 +270,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onEngineReady }) => {
 
     const selected: string[] = [];
 
-    // Project human player units to screen coordinates (exclude sheltered garrisoned units)
-    engine.units.forEach((u) => {
-      if (!engine.isHumanControlled(u.faction) || u.garrisonedInBuildingId) return;
-      const v = new THREE.Vector3(u.x, 1, u.z);
-      v.project(engine.camera);
+    // Project human player units to screen coordinates (exclude sheltered garrisoned units).
+    // Reuse one vector for the full roster instead of allocating one object per unit.
+    const projectedUnitPosition = new THREE.Vector3();
+    for (const unit of engine.units) {
+      if (!engine.isHumanControlled(unit.faction) || unit.garrisonedInBuildingId) continue;
+      projectedUnitPosition.set(unit.x, 1, unit.z);
+      projectedUnitPosition.project(engine.camera);
 
-      if (v.z < -1 || v.z > 1) return;
+      if (projectedUnitPosition.z < -1 || projectedUnitPosition.z > 1) continue;
 
-      const screenX = ((v.x + 1) * rect.width) / 2 + rect.left;
-      const screenY = ((-v.y + 1) * rect.height) / 2 + rect.top;
+      const screenX = ((projectedUnitPosition.x + 1) * rect.width) / 2 + rect.left;
+      const screenY = ((-projectedUnitPosition.y + 1) * rect.height) / 2 + rect.top;
 
       if (screenX >= minX && screenX <= maxX && screenY >= minY && screenY <= maxY) {
-        selected.push(u.id);
+        selected.push(unit.id);
       }
-    });
+    }
 
     if (selected.length > 0) {
       if (start.shiftKey) {
