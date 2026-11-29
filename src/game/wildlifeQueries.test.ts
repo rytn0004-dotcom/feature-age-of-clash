@@ -907,12 +907,13 @@ test('AI hunt frontliners rotate out at the critical health threshold', () => {
 });
 
 
-test('Mangudai moving fire is suppressed only while a wildlife hunt retreat is active', () => {
-  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_mangudai', false), true);
-  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_mangudai', undefined), true);
-  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_mangudai', true), false);
-  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_lancer', true), false);
-  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_lancer', false), false);
+test('Mangudai retain moving fire during wildlife hunt retreats', () => {
+  assert.equal(
+    shouldMangudaiAutoFireWhileMoving('mongol_mangudai'),
+    true,
+    'the Mangudai moving-fire trait must not be disabled by a retreat state',
+  );
+  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_lancer'), false);
 });
 
 

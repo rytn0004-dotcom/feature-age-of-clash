@@ -362,7 +362,7 @@ export interface UnitEntity extends EntityCommon {
   slowUntil?: number;
   slowFactor?: number;
   attackMoveGoal?: { x: number; z: number } | null;
-  /** True while a wildlife hunting party member is disengaging to base; suppresses autonomous attacks until arrival. */
+  /** Wildlife-hunt disengagement blocks ordinary nearby-target acquisition; Mangudai retain their independent moving-fire trait. */
   wildlifeHuntRetreating?: boolean;
   /** Staggered local enemy-acquisition scan timer; separate from attack and weapon cooldowns. */
   combatTargetScanCooldown?: number;

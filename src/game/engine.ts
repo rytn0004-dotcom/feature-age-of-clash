@@ -9108,10 +9108,11 @@ export class RtsEngine {
     }
 
     this.moveUnitAlongPath(unit, unit.targetX, unit.targetZ, dt);
-    // Mangudai can fire while galloping, but their target-locked windup is
-    // still interrupted if the target leaves the firing envelope.
+    // Mangudai can fire while galloping, including while disengaging from a hunt.
+    // This target scan never replaces targetX/targetZ, so their escape route stays intact;
+    // target-locked windup is still interrupted if the enemy leaves the firing envelope.
     if (
-      shouldMangudaiAutoFireWhileMoving(unit.unitDefId, unit.wildlifeHuntRetreating) &&
+      shouldMangudaiAutoFireWhileMoving(unit.unitDefId) &&
       (unit.attackCooldown <= 0 || unit.attackWindupTargetId)
     ) {
       let nearestTarget: UnitEntity | null = null;
