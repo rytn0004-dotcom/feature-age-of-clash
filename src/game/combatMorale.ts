@@ -162,12 +162,22 @@ export function shouldRecoverUnitMorale(
 }
 
 /** Low morale gradually damages combat tempo without changing unit base statistics. */
-export function getMoraleCombatModifiers(morale: number): MoraleCombatModifiers {
+/** Returns the discrete multiplier band without creating or looking up a modifier object. */
+export function getMoraleCombatModifierBand(morale: number): 0 | 1 | 2 | 3 {
   const score = clampMorale(morale);
-  if (score >= 70) return MORALE_STEADY;
-  if (score >= 35) return MORALE_SHAKEN;
-  if (score >= 12) return MORALE_BROKEN;
-  return MORALE_CRITICAL;
+  if (score >= 70) return 0;
+  if (score >= 35) return 1;
+  if (score >= 12) return 2;
+  return 3;
+}
+
+export function getMoraleCombatModifiers(morale: number): MoraleCombatModifiers {
+  switch (getMoraleCombatModifierBand(morale)) {
+    case 0: return MORALE_STEADY;
+    case 1: return MORALE_SHAKEN;
+    case 2: return MORALE_BROKEN;
+    default: return MORALE_CRITICAL;
+  }
 }
 
 /** Human-issued orders retain control; only AI combat troops can be forced to rout. */

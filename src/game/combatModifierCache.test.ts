@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getMoraleCombatModifiers } from './combatMorale';
-import { getSuppressionCombatModifiers } from './combatSuppression';
+import { getMoraleCombatModifierBand, getMoraleCombatModifiers } from './combatMorale';
+import { getSuppressionCombatModifierBand, getSuppressionCombatModifiers } from './combatSuppression';
 import {
   createUnitCombatModifierCache,
   updateUnitCombatModifierCache,
@@ -9,7 +9,7 @@ import {
   UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY,
 } from './combatModifierCache';
 
-test('unit combat modifier cache matches the authoritative morale and suppression bands', () => {
+test('unit combat modifier cache matches authoritative values at every morale/suppression boundary', () => {
   const cache = createUnitCombatModifierCache();
   const morale = [100, 70, 69.99, 35, 34.99, 12, 11.99, 0, Number.NaN];
   const suppression = [0, 20, 19.99, 45, 44.99, 75, 74.99, 100, Number.NaN];
@@ -22,30 +22,33 @@ test('unit combat modifier cache matches the authoritative morale and suppressio
     assert.equal(cache.moraleAttackRateMultiplier, expectedMorale.attackRateMultiplier);
     assert.equal(cache.suppressionMovementSpeedMultiplier, expectedSuppression.movementSpeedMultiplier);
     assert.equal(cache.suppressionAttackRateMultiplier, expectedSuppression.attackRateMultiplier);
+    assert.equal(cache.moraleBand, getMoraleCombatModifierBand(morale[index]));
+    assert.equal(cache.suppressionBand, getSuppressionCombatModifierBand(suppression[index]));
   }
 });
 
-test('unit combat modifier cache skips unchanged bands and refreshes only changed source values', () => {
+test('unit combat modifier cache skips continuous score changes inside the same bands', () => {
   const cache = createUnitCombatModifierCache();
+  assert.equal(updateUnitCombatModifierCache(cache, 100, 0), 0, 'steady/clear is the neutral initial cache');
+
   assert.equal(
-    updateUnitCombatModifierCache(cache, 82, 10),
+    updateUnitCombatModifierCache(cache, 69.9, 10),
+    UNIT_COMBAT_MORALE_CACHE_DIRTY,
+  );
+  assert.equal(updateUnitCombatModifierCache(cache, 55, 11), 0);
+  assert.equal(updateUnitCombatModifierCache(cache, 35, 19.9), UNIT_COMBAT_MORALE_CACHE_DIRTY);
+  assert.equal(updateUnitCombatModifierCache(cache, 34.5, 20), UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY);
+  assert.equal(updateUnitCombatModifierCache(cache, 30, 44.99), 0);
+  assert.equal(
+    updateUnitCombatModifierCache(cache, 11.99, 45),
     UNIT_COMBAT_MORALE_CACHE_DIRTY | UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY,
   );
-  assert.equal(updateUnitCombatModifierCache(cache, 82, 10), 0);
-
-  assert.equal(updateUnitCombatModifierCache(cache, 48, 10), UNIT_COMBAT_MORALE_CACHE_DIRTY);
-  assert.equal(cache.moraleMovementSpeedMultiplier, getMoraleCombatModifiers(48).movementSpeedMultiplier);
-  assert.equal(cache.suppressionMovementSpeedMultiplier, getSuppressionCombatModifiers(10).movementSpeedMultiplier);
-
-  assert.equal(updateUnitCombatModifierCache(cache, 48, 54), UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY);
-  assert.equal(cache.moraleAttackRateMultiplier, getMoraleCombatModifiers(48).attackRateMultiplier);
-  assert.equal(cache.suppressionAttackRateMultiplier, getSuppressionCombatModifiers(54).attackRateMultiplier);
+  assert.equal(updateUnitCombatModifierCache(cache, 10, 74.99), 0);
+  assert.equal(updateUnitCombatModifierCache(cache, 10, 75), UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY);
 });
 
-test('unit combat modifier cache treats NaN inputs as stable until the input changes', () => {
+test('unit combat modifier cache treats NaN as steady/clear neutral fallback', () => {
   const cache = createUnitCombatModifierCache();
-  // An uninitialized cache already uses neutral x1 modifiers, which are also
-  // the authoritative fallback for NaN; therefore no GPU/gameplay value changes.
   assert.equal(updateUnitCombatModifierCache(cache, Number.NaN, Number.NaN), 0);
   assert.equal(updateUnitCombatModifierCache(cache, Number.NaN, Number.NaN), 0);
   assert.equal(cache.moraleMovementSpeedMultiplier, 1);

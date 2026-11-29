@@ -79,12 +79,22 @@ export function getSuppressionImpact(
   return baseImpact + siegeImpact + specialImpact;
 }
 
-export function getSuppressionCombatModifiers(suppression: number): SuppressionCombatModifiers {
+/** Returns the discrete multiplier band; invalid input uses the clear fallback. */
+export function getSuppressionCombatModifierBand(suppression: number): 0 | 1 | 2 | 3 {
   const score = Number.isFinite(suppression)
     ? Math.max(0, Math.min(100, suppression))
     : 0;
-  if (score >= 75) return SUPPRESSION_PINNED;
-  if (score >= 45) return SUPPRESSION_SUPPRESSED;
-  if (score >= 20) return SUPPRESSION_PRESSURED;
-  return SUPPRESSION_CLEAR;
+  if (score >= 75) return 3;
+  if (score >= 45) return 2;
+  if (score >= 20) return 1;
+  return 0;
+}
+
+export function getSuppressionCombatModifiers(suppression: number): SuppressionCombatModifiers {
+  switch (getSuppressionCombatModifierBand(suppression)) {
+    case 3: return SUPPRESSION_PINNED;
+    case 2: return SUPPRESSION_SUPPRESSED;
+    case 1: return SUPPRESSION_PRESSURED;
+    default: return SUPPRESSION_CLEAR;
+  }
 }

@@ -1,14 +1,14 @@
-import { getMoraleCombatModifiers } from './combatMorale';
-import { getSuppressionCombatModifiers } from './combatSuppression';
+import { getMoraleCombatModifierBand, getMoraleCombatModifiers } from './combatMorale';
+import { getSuppressionCombatModifierBand, getSuppressionCombatModifiers } from './combatSuppression';
 
 /**
- * Unit-local cache for the immutable combat modifiers derived from morale and
- * suppression. The inputs are compared exactly so impacts applied mid-frame
- * invalidate the corresponding side before the next movement calculation.
+ * Unit-local cache for the immutable combat modifiers derived from discrete
+ * morale/suppression bands. Smooth score recovery within one band does not
+ * affect the multipliers and therefore must not invalidate this cache.
  */
 export interface UnitCombatModifierCache {
-  moraleScore: number;
-  suppressionScore: number;
+  moraleBand: 0 | 1 | 2 | 3;
+  suppressionBand: 0 | 1 | 2 | 3;
   moraleMovementSpeedMultiplier: number;
   moraleAttackRateMultiplier: number;
   suppressionMovementSpeedMultiplier: number;
@@ -18,10 +18,11 @@ export interface UnitCombatModifierCache {
 export const UNIT_COMBAT_MORALE_CACHE_DIRTY = 1;
 export const UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY = 2;
 
+/** Initial steady/clear bands already carry the neutral x1 multipliers. */
 export function createUnitCombatModifierCache(): UnitCombatModifierCache {
   return {
-    moraleScore: Number.NaN,
-    suppressionScore: Number.NaN,
+    moraleBand: 0,
+    suppressionBand: 0,
     moraleMovementSpeedMultiplier: 1,
     moraleAttackRateMultiplier: 1,
     suppressionMovementSpeedMultiplier: 1,
@@ -29,23 +30,26 @@ export function createUnitCombatModifierCache(): UnitCombatModifierCache {
   };
 }
 
-/** Refreshes only modifier bands whose source values have actually changed. */
+/** Refreshes only when a source crosses a gameplay-relevant modifier threshold. */
 export function updateUnitCombatModifierCache(
   cache: UnitCombatModifierCache,
   morale: number,
   suppression: number,
 ): number {
   let dirty = 0;
-  if (!Object.is(cache.moraleScore, morale)) {
+  const moraleBand = getMoraleCombatModifierBand(morale);
+  if (cache.moraleBand !== moraleBand) {
     const modifiers = getMoraleCombatModifiers(morale);
-    cache.moraleScore = morale;
+    cache.moraleBand = moraleBand;
     cache.moraleMovementSpeedMultiplier = modifiers.movementSpeedMultiplier;
     cache.moraleAttackRateMultiplier = modifiers.attackRateMultiplier;
     dirty |= UNIT_COMBAT_MORALE_CACHE_DIRTY;
   }
-  if (!Object.is(cache.suppressionScore, suppression)) {
+
+  const suppressionBand = getSuppressionCombatModifierBand(suppression);
+  if (cache.suppressionBand !== suppressionBand) {
     const modifiers = getSuppressionCombatModifiers(suppression);
-    cache.suppressionScore = suppression;
+    cache.suppressionBand = suppressionBand;
     cache.suppressionMovementSpeedMultiplier = modifiers.movementSpeedMultiplier;
     cache.suppressionAttackRateMultiplier = modifiers.attackRateMultiplier;
     dirty |= UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY;
