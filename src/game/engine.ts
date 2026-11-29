@@ -760,6 +760,8 @@ export class RtsEngine {
   private waterNavGridDirty = true;
   /** Cached route lengths are tied to a specific immutable navigation-grid instance. */
   private economyDeliveryRouteCache = new WeakMap<NavGrid, Map<string, number>>();
+  /** Nearest storage per faction/resource node; invalidated when a new depot completes. */
+  private economyDeliveryNearestDropOffByKey = new Map<string, BuildingEntity | null>();
 
   // Reusable Raycaster & HUD Sync Throttle
   private raycaster = new THREE.Raycaster();
@@ -1840,6 +1842,7 @@ export class RtsEngine {
     this.resourceNodeLookupLength = -1;
     this.returnDropOffBuildingsByKey.clear();
     this.returnDropOffReadyKeys.clear();
+    this.economyDeliveryNearestDropOffByKey.clear();
     this.mangudaiTargetQueryScratch.length = 0;
     this.combatTargetQueryScratch.units.length = 0;
     this.combatTargetQueryScratch.buildings.length = 0;
@@ -3068,6 +3071,83 @@ export class RtsEngine {
     return next;
   }
 
+  private getResourceDropOffCandidates(
+    faction: FactionId,
+    resourceType: ResourceType,
+    isNaval: boolean,
+  ): BuildingEntity[] {
+    const cacheKey = `${faction}:${isNaval ? 'naval' : resourceType}`;
+    let candidates = this.returnDropOffBuildingsByKey.get(cacheKey);
+    if (!candidates) {
+      candidates = [];
+      this.returnDropOffBuildingsByKey.set(cacheKey, candidates);
+    }
+
+    if (!this.returnDropOffReadyKeys.has(cacheKey)) {
+      candidates.length = 0;
+      for (const building of this.buildings) {
+        if (
+          building.hp <= 0 ||
+          building.faction !== faction ||
+          !building.isConstructed
+        ) continue;
+        const acceptsResource = isNaval
+          ? building.buildingType === 'dock'
+          : building.buildingType === 'town_center' ||
+            (resourceType === 'food' &&
+              (building.buildingType === 'dock' ||
+                building.buildingType === 'granary' ||
+                building.buildingType === 'farm')) ||
+            (resourceType === 'wood' && building.buildingType === 'lumber_camp') ||
+            ((resourceType === 'gold' || resourceType === 'stone') &&
+              building.buildingType === 'mining_camp');
+        if (acceptsResource) candidates.push(building);
+      }
+      this.returnDropOffReadyKeys.add(cacheKey);
+    }
+
+    return candidates;
+  }
+
+  private getNearestResourceDeliveryDropOff(
+    faction: FactionId,
+    node: Pick<ResourceNode, 'id' | 'resourceType' | 'x' | 'z'>,
+    isNaval: boolean,
+  ): BuildingEntity | null {
+    const cacheKey = `${faction}:${isNaval ? 'naval' : node.resourceType}:${node.id}`;
+    if (this.economyDeliveryNearestDropOffByKey.has(cacheKey)) {
+      const cached = this.economyDeliveryNearestDropOffByKey.get(cacheKey) ?? null;
+      const cachedType = cached?.buildingType;
+      const cachedStillEligible = !!cached &&
+        cached.hp > 0 &&
+        cached.isConstructed &&
+        cached.faction === faction &&
+        Number.isFinite(cached.x) &&
+        Number.isFinite(cached.z) &&
+        (isNaval
+          ? cachedType === 'dock'
+          : cachedType === 'town_center' ||
+            (node.resourceType === 'food' &&
+              (cachedType === 'dock' || cachedType === 'granary' || cachedType === 'farm')) ||
+            (node.resourceType === 'wood' && cachedType === 'lumber_camp') ||
+            ((node.resourceType === 'gold' || node.resourceType === 'stone') &&
+              cachedType === 'mining_camp'));
+      if (cachedStillEligible) return cached;
+    }
+
+    const candidates = this.getResourceDropOffCandidates(faction, node.resourceType, isNaval);
+    const nearest = selectNearestResourceDropOffBuilding(
+      candidates,
+      faction,
+      node.resourceType,
+      isNaval,
+      node.x,
+      node.z,
+    );
+    this.economyDeliveryNearestDropOffByKey.set(cacheKey, nearest);
+    return nearest;
+  }
+
   private estimateResourceDeliveryTravelDistance(
     faction: FactionId,
     worker: { unitDef: UnitEntity['unitDef']; x: number; z: number },
@@ -3075,16 +3155,10 @@ export class RtsEngine {
   ): number | null {
     const isNaval = !!worker.unitDef.isNaval || worker.unitDef.id === 'fishing_boat';
     const resourceType = node.resourceType;
-    // One deterministic scan replaces a per-candidate filter allocation and
-    // a second pass over the filtered drop-off list.
-    const nearest = selectNearestResourceDropOffBuilding(
-      this.buildings,
-      faction,
-      resourceType,
-      isNaval,
-      node.x,
-      node.z,
-    );
+    // The candidate list is cached per faction/resource, then the nearest
+    // depot is cached per resource node until a new depot completes or the
+    // previously selected building becomes invalid.
+    const nearest = this.getNearestResourceDeliveryDropOff(faction, node, isNaval);
     if (!nearest) return null;
 
     const grid = isNaval ? this.getWaterNavGrid() : this.getNavGrid();
@@ -8566,6 +8640,7 @@ export class RtsEngine {
       this.rebuildWildlifeCarcassHarvestAssignments();
     }
     this.returnDropOffReadyKeys.clear();
+    this.economyDeliveryNearestDropOffByKey.clear();
     this.rebuildActiveConstructionWorkerCounts();
     if (
       this.battlefieldLeadershipRosterSource !== this.units ||
@@ -10721,41 +10796,14 @@ export class RtsEngine {
 
     const isNaval = !!unit.unitDef.isNaval || unit.unitDefId === 'fishing_boat';
     const resourceType = unit.carryingResource.type;
-    const cacheKey = `${unit.faction}:${isNaval ? 'naval' : resourceType}`;
-    let dropOffs = this.returnDropOffBuildingsByKey.get(cacheKey);
-    if (!dropOffs) {
-      dropOffs = [];
-      this.returnDropOffBuildingsByKey.set(cacheKey, dropOffs);
-    }
-    if (!this.returnDropOffReadyKeys.has(cacheKey)) {
-      dropOffs.length = 0;
-      for (const building of this.buildings) {
-        if (
-          building.hp <= 0 ||
-          building.faction !== unit.faction ||
-          !building.isConstructed
-        ) continue;
-        const acceptsResource = isNaval
-          ? building.buildingType === 'dock'
-          : building.buildingType === 'town_center' ||
-            (resourceType === 'food' &&
-              (building.buildingType === 'dock' ||
-                building.buildingType === 'granary' ||
-                building.buildingType === 'farm')) ||
-            (resourceType === 'wood' && building.buildingType === 'lumber_camp') ||
-            ((resourceType === 'gold' || resourceType === 'stone') &&
-              building.buildingType === 'mining_camp');
-        if (acceptsResource) dropOffs.push(building);
-      }
-      this.returnDropOffReadyKeys.add(cacheKey);
-    }
+    const dropOffs = this.getResourceDropOffCandidates(unit.faction, resourceType, isNaval);
 
     let nearest: BuildingEntity | null = null;
     let minDistanceSquared = Infinity;
     for (const building of dropOffs) {
       // Cached candidates are live object references, so destruction or a cancelled
       // foundation later in this same step is still respected.
-      if (building.hp <= 0 || !building.isConstructed) continue;
+      if (building.hp <= 0 || !building.isConstructed || building.faction !== unit.faction) continue;
       const dx = unit.x - building.x;
       const dz = unit.z - building.z;
       const distanceSquared = dx * dx + dz * dz;
@@ -11665,6 +11713,7 @@ export class RtsEngine {
       if (!repairingWall && !repairingStructure && bldg.buildProgress >= 1) {
         bldg.isConstructed = true;
         this.returnDropOffReadyKeys.clear();
+    this.economyDeliveryNearestDropOffByKey.clear();
         this.constructionApproachFailedWorkersByBuilding.delete(bldg.id);
         if (bldg.buildingDef.isWall) this.wallEndpointIndexDirty = true;
         bldg.buildProgress = 1;
