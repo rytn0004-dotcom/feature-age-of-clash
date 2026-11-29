@@ -7,6 +7,7 @@ import {
   getUnitAnimationUpdateIntervalSeconds,
   getUnitAnimationPhaseOffsetSeconds,
 } from './unitLodSelection';
+import { setUnitVelocity } from './unitMotion';
 import {
   createUnitDecorationInstanceSnapshot,
   updateUnitDecorationInstanceSnapshot,
@@ -3987,7 +3988,7 @@ export class RtsEngine {
       u.wallPatrolIndex = undefined;
       u.waypoints = undefined;
       u.pathGoal = undefined;
-      u.velocity = { x: 0, z: 0 };
+      setUnitVelocity(u, 0, 0);
       u.state = 'idle';
       u.currentActionText = '🛑 停止待命';
     });
@@ -4018,7 +4019,7 @@ export class RtsEngine {
       boat.transportCargoIds.push(u.id);
       u.garrisonedInBuildingId = `transport:${boat.id}`;
       u.state = 'idle';
-      u.velocity = { x: 0, z: 0 };
+      setUnitVelocity(u, 0, 0);
       const mesh = this.unitMeshes.get(u.id);
       if (mesh) mesh.visible = false;
       loaded++;
@@ -5203,7 +5204,7 @@ export class RtsEngine {
     );
     unit.x = spot.x;
     unit.z = spot.z;
-    unit.velocity = { x: 0, z: 0 };
+    setUnitVelocity(unit, 0, 0);
     unit.waypoints = undefined;
     unit.pathGoal = undefined;
     unit.pathCooldown = 0;
@@ -5727,7 +5728,7 @@ export class RtsEngine {
       );
       unit.x = spot.x;
       unit.z = spot.z;
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       unit.state = 'idle';
       unit.currentActionText = '🚪 建築拆除，已撤出';
       const unitMesh = this.unitMeshes.get(unit.id);
@@ -8540,7 +8541,7 @@ export class RtsEngine {
     } else {
       unit.lastProgressCheckPos = { x: unit.x, z: unit.z };
     }
-    unit.velocity = { x: 0, z: 0 };
+    setUnitVelocity(unit, 0, 0);
     unit.attackWindupRemaining = undefined;
     unit.attackWindupTargetId = undefined;
     unit.attackRecoveryRemaining = undefined;
@@ -9108,7 +9109,7 @@ export class RtsEngine {
           } else {
             unit.x = boat.x;
             unit.z = boat.z;
-            unit.velocity = { x: 0, z: 0 };
+            setUnitVelocity(unit, 0, 0);
             const mesh = this.unitMeshes.get(unit.id);
             if (mesh) mesh.visible = false;
             continue;
@@ -9125,7 +9126,7 @@ export class RtsEngine {
         } else {
           unit.x = hostBldg.x;
           unit.z = hostBldg.z;
-          unit.velocity = { x: 0, z: 0 };
+          setUnitVelocity(unit, 0, 0);
           const healRate =
             hostBldg.buildingType === 'mana_well'
               ? 6.0
@@ -9436,7 +9437,7 @@ export class RtsEngine {
     }
 
     if (!unit.waypoints || unit.waypoints.length === 0) {
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       return;
     }
 
@@ -9500,7 +9501,7 @@ export class RtsEngine {
     const dz = (activeTarget.z - unit.z) / distToWp;
     const stepLen = Math.min(distToWp, speed * dt);
 
-    unit.velocity = { x: dx, z: dz };
+    setUnitVelocity(unit, dx, dz);
     unit.x += dx * stepLen;
     unit.z += dz * stepLen;
   }
@@ -9548,7 +9549,7 @@ export class RtsEngine {
       unit.targetX = next.x;
       unit.targetZ = next.z;
       unit.state = 'moving';
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       unit.waypoints = undefined;
       unit.pathGoal = undefined;
       unit.pathCooldown = 0;
@@ -9563,7 +9564,7 @@ export class RtsEngine {
       this.clearFormationMovement(unit);
       unit.state = 'idle';
       unit.attackMoveGoal = null;
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       unit.waypoints = undefined;
       if ((unit as any)._unloadOnArrive && unit.unitDefId === 'transport_boat') {
         this.unloadTransport(unit);
@@ -9765,7 +9766,7 @@ export class RtsEngine {
     unit.waypoints = undefined;
     unit.pathGoal = undefined;
     unit.pathCooldown = 0;
-    unit.velocity = { x: 0, z: 0 };
+    setUnitVelocity(unit, 0, 0);
     this.clearFormationMovement(unit);
     unit.targetX = goal.x;
     unit.targetZ = goal.z;
@@ -10107,7 +10108,7 @@ export class RtsEngine {
             ? '⚔️ 攻擊後搖 · 移動追擊'
             : '⚔️ 攻擊後搖 · 編隊重新站位';
         } else {
-          unit.velocity = { x: 0, z: 0 };
+          setUnitVelocity(unit, 0, 0);
           (unit as any)._desiredYaw = Math.atan2(target.x - unit.x, target.z - unit.z);
           unit.currentActionText = '⚔️ 攻擊後搖 · 可移動重新部署';
         }
@@ -10204,7 +10205,7 @@ export class RtsEngine {
       unit.stuckAccumulator = 0;
       unit.pathRecoveryCooldown = 0;
       // Smoothly face target while fighting
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       (unit as any)._desiredYaw = Math.atan2(target.x - unit.x, target.z - unit.z);
 
       if (unit.attackCooldown <= 0) {
@@ -10524,7 +10525,7 @@ export class RtsEngine {
       unit.waypoints = undefined;
       unit.pathGoal = undefined;
       unit.pathCooldown = 0;
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       if (unit.carryingResource && unit.carryingResource.amount <= 0) unit.carryingResource = undefined;
       (unit as any)._gatherNodeType = undefined;
       (unit as any)._huntHitCd = undefined;
@@ -10808,7 +10809,7 @@ export class RtsEngine {
         unit.pathCooldown = 0;
       }
 
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       (unit as any)._desiredYaw = Math.atan2(node.x - unit.x, node.z - unit.z);
       if (!militaryHunter && !unit.carryingResource) {
         unit.carryingResource = { type: node.resourceType, amount: 0 };
@@ -11187,7 +11188,7 @@ export class RtsEngine {
       this.moveUnitAlongPath(unit, slotX, slotZ, dt);
       unit.currentActionText = '🪵 集結組裝位置 (' + Math.round(project.progress * 100) + '%)';
     } else {
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       (unit as any)._desiredYaw = Math.atan2(project.x - unit.x, project.z - unit.z);
       unit.currentActionText = '🪵 組裝野戰衝車 (' + Math.round(project.progress * 100) + '%)';
     }
@@ -11283,7 +11284,7 @@ export class RtsEngine {
       unit.state = 'idle';
       unit.waypoints = undefined;
       unit.pathGoal = undefined;
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       unit.currentActionText = '💤 野戰組裝中止';
     });
     if (projectBuilders.length > 0 && refundRatio > 0) {
@@ -11350,7 +11351,7 @@ export class RtsEngine {
         unit.state = 'idle';
         unit.waypoints = undefined;
         unit.pathGoal = undefined;
-        unit.velocity = { x: 0, z: 0 };
+        setUnitVelocity(unit, 0, 0);
         unit.currentActionText = '🛡️ 衝車護衛';
       });
       this.disposeFieldSiegeProject(project);
@@ -11731,7 +11732,7 @@ export class RtsEngine {
       // them here would immediately select a previously blocked villager again.
       // A newly idle worker can still be selected, and expired failures are retried.
       unit.buildApproachRetryAt = this.simTime + BUILD_APPROACH_BLOCKED_RETRY_SECONDS;
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       unit.currentActionText = '🧭 工地暫時無法抵達，稍後重新嘗試';
       return false;
     }
@@ -11754,7 +11755,7 @@ export class RtsEngine {
     replacement.waypoints = undefined;
     replacement.pathGoal = undefined;
     replacement.pathCooldown = 0;
-    replacement.velocity = { x: 0, z: 0 };
+    setUnitVelocity(replacement, 0, 0);
     replacement.state = 'building';
     replacement.currentActionText = '🧭 接手受阻工地，尋找施工路線';
 
@@ -11774,7 +11775,7 @@ export class RtsEngine {
     unit.waypoints = undefined;
     unit.pathGoal = undefined;
     unit.pathCooldown = 0;
-    unit.velocity = { x: 0, z: 0 };
+    setUnitVelocity(unit, 0, 0);
     if (!this.tryDequeueCommand(unit)) {
       unit.state = 'idle';
       unit.currentActionText = '💤 施工目標已交接';
@@ -11797,7 +11798,7 @@ export class RtsEngine {
 
     const bldg = this.combatBuildingLookupById.get(unit.targetBuildingId);
     if (bldg && this.isConstructionCancellationPending(bldg.id)) {
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       unit.currentActionText = '⏸ 工地取消倒數中';
       return;
     }
@@ -11889,7 +11890,7 @@ export class RtsEngine {
       if (deferredToNextWallSegment) return;
 
       if (unit.buildApproachRetryAt && this.simTime < unit.buildApproachRetryAt) {
-        unit.velocity = { x: 0, z: 0 };
+        setUnitVelocity(unit, 0, 0);
         unit.currentActionText = '🧭 尋找可施工位置';
         return;
       }
@@ -11929,7 +11930,7 @@ export class RtsEngine {
     unit.buildApproachRecoveryCount = undefined;
     unit.buildApproachAngle = undefined;
     {
-      unit.velocity = { x: 0, z: 0 };
+      setUnitVelocity(unit, 0, 0);
       (unit as any)._desiredYaw = Math.atan2(bldg.x - unit.x, bldg.z - unit.z);
       const constructionSpeedMultiplier = getCappedProductionSpeedMultiplier(
         getCivilizationBuildSpeedMultiplier(this.getCivilizationForFaction(bldg.faction), this.activeMods)
@@ -12186,7 +12187,7 @@ export class RtsEngine {
     unit.targetGarrisonBuildingId = undefined;
     unit.waypoints = undefined;
     unit.pathGoal = undefined;
-    unit.velocity = { x: 0, z: 0 };
+    setUnitVelocity(unit, 0, 0);
     unit.x = bldg.x;
     unit.z = bldg.z;
     unit.state = 'idle';
@@ -15101,7 +15102,7 @@ export class RtsEngine {
           rider.waypoints = undefined;
           rider.pathGoal = undefined;
           rider.pathCooldown = 0;
-          rider.velocity = { x: 0, z: 0 };
+          setUnitVelocity(rider, 0, 0);
           rider.state = 'garrisoning';
           rider.currentActionText = '🐎 騎兵脫戰 · 反包圍撤退';
         }
