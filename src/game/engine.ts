@@ -205,6 +205,7 @@ import {
   getAvailableGarrisonSlots,
   collectFriendlyGarrisonedWorkerShelters,
   selectNearestGarrisonShelter,
+  selectAiConstructionResumeWorkers,
   selectAiTrainingBuilding,
   resolveAiKnightUnitId,
   selectSiegeEscortAssignments,
@@ -623,6 +624,12 @@ export class RtsEngine {
   private aiCampPlacementReadyAt = new Map<string, number>();
   /** Per-faction economic planning buffers reused between sequential AI decisions. */
   private aiEconomicWorkerScratch: UnitEntity[] = [];
+  /** Reused nearest-two selection for resuming orphaned AI construction sites. */
+  private aiConstructionResumeCandidatesScratch: UnitEntity[] = [];
+  private aiConstructionResumeSelectionScratch = {
+    activeBuilderCount: 0,
+    availableWorkerCount: 0,
+  };
   /** Reused AI hunter candidates and nearest-party selection output. */
   private aiWildlifeHuntCandidatesScratch: UnitEntity[] = [];
   /** Cross-faction hunt reservations are rebuilt once per AI decision and reused. */
@@ -1911,6 +1918,9 @@ export class RtsEngine {
     this.aiUnitGroupsByFaction.clear();
     this.aiFactionTeamByIdScratch.clear();
     this.aiEconomicWorkerScratch.length = 0;
+    this.aiConstructionResumeCandidatesScratch.length = 0;
+    this.aiConstructionResumeSelectionScratch.activeBuilderCount = 0;
+    this.aiConstructionResumeSelectionScratch.availableWorkerCount = 0;
     this.aiWildlifeHuntCandidatesScratch.length = 0;
     this.aiWildlifeHuntPartyScratch.units.length = 0;
     this.aiWildlifeHuntPartyScratch.distances.length = 0;
@@ -15973,38 +15983,38 @@ export class RtsEngine {
       });
 
       const incompleteBuildings = aiBuildings.filter((b) => !b.isConstructed);
+      const resumeCandidates = this.aiConstructionResumeCandidatesScratch;
+      const resumeSelection = this.aiConstructionResumeSelectionScratch;
       for (const inc of incompleteBuildings) {
-        const activeBuilders = aiActiveWorkers.filter(
-          (w) => w.state === 'building' && w.targetBuildingId === inc.id
+        selectAiConstructionResumeWorkers(
+          aiActiveWorkers,
+          inc.id,
+          inc.x,
+          inc.z,
+          resumeCandidates,
+          resumeSelection,
         );
-        if (activeBuilders.length === 0 && aiActiveWorkers.length > 0) {
-          const availableResumeWorkers = aiActiveWorkers.filter(
-            (worker) =>
-              worker.hp > 0 &&
-              worker.state !== 'building' &&
-              worker.state !== 'returning_resource' &&
-              worker.state !== 'garrisoning'
-          );
+        if (resumeSelection.activeBuilderCount === 0 && aiActiveWorkers.length > 0) {
           // When a landmark can start now, keep one healthy worker uncommitted
           // so orphaned optional construction cannot consume the age-up builder.
           const reservedLandmarkBuilder = startNextAgeLandmark ? 1 : 0;
           const resumeWorkerLimit = Math.min(
             2,
-            Math.max(0, availableResumeWorkers.length - reservedLandmarkBuilder)
+            Math.max(0, resumeSelection.availableWorkerCount - reservedLandmarkBuilder)
           );
-          const resumeCandidates = availableResumeWorkers
-            .sort((a, b) => getDistance(a.x, a.z, inc.x, inc.z) - getDistance(b.x, b.z, inc.x, inc.z))
-            .slice(0, resumeWorkerLimit);
-          resumeCandidates.forEach((w) => {
-            w.targetBuildingId = inc.id;
-            w.targetResourceNodeId = undefined;
-            w.targetEntityId = undefined;
-            w.waypoints = undefined;
-            w.pathGoal = undefined;
-            w.state = 'building';
-            w.currentActionText = `🔨 復工建造${inc.buildingDef.name.split(' ')[0]}`;
-          });
+          for (let candidateIndex = 0; candidateIndex < resumeWorkerLimit; candidateIndex++) {
+            const worker = resumeCandidates[candidateIndex];
+            if (!worker) break;
+            worker.targetBuildingId = inc.id;
+            worker.targetResourceNodeId = undefined;
+            worker.targetEntityId = undefined;
+            worker.waypoints = undefined;
+            worker.pathGoal = undefined;
+            worker.state = 'building';
+            worker.currentActionText = `🔨 復工建造${inc.buildingDef.name.split(' ')[0]}`;
+          }
         }
+        resumeCandidates.length = 0;
       }
 
       const hasDeepFish = this.resourceNodes.some((n) => n.amount > 0 && n.subtype === 'deep_fish');
@@ -17390,6 +17400,9 @@ export class RtsEngine {
     this.garrisonShelterCandidatePool.length = 0;
     this.aiPendingGarrisonReservationsScratch.clear();
     this.aiNodeRelocationWorkerByNodeScratch.clear();
+    this.aiConstructionResumeCandidatesScratch.length = 0;
+    this.aiConstructionResumeSelectionScratch.activeBuilderCount = 0;
+    this.aiConstructionResumeSelectionScratch.availableWorkerCount = 0;
     this.aiDecisionFactionIds.length = 0;
     this.aiDecisionSchedulerState.accumulatorSeconds = 0;
     this.aiDecisionSchedulerState.cursor = 0;

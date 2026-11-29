@@ -1244,6 +1244,71 @@ export interface AiTrainingBuildingCandidate {
   buildingDef: { trainableUnits: readonly string[] };
 }
 
+export interface AiConstructionResumeWorkerCandidate {
+  x: number;
+  z: number;
+  hp: number;
+  state: string;
+  targetBuildingId?: string;
+}
+
+export interface AiConstructionResumeWorkerSelection {
+  activeBuilderCount: number;
+  availableWorkerCount: number;
+}
+
+/**
+ * Counts site builders and selects the nearest two available resume workers in
+ * one roster pass. Strict distance comparisons preserve source order on ties,
+ * matching the previous stable filter/sort/slice pipeline.
+ */
+export function selectAiConstructionResumeWorkers<
+  Worker extends AiConstructionResumeWorkerCandidate,
+>(
+  workers: readonly Worker[],
+  buildingId: string,
+  targetX: number,
+  targetZ: number,
+  output: Worker[],
+  selection: AiConstructionResumeWorkerSelection,
+): void {
+  output.length = 0;
+  selection.activeBuilderCount = 0;
+  selection.availableWorkerCount = 0;
+
+  let first: Worker | null = null;
+  let second: Worker | null = null;
+  let firstDistance = Number.POSITIVE_INFINITY;
+  let secondDistance = Number.POSITIVE_INFINITY;
+
+  for (const worker of workers) {
+    if (worker.state === 'building' && worker.targetBuildingId === buildingId) {
+      selection.activeBuilderCount++;
+    }
+    if (
+      worker.hp <= 0 ||
+      worker.state === 'building' ||
+      worker.state === 'returning_resource' ||
+      worker.state === 'garrisoning'
+    ) continue;
+
+    selection.availableWorkerCount++;
+    const distance = getDistance(worker.x, worker.z, targetX, targetZ);
+    if (!first || distance < firstDistance) {
+      second = first;
+      secondDistance = firstDistance;
+      first = worker;
+      firstDistance = distance;
+    } else if (!second || distance < secondDistance) {
+      second = worker;
+      secondDistance = distance;
+    }
+  }
+
+  if (first) output.push(first);
+  if (second) output.push(second);
+}
+
 export function selectAiTrainingBuilding<T extends AiTrainingBuildingCandidate>(
   buildings: readonly T[],
   unitDefId: string,

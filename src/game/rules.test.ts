@@ -5478,3 +5478,51 @@ test('Town Bell recall collection: one pass returns all friendly shelters with l
   assert.equal(none, false);
   assert.deepEqual(output, []);
 });
+
+
+test('AI construction resume selection: one pass counts builders and preserves nearest-two roster ties', async () => {
+  const { selectAiConstructionResumeWorkers } = await import('./rules');
+  const workers = [
+    { id: 'builder-a', x: 0, z: 0, hp: 100, state: 'building', targetBuildingId: 'site-a' },
+    { id: 'builder-b', x: 0, z: 0, hp: 100, state: 'building', targetBuildingId: 'site-b' },
+    { id: 'far', x: 20, z: 0, hp: 100, state: 'idle' },
+    { id: 'nearest-first', x: 2, z: 0, hp: 100, state: 'idle' },
+    { id: 'nearest-second', x: -2, z: 0, hp: 100, state: 'moving' },
+    { id: 'same-distance-later', x: 0, z: 2, hp: 100, state: 'idle' },
+    { id: 'dead', x: 0, z: 0, hp: 0, state: 'idle' },
+    { id: 'returning', x: 0, z: 0, hp: 100, state: 'returning_resource' },
+    { id: 'sheltering', x: 0, z: 0, hp: 100, state: 'garrisoning' },
+  ];
+  const output: typeof workers = [];
+  const selection = { activeBuilderCount: 0, availableWorkerCount: 0 };
+
+  selectAiConstructionResumeWorkers(workers, 'site-a', 0, 0, output, selection);
+  assert.equal(selection.activeBuilderCount, 1);
+  assert.equal(selection.availableWorkerCount, 4);
+  assert.deepEqual(output.map((worker) => worker.id), ['nearest-first', 'nearest-second']);
+
+  selectAiConstructionResumeWorkers(workers, 'orphan-site', 0, 0, output, selection);
+  assert.equal(selection.activeBuilderCount, 0);
+  assert.equal(selection.availableWorkerCount, 4);
+  assert.deepEqual(
+    output.map((worker) => worker.id),
+    ['nearest-first', 'nearest-second'],
+    'equal distances retain the original worker roster order',
+  );
+});
+
+test('AI construction resume selection: reused output is cleared and only eligible workers are counted', async () => {
+  const { selectAiConstructionResumeWorkers } = await import('./rules');
+  const workers = [
+    { id: 'dead', x: 0, z: 0, hp: 0, state: 'idle' },
+    { id: 'building-other', x: 1, z: 0, hp: 100, state: 'building', targetBuildingId: 'other' },
+    { id: 'returning', x: 1, z: 0, hp: 100, state: 'returning_resource' },
+  ];
+  const output = [{ id: 'stale', x: 0, z: 0, hp: 1, state: 'idle' }];
+  const selection = { activeBuilderCount: 9, availableWorkerCount: 9 };
+
+  selectAiConstructionResumeWorkers(workers, 'site', 0, 0, output, selection);
+  assert.equal(selection.activeBuilderCount, 0);
+  assert.equal(selection.availableWorkerCount, 0);
+  assert.deepEqual(output, []);
+});
