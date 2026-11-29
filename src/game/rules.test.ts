@@ -5526,3 +5526,40 @@ test('AI construction resume selection: reused output is cleared and only eligib
   assert.equal(selection.availableWorkerCount, 0);
   assert.deepEqual(output, []);
 });
+
+
+test('star relic shrine selection: nearest eligible delivery shrine uses inclusive radius and source-order ties', async () => {
+  const { selectNearestStarRelicDeliveryShrine } = await import('./rules');
+  const shrines = [
+    { id: 'first-equal', x: 3, z: 4, radius: 4.6, ownerFaction: 'red' },
+    { id: 'second-equal', x: -3, z: -4, radius: 4.6, ownerFaction: 'blue' },
+    { id: 'too-far', x: 5.001, z: 0, radius: 0, ownerFaction: 'neutral' },
+  ];
+  assert.equal(selectNearestStarRelicDeliveryShrine(0, 0, shrines)?.id, 'first-equal');
+
+  const boundary = [{ id: 'capture-boundary', x: 5, z: 0, radius: 4.6, ownerFaction: 'red' }];
+  assert.equal(
+    selectNearestStarRelicDeliveryShrine(0, 0, boundary)?.id,
+    'capture-boundary',
+    'the legacy radius + 0.4 delivery boundary remains inclusive',
+  );
+  assert.equal(
+    selectNearestStarRelicDeliveryShrine(0, 0, [{ id: 'outside', x: 5.001, z: 0, radius: 0, ownerFaction: 'red' }]),
+    null,
+  );
+});
+
+test('star relic AI shrine selection: ignores owned shrines and preserves first equal-distance target', async () => {
+  const { selectNearestUnownedStarRelicShrine } = await import('./rules');
+  const shrines = [
+    { id: 'owned-near', x: 1, z: 0, radius: 4, ownerFaction: 'blue' },
+    { id: 'unowned-first', x: 3, z: 4, radius: 4, ownerFaction: 'red' },
+    { id: 'unowned-second', x: -3, z: -4, radius: 4, ownerFaction: 'neutral' },
+  ];
+  assert.equal(
+    selectNearestUnownedStarRelicShrine(0, 0, 'blue', shrines)?.id,
+    'unowned-first',
+    'owned shrines are skipped and equal-distance ties preserve source order',
+  );
+  assert.equal(selectNearestUnownedStarRelicShrine(0, 0, 'red', [shrines[1]]), null);
+});

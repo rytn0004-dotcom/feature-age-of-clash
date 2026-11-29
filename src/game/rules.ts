@@ -3748,6 +3748,52 @@ export function pickStarRelicSite(
   return { x: 0, z: 8 };
 }
 
+export interface StarRelicShrineCandidate {
+  x: number;
+  z: number;
+  radius: number;
+  ownerFaction: string;
+}
+
+/** Finds the nearest shrine within relic delivery range without temporary arrays or sorting. */
+export function selectNearestStarRelicDeliveryShrine<T extends StarRelicShrineCandidate>(
+  x: number,
+  z: number,
+  shrines: readonly T[],
+): T | null {
+  let nearest: T | null = null;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (const shrine of shrines) {
+    const distance = getDistance(x, z, shrine.x, shrine.z);
+    if (distance > shrine.radius + 0.4) continue;
+    if (!nearest || distance < nearestDistance) {
+      nearest = shrine;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+/** Finds the nearest shrine not owned by the relic carrier's faction, preserving source-order ties. */
+export function selectNearestUnownedStarRelicShrine<T extends StarRelicShrineCandidate>(
+  x: number,
+  z: number,
+  faction: string,
+  shrines: readonly T[],
+): T | null {
+  let nearest: T | null = null;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (const shrine of shrines) {
+    if (shrine.ownerFaction === faction) continue;
+    const distance = getDistance(x, z, shrine.x, shrine.z);
+    if (!nearest || distance < nearestDistance) {
+      nearest = shrine;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
 export type StarRelicDelivery = 'oath' | 'shrine' | 'none';
 
 export function resolveStarRelicDelivery(opts: {

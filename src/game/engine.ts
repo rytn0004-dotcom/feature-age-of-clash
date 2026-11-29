@@ -207,6 +207,8 @@ import {
   selectNearestGarrisonShelter,
   selectAiConstructionResumeWorkers,
   selectAiTrainingBuilding,
+  selectNearestStarRelicDeliveryShrine,
+  selectNearestUnownedStarRelicShrine,
   resolveAiKnightUnitId,
   selectSiegeEscortAssignments,
   FIELD_RAM_COST,
@@ -12791,10 +12793,11 @@ export class RtsEngine {
         const tc = this.buildings.find(
           (b) => b.faction === carrier.faction && b.buildingType === 'town_center' && b.hp > 0
         );
-        const shrine = this.contestedPoints
-          .map((cp) => ({ cp, d: getDistance(carrier.x, carrier.z, cp.x, cp.z) }))
-          .filter((s) => s.d <= s.cp.radius + 0.4)
-          .sort((a, b) => a.d - b.d)[0];
+        const shrine = selectNearestStarRelicDeliveryShrine(
+          carrier.x,
+          carrier.z,
+          this.contestedPoints,
+        );
 
         const delivery = resolveStarRelicDelivery({
           carrierX: carrier.x,
@@ -12803,26 +12806,26 @@ export class RtsEngine {
           townCenterZ: tc?.z ?? 999,
           shrine: shrine
             ? {
-                x: shrine.cp.x,
-                z: shrine.cp.z,
-                radius: shrine.cp.radius,
-                ownerFaction: shrine.cp.ownerFaction,
+                x: shrine.x,
+                z: shrine.z,
+                radius: shrine.radius,
+                ownerFaction: shrine.ownerFaction,
                 carrierFaction: carrier.faction,
               }
             : null,
         });
 
         if (delivery === 'shrine' && shrine) {
-          shrine.cp.ownerFaction = carrier.faction;
-          shrine.cp.capturingFaction = carrier.faction;
-          shrine.cp.captureProgress = 1;
-          shrine.cp.holdTime = 99;
-          shrine.cp.siegeSupplyActive = true;
+          shrine.ownerFaction = carrier.faction;
+          shrine.capturingFaction = carrier.faction;
+          shrine.captureProgress = 1;
+          shrine.holdTime = 99;
+          shrine.siegeSupplyActive = true;
           this.starRelicPhase = 'spent';
           this.starRelicCarrierId = null;
           carrier.currentActionText = '';
-          this.addFloatingText(shrine.cp.x, 3.2, shrine.cp.z, '星誓獻祭 · 祭壇立刻祝福', '#fbbf24');
-          this.spawnShockwaveRing(shrine.cp.x, shrine.cp.z, 0xfbbf24, shrine.cp.radius);
+          this.addFloatingText(shrine.x, 3.2, shrine.z, '星誓獻祭 · 祭壇立刻祝福', '#fbbf24');
+          this.spawnShockwaveRing(shrine.x, shrine.z, 0xfbbf24, shrine.radius);
         } else if (delivery === 'oath') {
           this.starOathUntil[carrier.faction] = this.simTime + STAR_RELIC_OATH_SEC;
           for (const u of this.units) {
@@ -12845,16 +12848,21 @@ export class RtsEngine {
               carrier.currentActionText === '捧著星誓' ||
               carrier.currentActionText === '獻祭星誓')
           ) {
-            const shrineGoal = this.contestedPoints
-              .filter((cp) => cp.ownerFaction !== carrier.faction)
-              .map((cp) => ({ cp, d: getDistance(carrier.x, carrier.z, cp.x, cp.z) }))
-              .sort((a, b) => a.d - b.d)[0];
+            const shrineGoal = selectNearestUnownedStarRelicShrine(
+              carrier.x,
+              carrier.z,
+              carrier.faction,
+              this.contestedPoints,
+            );
+            const shrineGoalDistance = shrineGoal
+              ? getDistance(carrier.x, carrier.z, shrineGoal.x, shrineGoal.z)
+              : Number.POSITIVE_INFINITY;
             const tcDist = getDistance(carrier.x, carrier.z, tc.x, tc.z);
             const goShrine =
               participant.aiPersonality === 'hard' &&
               !!shrineGoal &&
-              shrineGoal.d < tcDist * 0.85;
-            const goal = goShrine && shrineGoal ? shrineGoal.cp : tc;
+              shrineGoalDistance < tcDist * 0.85;
+            const goal = goShrine && shrineGoal ? shrineGoal : tc;
             carrier.targetX = goal.x;
             carrier.targetZ = goal.z;
             carrier.state = 'moving';
