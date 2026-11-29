@@ -12921,7 +12921,7 @@ export class RtsEngine {
           this.spawnShockwaveRing(carrier.x, carrier.z, 0xc4b5fd, 6);
         } else {
           // AI carriers must receive a destination while the relic is still carried.
-          const participant = this.participants.find((p) => p.id === carrier.faction);
+          const participant = this.getParticipant(carrier.faction);
           if (
             participant?.controller === 'ai' &&
             tc &&
