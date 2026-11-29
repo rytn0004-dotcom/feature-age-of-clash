@@ -47,6 +47,7 @@ import {
   assignWildlifeCarcassWaitingSlotIndices,
   getWildlifeCarcassHarvestCapacity,
   isWildlifeCarcassNode,
+  isWildlifeHuntTargetViable,
   WILDLIFE_CARCASS_ASSIGNMENT_REFRESH_SECONDS,
   getWildlifeInteractionQueryRadius,
   selectNearestWildlifeCarcassHarvesters,
@@ -14709,9 +14710,7 @@ export class RtsEngine {
         if (!targetNode || !isDangerousWildlifeSubtype(targetNode.subtype)) continue;
         if (!activeHuntTarget) activeHuntTarget = targetNode;
         if (
-          targetNode.amount > 0 &&
-          targetNode.animalAlive !== false &&
-          (targetNode.animalHp === undefined || targetNode.animalHp > 0)
+          isWildlifeHuntTargetViable(targetNode)
         ) {
           activeHuntTarget = targetNode;
           break;
@@ -14755,10 +14754,7 @@ export class RtsEngine {
           aiArmy,
           activeHuntTarget.id,
         );
-        const targetAlive =
-          activeHuntTarget.amount > 0 &&
-          activeHuntTarget.animalAlive !== false &&
-          (activeHuntTarget.animalHp === undefined || activeHuntTarget.animalHp > 0);
+        const targetAlive = isWildlifeHuntTargetViable(activeHuntTarget);
         const locationSafe = targetAlive && isWildlifeHuntLocationSafe(
           activeHuntTarget.x,
           activeHuntTarget.z,
@@ -14856,9 +14852,7 @@ export class RtsEngine {
         for (const node of this.resourceNodes) {
           if (
             !isDangerousWildlifeSubtype(node.subtype) ||
-            node.amount <= 0 ||
-            node.animalAlive === false ||
-            (node.animalHp !== undefined && node.animalHp <= 0)
+            !isWildlifeHuntTargetViable(node)
           ) continue;
 
           if (isWildlifeHuntNodeReservedByOtherFaction(

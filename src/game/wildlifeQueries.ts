@@ -33,6 +33,25 @@ export interface WildlifeHuntReservationCandidate {
   unitDef: { category: string; isNaval?: boolean };
 }
 
+export interface WildlifeHuntTargetCandidate {
+  amount: number;
+  x: number;
+  z: number;
+  animalAlive?: boolean;
+  animalHp?: number;
+}
+
+/** Reject depleted or malformed prey before the AI commits units or pathing work. */
+export function isWildlifeHuntTargetViable(target: WildlifeHuntTargetCandidate): boolean {
+  return Number.isFinite(target.amount) &&
+    target.amount > 0 &&
+    Number.isFinite(target.x) &&
+    Number.isFinite(target.z) &&
+    target.animalAlive !== false &&
+    (target.animalHp === undefined ||
+      (Number.isFinite(target.animalHp) && target.animalHp > 0));
+}
+
 /** Register one faction against a live wildlife node without allocating per-node records. */
 export function recordWildlifeHuntNodeReservation(
   nodeId: string,
@@ -50,7 +69,7 @@ export function recordWildlifeHuntNodeReservation(
 }
 
 /**
- * Rebuild a small node-to-faction index from active, living ground hunters.
+ * Rebuild a small node-to-faction index from active ground hunters and resource-returning hunters.
  * The caller owns and reuses both collections to avoid per-decision allocations.
  */
 export function rebuildWildlifeHuntReservationIndex(
@@ -68,7 +87,7 @@ export function rebuildWildlifeHuntReservationIndex(
       !unit.targetResourceNodeId ||
       !Number.isFinite(unit.hp) ||
       unit.hp <= 0 ||
-      unit.state !== 'gathering' ||
+      (unit.state !== 'gathering' && unit.state !== 'returning_resource') ||
       unit.garrisonedInBuildingId ||
       unit.unitDef.isNaval ||
       (category !== 'worker' &&

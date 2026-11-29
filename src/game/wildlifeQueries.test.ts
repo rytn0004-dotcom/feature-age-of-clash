@@ -9,6 +9,7 @@ import {
   getWildlifeInteractionQueryRadius,
   isWildlifeCarcassNode,
   isWildlifeHuntLocationSafe,
+  isWildlifeHuntTargetViable,
   isWildlifeHuntNodeReservedByOtherFaction,
   rebuildWildlifeHuntReservationIndex,
   recordWildlifeHuntNodeReservation,
@@ -889,6 +890,40 @@ test('AI wildlife hunts withdraw when the prey or safe two-unit frontline is los
 });
 
 
+test('AI dangerous wildlife target validation rejects depleted and malformed prey', () => {
+  const healthy = {
+    amount: 120,
+    x: 8,
+    z: -3,
+    animalAlive: true,
+    animalHp: 55,
+  };
+  assert.equal(isWildlifeHuntTargetViable(healthy), true);
+  assert.equal(
+    isWildlifeHuntTargetViable({ amount: 80, x: 0, z: 0 }),
+    true,
+    'legacy wildlife without explicit alive or health fields remains compatible',
+  );
+
+  const invalidTargets = [
+    { ...healthy, amount: 0 },
+    { ...healthy, amount: -1 },
+    { ...healthy, amount: Number.NaN },
+    { ...healthy, amount: Number.POSITIVE_INFINITY },
+    { ...healthy, animalAlive: false },
+    { ...healthy, animalHp: 0 },
+    { ...healthy, animalHp: -1 },
+    { ...healthy, animalHp: Number.NaN },
+    { ...healthy, animalHp: Number.POSITIVE_INFINITY },
+    { ...healthy, x: Number.NaN },
+    { ...healthy, z: Number.NEGATIVE_INFINITY },
+  ];
+  for (const target of invalidTargets) {
+    assert.equal(isWildlifeHuntTargetViable(target), false);
+  }
+});
+
+
 test('cross-faction wildlife hunt reservations prevent duplicate AI parties and clear stale claims', () => {
   const firstFactionByNode = new Map<string, string>();
   const contestedNodeIds = new Set<string>();
@@ -915,6 +950,7 @@ test('cross-faction wildlife hunt reservations prevent duplicate AI parties and 
     makeHunter('ai-a', 'boar-1'),
     makeHunter('ai-a', 'boar-1', { category: 'ranged' }),
     makeHunter('ai-b', 'aurochs-1'),
+    makeHunter('ai-d', 'returning-claim', { state: 'returning_resource' }),
     makeHunter('ai-c', 'dead-claim', { hp: 0 }),
     makeHunter('ai-c', 'idle-claim', { state: 'idle' }),
     makeHunter('ai-c', 'garrisoned-claim', { garrisonedInBuildingId: 'tower-1' }),
@@ -925,6 +961,7 @@ test('cross-faction wildlife hunt reservations prevent duplicate AI parties and 
 
   assert.equal(firstFactionByNode.get('boar-1'), 'ai-a');
   assert.equal(firstFactionByNode.get('aurochs-1'), 'ai-b');
+  assert.equal(firstFactionByNode.get('returning-claim'), 'ai-d');
   assert.equal(firstFactionByNode.has('dead-claim'), false);
   assert.equal(firstFactionByNode.has('idle-claim'), false);
   assert.equal(firstFactionByNode.has('garrisoned-claim'), false);
@@ -934,6 +971,7 @@ test('cross-faction wildlife hunt reservations prevent duplicate AI parties and 
   assert.equal(isWildlifeHuntNodeReservedByOtherFaction('boar-1', 'ai-a', firstFactionByNode, contestedNodeIds), false);
   assert.equal(isWildlifeHuntNodeReservedByOtherFaction('boar-1', 'ai-b', firstFactionByNode, contestedNodeIds), true);
   assert.equal(isWildlifeHuntNodeReservedByOtherFaction('aurochs-1', 'ai-a', firstFactionByNode, contestedNodeIds), true);
+  assert.equal(isWildlifeHuntNodeReservedByOtherFaction('returning-claim', 'ai-a', firstFactionByNode, contestedNodeIds), true);
   assert.equal(isWildlifeHuntNodeReservedByOtherFaction('unclaimed', 'ai-b', firstFactionByNode, contestedNodeIds), false);
 
   recordWildlifeHuntNodeReservation('boar-1', 'ai-b', firstFactionByNode, contestedNodeIds);
