@@ -4937,9 +4937,9 @@ test('AI node relocation indexed path preserves deterministic selection with lin
     { id: 'node-unused', amount: 2, resourceType: 'gold' as const, subtype: 'gold' as const },
   ];
   const workers = [
-    { id: 'z-worker', state: 'gathering', targetResourceNodeId: 'node-a' },
-    { id: 'b-worker', state: 'gathering', targetResourceNodeId: 'node-b' },
-    { id: 'a-worker', state: 'gathering', targetResourceNodeId: 'node-b' },
+    { id: 'z-worker', state: 'gathering', targetResourceNodeId: 'node-b' },
+    { id: 'b-worker', state: 'gathering', targetResourceNodeId: 'node-a' },
+    { id: 'a-worker', state: 'gathering', targetResourceNodeId: 'node-a' },
   ];
   const nodeById = new Map(nodes.map((node) => [node.id, node] as const));
   const scratch = new Map<string, (typeof workers)[number]>();
