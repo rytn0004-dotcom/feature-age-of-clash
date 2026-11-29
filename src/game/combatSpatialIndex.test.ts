@@ -13,8 +13,74 @@ import {
   queryCombatSpatialIndex,
   queryCombatSpatialBuildings,
   queryCombatSpatialUnits,
+  queryCombatAuraUnits,
   rebuildCombatSpatialIndexInPlace,
 } from './combatSpatialIndex';
+
+
+test('combat aura query: includes nearby field units, building garrisons and transport cargo', () => {
+  const units = [
+    { id: 'field', x: 1, z: 0, hp: 100 },
+    {
+      id: 'transport',
+      x: 2, z: 0, hp: 100,
+      transportCargoIds: ['cargo', 'dead-cargo'],
+    },
+    { id: 'cargo', x: 2, z: 0, hp: 60, garrisonedInBuildingId: 'transport:transport' },
+    { id: 'dead-cargo', x: 2, z: 0, hp: 0, garrisonedInBuildingId: 'transport:transport' },
+    { id: 'sheltered', x: 3, z: 0, hp: 80, garrisonedInBuildingId: 'tower' },
+    { id: 'wrong-host', x: 3, z: 0, hp: 80, garrisonedInBuildingId: 'other-tower' },
+    { id: 'outside', x: 9, z: 0, hp: 100 },
+  ];
+  const buildings = [
+    { id: 'tower', x: 3, z: 0, hp: 500, garrisonedUnitIds: ['sheltered', 'missing', 'wrong-host'] },
+    { id: 'far-tower', x: 12, z: 0, hp: 500, garrisonedUnitIds: ['outside'] },
+  ];
+  const index = createCombatSpatialIndex(units, buildings, 4);
+  const unitById = new Map(units.map((unit) => [unit.id, unit]));
+  const output: typeof units = [];
+  const unitScratch: typeof units = [];
+  const buildingScratch: typeof buildings = [];
+  const included = new Set<string>();
+
+  const result = queryCombatAuraUnits(
+    index,
+    unitById,
+    0,
+    0,
+    4,
+    output,
+    unitScratch,
+    buildingScratch,
+    included,
+  );
+
+  assert.deepEqual(result.map((unit) => unit.id), ['field', 'transport', 'cargo', 'sheltered']);
+});
+
+test('combat aura query: reuses scratch, deduplicates units and preserves exact radius', () => {
+  const units = [
+    { id: 'carrier', x: 4, z: 0, hp: 100, transportCargoIds: ['cargo'] },
+    { id: 'cargo', x: 4, z: 0, hp: 100, garrisonedInBuildingId: 'transport:carrier' },
+    { id: 'edge', x: 5, z: 0, hp: 100 },
+  ];
+  const buildings = [
+    { id: 'host', x: 4, z: 0, hp: 500, garrisonedUnitIds: ['cargo'] },
+  ];
+  const index = createCombatSpatialIndex(units, buildings, 4);
+  const unitById = new Map(units.map((unit) => [unit.id, unit]));
+  const output = [{ id: 'stale', x: 0, z: 0, hp: 100 }];
+  const unitScratch: typeof units = [];
+  const buildingScratch: typeof buildings = [];
+  const included = new Set<string>();
+
+  queryCombatAuraUnits(index, unitById, 0, 0, 4, output, unitScratch, buildingScratch, included);
+  assert.deepEqual(output.map((unit) => unit.id), ['carrier', 'cargo']);
+
+  // A second query clears previous results and the reused dedupe set.
+  queryCombatAuraUnits(index, unitById, 0, 0, 0, output, unitScratch, buildingScratch, included);
+  assert.deepEqual(output, []);
+});
 
 test('combat spatial index: queries exact circular neighbors across cell boundaries', () => {
   const units = [

@@ -358,3 +358,97 @@ export function queryCombatSpatialUnits<
 
   return output;
 }
+
+/**
+ * Collects units affected by a localized building aura. The combat index excludes
+ * garrisoned units by design, so nearby host buildings and transport carriers are
+ * also inspected and their sheltered units are merged back into the same result.
+ * Caller-owned scratch buffers keep this safe for repeated simulation-step use.
+ */
+export function queryCombatAuraUnits<
+  Unit extends CombatSpatialUnit & {
+    transportCargoIds?: readonly string[];
+  },
+  Building extends CombatSpatialBuilding & {
+    garrisonedUnitIds?: readonly string[];
+  },
+>(
+  index: CombatSpatialIndex<Unit, Building>,
+  unitById: ReadonlyMap<string, Unit>,
+  x: number,
+  z: number,
+  radius: number,
+  output: Unit[],
+  unitCandidatesScratch: Unit[],
+  buildingCandidatesScratch: Building[],
+  includedIdsScratch: Set<string>,
+): Unit[] {
+  output.length = 0;
+  unitCandidatesScratch.length = 0;
+  buildingCandidatesScratch.length = 0;
+  includedIdsScratch.clear();
+
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(z) ||
+    !Number.isFinite(radius) ||
+    radius < 0
+  ) return output;
+
+  const broadRadius = radius + index.cellSize;
+  const candidates = queryCombatSpatialUnits(
+    index,
+    x,
+    z,
+    broadRadius,
+    unitCandidatesScratch,
+  );
+  const radiusSquared = radius * radius;
+
+  const addIfInside = (unit: Unit | undefined): void => {
+    if (
+      !unit ||
+      unit.hp <= 0 ||
+      !Number.isFinite(unit.x) ||
+      !Number.isFinite(unit.z)
+    ) return;
+    const dx = unit.x - x;
+    const dz = unit.z - z;
+    if (dx * dx + dz * dz > radiusSquared || includedIdsScratch.has(unit.id)) return;
+    includedIdsScratch.add(unit.id);
+    output.push(unit);
+  };
+
+  for (const candidate of candidates) {
+    addIfInside(candidate);
+
+    // Transport cargo follows the carrier's position but is intentionally
+    // absent from normal combat queries while garrisoned.
+    const cargoIds = candidate.transportCargoIds;
+    if (!cargoIds?.length) continue;
+    for (const cargoId of cargoIds) {
+      const cargo = unitById.get(cargoId);
+      if (cargo?.garrisonedInBuildingId === `transport:${candidate.id}`) {
+        addIfInside(cargo);
+      }
+    }
+  }
+
+  const nearbyBuildings = queryCombatSpatialBuildings(
+    index,
+    x,
+    z,
+    broadRadius,
+    buildingCandidatesScratch,
+  );
+  for (const host of nearbyBuildings) {
+    const garrisonIds = host.garrisonedUnitIds;
+    if (!garrisonIds?.length) continue;
+    for (const unitId of garrisonIds) {
+      const garrisoned = unitById.get(unitId);
+      if (garrisoned?.garrisonedInBuildingId === host.id) addIfInside(garrisoned);
+    }
+  }
+
+  return output;
+}

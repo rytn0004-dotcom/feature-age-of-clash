@@ -76,6 +76,7 @@ import {
   queryCombatSpatialIndex,
   queryCombatSpatialBuildings,
   queryCombatSpatialUnits,
+  queryCombatAuraUnits,
   rebuildCombatSpatialIndexInPlace,
   type CombatSpatialCandidates,
   type CombatSpatialIndex,
@@ -618,6 +619,11 @@ export class RtsEngine {
   private combatUnitOrderById = new Map<string, number>();
   /** Reused nearby hostile candidates for tower / castle defensive volleys. */
   private buildingDefenseTargetsScratch: UnitEntity[] = [];
+  /** Reused aura candidate/result buffers; includes sheltered units without scanning the full roster. */
+  private buildingAuraUnitsScratch: UnitEntity[] = [];
+  private buildingAuraUnitCandidatesScratch: UnitEntity[] = [];
+  private buildingAuraBuildingCandidatesScratch: BuildingEntity[] = [];
+  private buildingAuraIncludedUnitIdsScratch = new Set<string>();
   private combatBuildingLookupById = new Map<string, BuildingEntity>();
   private combatBuildingLookupSource: BuildingEntity[] | null = null;
   private combatBuildingLookupLength = -1;
@@ -8179,6 +8185,26 @@ export class RtsEngine {
     this.combatSpatialIndex = createCombatSpatialIndex(this.units, this.buildings);
   }
 
+  /** Returns every living unit inside an aura, including sheltered cargo/garrisons. */
+  private queryNearbyBuildingAuraUnits(
+    x: number,
+    z: number,
+    radius: number,
+  ): UnitEntity[] {
+    if (!this.combatSpatialIndex) this.rebuildCombatSpatialIndex();
+    return queryCombatAuraUnits(
+      this.combatSpatialIndex!,
+      this.combatUnitLookupById,
+      x,
+      z,
+      radius,
+      this.buildingAuraUnitsScratch,
+      this.buildingAuraUnitCandidatesScratch,
+      this.buildingAuraBuildingCandidatesScratch,
+      this.buildingAuraIncludedUnitIdsScratch,
+    );
+  }
+
   /**
    * Count all builders in one roster pass before individual units are updated.
    * The previous per-builder filter rescanned every unit for each wall segment,
@@ -13034,28 +13060,25 @@ export class RtsEngine {
 
       // Unique Civ Building Auras (triggered cleanly)
       if (bldg.buildingType === 'mana_well') {
-        for (const ally of this.units) {
-          if (ally.hp > 0 && ally.hp < ally.maxHp && !this.isHostile(bldg, ally)) {
-            if (getDistance(bldg.x, bldg.z, ally.x, ally.z) <= 9.0) {
-              ally.hp = Math.min(ally.maxHp, ally.hp + 3.5 * dt);
-            }
+        const auraUnits = this.queryNearbyBuildingAuraUnits(bldg.x, bldg.z, 9.0);
+        for (const ally of auraUnits) {
+          if (ally.hp < ally.maxHp && !this.isHostile(bldg, ally)) {
+            ally.hp = Math.min(ally.maxHp, ally.hp + 3.5 * dt);
           }
         }
       } else if (bldg.buildingType === 'spirit_shrine') {
-        for (const ally of this.units) {
-          if (ally.hp > 0 && !this.isHostile(bldg, ally)) {
-            if (getDistance(bldg.x, bldg.z, ally.x, ally.z) <= 9.0) {
-              ally.buffSpeedUntil = Math.max(ally.buffSpeedUntil || 0, this.simTime + 0.8);
-            }
+        const auraUnits = this.queryNearbyBuildingAuraUnits(bldg.x, bldg.z, 9.0);
+        for (const ally of auraUnits) {
+          if (!this.isHostile(bldg, ally)) {
+            ally.buffSpeedUntil = Math.max(ally.buffSpeedUntil || 0, this.simTime + 0.8);
           }
         }
       } else if (bldg.buildingType === 'armory_forge') {
-        for (const ally of this.units) {
-          if (ally.hp > 0 && !this.isHostile(bldg, ally)) {
-            if (getDistance(bldg.x, bldg.z, ally.x, ally.z) <= 9.5) {
-              ally.buffDefenseBonus = Math.max(ally.buffDefenseBonus || 0, 2);
-              ally.buffSpeedUntil = Math.max(ally.buffSpeedUntil || 0, this.simTime + 0.8);
-            }
+        const auraUnits = this.queryNearbyBuildingAuraUnits(bldg.x, bldg.z, 9.5);
+        for (const ally of auraUnits) {
+          if (!this.isHostile(bldg, ally)) {
+            ally.buffDefenseBonus = Math.max(ally.buffDefenseBonus || 0, 2);
+            ally.buffSpeedUntil = Math.max(ally.buffSpeedUntil || 0, this.simTime + 0.8);
           }
         }
       } else if (bldg.buildingType === 'ovoo_relay') {
@@ -13087,9 +13110,21 @@ export class RtsEngine {
           }
         } else {
           if (nearbyMine) resources[nearbyMine.resourceType] += 0.25 * dt;
-          for (const ally of this.units) {
-            if (ally.hp <= 0 || ally.garrisonedInBuildingId || this.isHostile(bldg, ally)) continue;
-            if (getDistance(bldg.x, bldg.z, ally.x, ally.z) > 13.5) continue;
+          const index = this.combatSpatialIndex!;
+          const auraCandidates = queryCombatSpatialUnits(
+            index,
+            bldg.x,
+            bldg.z,
+            13.5 + index.cellSize,
+            this.buildingAuraUnitCandidatesScratch,
+          );
+          for (const ally of auraCandidates) {
+            if (
+              ally.hp <= 0 ||
+              ally.garrisonedInBuildingId ||
+              this.isHostile(bldg, ally) ||
+              getDistance(bldg.x, bldg.z, ally.x, ally.z) > 13.5
+            ) continue;
             ally.buffSpeedUntil = Math.max(ally.buffSpeedUntil || 0, this.simTime + 0.8);
             if (ally.unitDef.category === 'cavalry' || this.getCivilizationForFaction(ally.faction) === 'mongol') {
               ally.hp = Math.min(ally.maxHp, ally.hp + 1.8 * dt);
