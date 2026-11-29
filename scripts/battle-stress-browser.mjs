@@ -1308,7 +1308,7 @@ async function main() {
           "  const e = window.__rtsEngine;",
           "  const nodeId = " + JSON.stringify("browser-stress-wildlife-boar") + ";",
           "  const node = e.resourceNodes.find((entry) => entry.id === nodeId);",
-          "  const unit = e.units.find((entry) => entry.id === " + JSON.stringify("stress-unit-1") + ") || e.units.find((entry) => entry.id === " + JSON.stringify("stress-unit-0") + ");",
+          "  const unit = e.units.find((entry) => entry.id === " + JSON.stringify(constructionSetup.workerIds[1]) + ") || e.units.find((entry) => entry.id === " + JSON.stringify(constructionSetup.workerIds[0]) + ");",
           "  node.subtype = 'boar'; node.amount = 1200; node.animalAlive = false; node.animalHp = 0;",
           "  unit.hp = Math.max(1, unit.maxHp || 100); unit.state = 'gathering'; unit.targetResourceNodeId = nodeId;",
           "  unit.unitDef = { ...unit.unitDef, category: 'melee', isNaval: false };",
