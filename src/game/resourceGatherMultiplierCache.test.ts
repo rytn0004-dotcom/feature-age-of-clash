@@ -59,3 +59,30 @@ test('resource gather multiplier cache invalidates immediately when a technology
   assert.equal(getCachedResourceGatherTechMultiplier(cache, 'blue', researched, 'wood'), 1.563);
   assert.equal(cache.size, 1);
 });
+
+
+test('cached resource technology multiplier keeps subtype, tier and Star Oath bonuses unchanged', async () => {
+  const { getEffectiveGatherMultiplier } = await import('./rules');
+  const cache = createResourceGatherTechMultiplierCache();
+  const researched = ['shared_double_bit_axe', 'shared_sawmill_gear'];
+  const node = {
+    resourceType: 'wood' as const,
+    subtype: 'wood' as const,
+    nodeTier: 'rich' as const,
+  };
+  const cachedTechMultiplier = getCachedResourceGatherTechMultiplier(
+    cache,
+    'blue',
+    researched,
+    node.resourceType,
+  );
+
+  assert.equal(
+    getEffectiveGatherMultiplier(node, researched, false, cachedTechMultiplier),
+    getEffectiveGatherMultiplier(node, researched, false),
+  );
+  assert.equal(
+    getEffectiveGatherMultiplier(node, researched, true, cachedTechMultiplier),
+    getEffectiveGatherMultiplier(node, researched, true),
+  );
+});

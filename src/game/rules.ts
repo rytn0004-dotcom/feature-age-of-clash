@@ -2256,11 +2256,12 @@ export function getFoodSourcePriority(subtype?: ResourceNode['subtype'] | string
 export function getEffectiveGatherMultiplier(
   node: Pick<ResourceNode, 'resourceType' | 'subtype' | 'nodeTier'>,
   researchedTechs: string[],
-  hasStarOath = false
+  hasStarOath = false,
+  cachedResourceTechMultiplier?: number,
 ): number {
   const subtypeMult = node.resourceType === 'food' ? getFoodGatherMultiplier(node.subtype) : 1.0;
   const tierMult = getNodeTierGatherMultiplier(node.nodeTier);
-  const techMult = getResourceGatherTechMultiplier(researchedTechs, node.resourceType);
+  const techMult = cachedResourceTechMultiplier ?? getResourceGatherTechMultiplier(researchedTechs, node.resourceType);
   const oathMult = hasStarOath ? STAR_RELIC_OATH_GATHER : 1.0;
   return +(subtypeMult * tierMult * techMult * oathMult).toFixed(3);
 }

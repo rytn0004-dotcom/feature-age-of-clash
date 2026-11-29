@@ -10634,7 +10634,18 @@ export class RtsEngine {
       const oneWayDistance = routeDistance !== null && Number.isFinite(routeDistance)
         ? routeDistance
         : candidate.approachDistance;
-      const effectiveGatherRate = gatherSpeed * getEffectiveGatherMultiplier(node, researchedTechs, hasStarOath);
+      const resourceTechMultiplier = getCachedResourceGatherTechMultiplier(
+        this.resourceGatherTechMultiplierCache,
+        worker.faction,
+        researchedTechs,
+        node.resourceType,
+      );
+      const effectiveGatherRate = gatherSpeed * getEffectiveGatherMultiplier(
+        node,
+        researchedTechs,
+        hasStarOath,
+        resourceTechMultiplier,
+      );
       const deliveredPerMinute = estimateDeliveredResourcePerMinute(
         effectiveGatherRate,
         carryCapacity,
@@ -15825,8 +15836,14 @@ export class RtsEngine {
             w.wildlifeCarcassHarvestActive !== true;
           if (n && n.amount > 0 && !isWaitingForCarcassSlot) {
             activeCounts[n.resourceType]++;
+            const resourceTechMultiplier = getCachedResourceGatherTechMultiplier(
+              this.resourceGatherTechMultiplierCache,
+              aiId,
+              aiGatherTechs,
+              n.resourceType,
+            );
             const gatherRate = (w.unitDef.stats.gatherSpeed || 2) *
-              getEffectiveGatherMultiplier(n, aiGatherTechs, aiHasStarOath);
+              getEffectiveGatherMultiplier(n, aiGatherTechs, aiHasStarOath, resourceTechMultiplier);
             nodeGatherRateById.set(
               n.id,
               (nodeGatherRateById.get(n.id) || 0) + gatherRate
@@ -16271,7 +16288,17 @@ export class RtsEngine {
                 if (currentTravelDistance === null) return [];
                 return [{
                   gatherPerSecond: (worker.unitDef.stats.gatherSpeed || 2) *
-                    getEffectiveGatherMultiplier(node, aiGatherTechs, aiHasStarOath),
+                    getEffectiveGatherMultiplier(
+                      node,
+                      aiGatherTechs,
+                      aiHasStarOath,
+                      getCachedResourceGatherTechMultiplier(
+                        this.resourceGatherTechMultiplierCache,
+                        aiId,
+                        aiGatherTechs,
+                        node.resourceType,
+                      ),
+                    ),
                   carryCapacity: worker.unitDef.stats.carryCapacity,
                   moveSpeed: worker.unitDef.stats.speed,
                   currentTravelDistance,
