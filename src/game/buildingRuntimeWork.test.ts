@@ -43,3 +43,24 @@ test('building damage visual cache: severe ember pulse remains animated at 20 Hz
   assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.8, true, 0.1, 2.06), true);
   assert.equal(shouldUpdateBuildingDamageVisual(snapshot, 0.8, true, 0.1, 2.07), false);
 });
+
+
+import {
+  createBuildingVisualInputSnapshot,
+  updateBuildingVisualInputSnapshot,
+} from './buildingRuntimeWork';
+
+test('building visual state cache: unchanged complete building skips repeated state allocation', () => {
+  const snapshot = createBuildingVisualInputSnapshot();
+  assert.equal(updateBuildingVisualInputSnapshot(snapshot, true, 1, 1000, 1000), true);
+  assert.equal(updateBuildingVisualInputSnapshot(snapshot, true, 1, 1000, 1000), false);
+});
+
+test('building visual state cache: HP, construction progress and completion invalidate cached state', () => {
+  const snapshot = createBuildingVisualInputSnapshot();
+  updateBuildingVisualInputSnapshot(snapshot, false, 0.4, 120, 300);
+  assert.equal(updateBuildingVisualInputSnapshot(snapshot, false, 0.4, 119, 300), true);
+  assert.equal(updateBuildingVisualInputSnapshot(snapshot, false, 0.45, 119, 300), true);
+  assert.equal(updateBuildingVisualInputSnapshot(snapshot, true, 1, 119, 300), true);
+  assert.equal(updateBuildingVisualInputSnapshot(snapshot, true, 1, 119, 300), false);
+});

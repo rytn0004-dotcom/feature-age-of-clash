@@ -49,6 +49,8 @@ import {
   createBuildingDamageVisualSnapshot,
   hasBuildingDefenseCapability,
   shouldUpdateBuildingDamageVisual,
+  createBuildingVisualInputSnapshot,
+  updateBuildingVisualInputSnapshot,
 } from './buildingRuntimeWork';
 import { hideActiveSelectionRings, showAndTrackSelectionRing } from './selectionRingTracking';
 import {
@@ -13649,8 +13651,33 @@ export class RtsEngine {
 
       const bMesh = this.buildingMeshes.get(bldg.id);
       if (bMesh && bldg.isConstructed) removeBuildingScaffoldFromRoot(bMesh);
-      const visState = computeBuildingVisualState(bldg.isConstructed, bldg.buildProgress, bldg.hp, bldg.maxHp);
       if (bMesh) {
+        let visualInputSnapshot = bMesh.userData.buildingVisualInputSnapshot as
+          | ReturnType<typeof createBuildingVisualInputSnapshot>
+          | undefined;
+        if (!visualInputSnapshot) {
+          visualInputSnapshot = createBuildingVisualInputSnapshot();
+          bMesh.userData.buildingVisualInputSnapshot = visualInputSnapshot;
+        }
+        const visualStateDirty = updateBuildingVisualInputSnapshot(
+          visualInputSnapshot,
+          bldg.isConstructed,
+          bldg.buildProgress,
+          bldg.hp,
+          bldg.maxHp,
+        );
+        let visState = bMesh.userData.buildingVisualState as
+          | ReturnType<typeof computeBuildingVisualState>
+          | undefined;
+        if (!visState || visualStateDirty) {
+          visState = computeBuildingVisualState(
+            bldg.isConstructed,
+            bldg.buildProgress,
+            bldg.hp,
+            bldg.maxHp,
+          );
+          bMesh.userData.buildingVisualState = visState;
+        }
         if (bldg.buildingType === 'gate') updateGateDoorAnimation(bMesh, !!bldg.gateOpen || !!bldg.wallBreached, dt);
         const constructionImpulse = (bldg as any)._constructImpulse || 0;
         const constructionVisualStable = bMesh.userData.completedConstructionVisualStable === true;

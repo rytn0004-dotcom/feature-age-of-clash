@@ -59,3 +59,41 @@ export function shouldUpdateBuildingDamageVisual(
   snapshot.emberPulseFrame = emberPulseFrame;
   return changed;
 }
+
+export interface BuildingVisualInputSnapshot {
+  isConstructed: boolean | null;
+  buildProgress: number;
+  hp: number;
+  maxHp: number;
+}
+
+/** Forces the first rendered state to be computed, then tracks only meaningful input changes. */
+export function createBuildingVisualInputSnapshot(): BuildingVisualInputSnapshot {
+  return {
+    isConstructed: null,
+    buildProgress: Number.NaN,
+    hp: Number.NaN,
+    maxHp: Number.NaN,
+  };
+}
+
+/** Updates one building's scalar input snapshot without allocating a per-step result. */
+export function updateBuildingVisualInputSnapshot(
+  snapshot: BuildingVisualInputSnapshot,
+  isConstructed: boolean,
+  buildProgress: number,
+  hp: number,
+  maxHp: number,
+): boolean {
+  const changed =
+    snapshot.isConstructed !== isConstructed ||
+    snapshot.buildProgress !== buildProgress ||
+    snapshot.hp !== hp ||
+    snapshot.maxHp !== maxHp;
+
+  snapshot.isConstructed = isConstructed;
+  snapshot.buildProgress = buildProgress;
+  snapshot.hp = hp;
+  snapshot.maxHp = maxHp;
+  return changed;
+}
