@@ -2,6 +2,56 @@ import type { UnitCategory } from '../types/game';
 
 export type DirectionalAttackZone = 'front' | 'flank' | 'rear';
 
+export interface MeleeCombatApproachPoint {
+  x: number;
+  z: number;
+}
+
+export interface MeleeCombatApproachInput {
+  attackerX: number;
+  attackerZ: number;
+  targetX: number;
+  targetZ: number;
+  targetRadius: number;
+  attackRange: number;
+}
+
+/**
+ * Writes a close-combat destination just inside weapon reach instead of the
+ * target's centre. This prevents multiple melee units from converging on and
+ * overshooting the same occupied point while still stopping inside attack range.
+ */
+export function writeMeleeCombatApproachPoint(
+  output: MeleeCombatApproachPoint,
+  input: MeleeCombatApproachInput,
+): MeleeCombatApproachPoint {
+  const { attackerX, attackerZ, targetX, targetZ, targetRadius, attackRange } = input;
+  output.x = Number.isFinite(targetX) ? targetX : Number.isFinite(attackerX) ? attackerX : 0;
+  output.z = Number.isFinite(targetZ) ? targetZ : Number.isFinite(attackerZ) ? attackerZ : 0;
+
+  if (
+    !Number.isFinite(attackerX) ||
+    !Number.isFinite(attackerZ) ||
+    !Number.isFinite(targetX) ||
+    !Number.isFinite(targetZ) ||
+    !Number.isFinite(targetRadius) ||
+    !Number.isFinite(attackRange) ||
+    targetRadius < 0 ||
+    attackRange < 0
+  ) return output;
+
+  const dx = attackerX - targetX;
+  const dz = attackerZ - targetZ;
+  const distance = Math.hypot(dx, dz);
+  if (distance < 1e-6) return output;
+
+  const desiredEffectiveGap = Math.min(attackRange, Math.max(0.2, attackRange * 0.82));
+  const desiredCentreDistance = targetRadius + desiredEffectiveGap;
+  output.x = targetX + (dx / distance) * desiredCentreDistance;
+  output.z = targetZ + (dz / distance) * desiredCentreDistance;
+  return output;
+}
+
 export interface DirectionalAttackResult {
   zone: DirectionalAttackZone;
   multiplier: number;

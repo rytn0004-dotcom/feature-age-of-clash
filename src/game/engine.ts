@@ -143,7 +143,10 @@ import {
   collectAiHostileEntitiesInOrder,
 } from './aiFactionRoster';
 import { getMongolKitingRetreatGoal } from './mongolCombatTactics';
-import { getDirectionalAttackModifier } from './combatTactics';
+import {
+  getDirectionalAttackModifier,
+  writeMeleeCombatApproachPoint,
+} from './combatTactics';
 import {
   applyMoraleImpact,
   getMoraleCombatModifiers,
@@ -623,6 +626,8 @@ export class RtsEngine {
   private returnDropOffReadyKeys = new Set<string>();
   /** Dedicated output avoids clobbering other nested unit-only spatial queries. */
   private mangudaiTargetQueryScratch: UnitEntity[] = [];
+  /** Reused close-combat destination; avoids allocating an approach point per chase tick. */
+  private meleeCombatApproachPointScratch = { x: 0, z: 0 };
   /** Rebuilt once per simulation step; avoids one full unit scan per active builder. */
   private activeConstructionWorkerCountByBuilding = new Map<string, number>();
   /** Per-worker route failure cooldowns, scoped to one construction target. */
@@ -9637,9 +9642,18 @@ export class RtsEngine {
         if (recoveryMode === 'pursue' || recoveryMode === 'reposition') {
           // The recovery clock keeps ticking globally while the unit advances;
           // it may pursue or restore its formation slot but cannot begin another strike.
-          const recoveryGoal = recoveryMode === 'reposition' && tacticalSlot
+          const recoveryGoal = tacticalSlot
             ? tacticalSlot
-            : { x: target.x, z: target.z };
+            : unit.unitDef.category === 'melee'
+              ? writeMeleeCombatApproachPoint(this.meleeCombatApproachPointScratch, {
+                  attackerX: unit.x,
+                  attackerZ: unit.z,
+                  targetX: target.x,
+                  targetZ: target.z,
+                  targetRadius,
+                  attackRange: range,
+                })
+              : { x: target.x, z: target.z };
           this.moveUnitAlongPath(unit, recoveryGoal.x, recoveryGoal.z, dt);
           unit.currentActionText = recoveryMode === 'pursue'
             ? '⚔️ 攻擊後搖 · 移動追擊'
@@ -9722,7 +9736,19 @@ export class RtsEngine {
     if (effectiveDist > range && !hasCommittedAttackWindup) {
       this.cancelUnitAttackWindup(unit);
       if (!kitingRetreating) {
-        this.moveUnitAlongPath(unit, tacticalSlot?.x ?? target.x, tacticalSlot?.z ?? target.z, dt);
+        const pursuitGoal = tacticalSlot
+          ? tacticalSlot
+          : unit.unitDef.category === 'melee'
+            ? writeMeleeCombatApproachPoint(this.meleeCombatApproachPointScratch, {
+                attackerX: unit.x,
+                attackerZ: unit.z,
+                targetX: target.x,
+                targetZ: target.z,
+                targetRadius,
+                attackRange: range,
+              })
+            : { x: target.x, z: target.z };
+        this.moveUnitAlongPath(unit, pursuitGoal.x, pursuitGoal.z, dt);
       }
     } else {
       // In-range units and already-committed swings are engaging, not movement-stalled.
