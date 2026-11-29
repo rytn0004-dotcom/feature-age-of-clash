@@ -144,7 +144,14 @@ const isActiveResourceForCollision = (node: ResourceNode): boolean =>
 
 export type CollisionBucketKey = number | string;
 
-export interface CollisionEntry<T> { item: T; index: number; radius: number; key: CollisionBucketKey }
+export interface CollisionEntry<T> {
+  item: T;
+  index: number;
+  radius: number;
+  key: CollisionBucketKey;
+  /** Current slot inside the owning bucket; enables O(1) swap-remove on cell changes. */
+  bucketIndex: number;
+}
 
 function compareCollisionEntriesByIndex<T>(
   first: CollisionEntry<T>,
@@ -263,6 +270,7 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
       index: itemIndex,
       radius,
       key,
+      bucketIndex: 0,
     };
     entry.item = item;
     entry.index = itemIndex;
@@ -275,6 +283,7 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
       bucket.length = 0;
       index.buckets.set(key, bucket);
     }
+    entry.bucketIndex = bucket.length;
     bucket.push(entry);
     index.entries[itemIndex] = entry;
     index.entryCount++;
@@ -313,8 +322,25 @@ function moveCollisionEntry<T extends { x: number; z: number }>(
   if (nextKey === entry.key) return false;
   const oldBucket = index.buckets.get(entry.key);
   if (oldBucket) {
-    const at = oldBucket.indexOf(entry);
-    if (at >= 0) oldBucket.splice(at, 1);
+    // Bucket order is not externally observable: candidate lists are sorted by
+    // stable roster index before collision pairs are processed. Swap-remove
+    // avoids indexOf + splice for every unit that crosses a spatial cell.
+    const at = entry.bucketIndex;
+    const lastIndex = oldBucket.length - 1;
+    if (at >= 0 && at <= lastIndex && oldBucket[at] === entry) {
+      const lastEntry = oldBucket[lastIndex];
+      oldBucket.pop();
+      if (at < lastIndex) {
+        oldBucket[at] = lastEntry;
+        lastEntry.bucketIndex = at;
+      }
+    } else {
+      // Defensive recovery for a stale external index; should not occur when
+      // rebuild and move maintain the bucketIndex invariant.
+      const fallbackIndex = oldBucket.indexOf(entry);
+      if (fallbackIndex >= 0) oldBucket.splice(fallbackIndex, 1);
+    }
+    entry.bucketIndex = -1;
     if (oldBucket.length === 0) {
       index.buckets.delete(entry.key);
       // A moving entry can empty its previous cell. Recycle that bucket array
@@ -325,10 +351,13 @@ function moveCollisionEntry<T extends { x: number; z: number }>(
   }
   entry.key = nextKey;
   const nextBucket = index.buckets.get(nextKey);
-  if (nextBucket) nextBucket.push(entry);
-  else {
+  if (nextBucket) {
+    entry.bucketIndex = nextBucket.length;
+    nextBucket.push(entry);
+  } else {
     const recycledBucket = index.reusableBuckets.pop() ?? [];
     recycledBucket.length = 0;
+    entry.bucketIndex = 0;
     recycledBucket.push(entry);
     index.buckets.set(nextKey, recycledBucket);
   }

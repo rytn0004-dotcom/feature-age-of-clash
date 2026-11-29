@@ -85,6 +85,38 @@ function makeResource(
   } as ResourceNode;
 }
 
+test('collision index: bucket slots remain valid after repeated cross-cell swap-removal', () => {
+  const scratch = createCollisionResolutionScratch();
+  const units = Array.from({ length: 32 }, (_, index) =>
+    makeUnit('crowd-' + index, 7.92 + (index % 4) * 0.015, ((index % 5) - 2) * 0.01),
+  );
+
+  const assertBucketSlots = () => {
+    const index = scratch.unitIndex;
+    for (const [key, bucket] of index.buckets) {
+      for (let slot = 0; slot < bucket.length; slot++) {
+        const entry = bucket[slot];
+        assert.equal(entry.key, key);
+        assert.equal(entry.bucketIndex, slot);
+        assert.equal(index.entries[entry.index], entry);
+      }
+    }
+    for (const entry of index.entries) {
+      if (!entry) continue;
+      const bucket = index.buckets.get(entry.key);
+      assert.ok(bucket);
+      assert.equal(bucket[entry.bucketIndex], entry);
+    }
+  };
+
+  resolveUnitUnitCollisions(units, 8, scratch);
+  assertBucketSlots();
+
+  // A rebuild must refresh the slot metadata for the newly compacted roster.
+  resolveUnitUnitCollisions(units, 2, scratch);
+  assertBucketSlots();
+});
+
 test('collision broad phase: overlapping units are pushed apart and distant units stay untouched', () => {
   const first = makeUnit('first', 0, 0);
   const second = makeUnit('second', 0.2, 0);
