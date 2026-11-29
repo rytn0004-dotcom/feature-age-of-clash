@@ -392,6 +392,7 @@ import {
   ControlGroupsMap,
   createEmptyControlGroups,
   pruneControlGroups,
+  pruneControlGroupsByDeadUnitIds,
   updateControlGroup,
 } from './controlGroups';
 import { sound } from './audio';
@@ -828,6 +829,8 @@ export class RtsEngine {
 
   // Control Groups (1-9) & Quick Cycling Indices
   public controlGroups: ControlGroupsMap = createEmptyControlGroups();
+  /** Reused casualty IDs for in-place roster compaction and selection/control-group cleanup. */
+  private deadUnitIdsScratch = new Set<string>();
   private lastGroupKeyTime: Record<number, number> = {};
   private movementGroupSequence = 0;
   private formationRegroupByGroup = new Map<string, FormationRegroupRuntimeState>();
@@ -9050,11 +9053,14 @@ export class RtsEngine {
       );
       this.refreshFormationRegroupState();
     }
-    // Preserve the stable roster array on ordinary frames. Only allocate a
-    // compacted array when the first dead unit is actually encountered.
+    // Preserve the roster array and compact survivors in place only when casualties occur.
+    // A reusable dead-ID set avoids copying the entire living roster just to prune references.
     const currentUnits = this.units;
     const unitBadgeWallClockNow = performance.now();
-    let remainingUnits: UnitEntity[] | null = null;
+    const deadUnitIds = this.deadUnitIdsScratch;
+    deadUnitIds.clear();
+    let survivingUnitWriteIndex = 0;
+    let removedUnitCount = 0;
 
     for (let unitIndex = 0; unitIndex < currentUnits.length; unitIndex++) {
       const unit = currentUnits[unitIndex];
@@ -9064,7 +9070,8 @@ export class RtsEngine {
         unit.wildlifeCarcassHarvestSlotIndex = undefined;
         unit.wildlifeCarcassWaitNodeId = undefined;
         unit.wildlifeCarcassWaitSlotIndex = undefined;
-        if (!remainingUnits) remainingUnits = currentUnits.slice(0, unitIndex);
+        deadUnitIds.add(unit.id);
+        removedUnitCount++;
         if (unit.unitDefId === 'transport_boat' && unit.transportCargoIds?.length) {
           this.unloadTransport(unit);
         }
@@ -9092,7 +9099,10 @@ export class RtsEngine {
         continue;
       }
 
-      remainingUnits?.push(unit);
+      if (survivingUnitWriteIndex !== unitIndex) {
+        currentUnits[survivingUnitWriteIndex] = unit;
+      }
+      survivingUnitWriteIndex++;
 
       if (!unit.garrisonedInBuildingId && unit.state === 'idle' && unit.commandQueue && unit.commandQueue.length > 0) {
         this.tryDequeueCommand(unit);
@@ -9392,12 +9402,12 @@ export class RtsEngine {
       }
     }
 
-    if (remainingUnits) {
-      this.units = remainingUnits;
-      const aliveSet = new Set(remainingUnits.map((u) => u.id));
-      this.selectedUnitIds = this.selectedUnitIds.filter((id) => aliveSet.has(id));
-      this.controlGroups = pruneControlGroups(this.controlGroups, aliveSet);
+    if (removedUnitCount > 0) {
+      currentUnits.length = survivingUnitWriteIndex;
+      this.selectedUnitIds = this.selectedUnitIds.filter((id) => !deadUnitIds.has(id));
+      this.controlGroups = pruneControlGroupsByDeadUnitIds(this.controlGroups, deadUnitIds);
     }
+    deadUnitIds.clear();
   }
 
   /**

@@ -50,3 +50,16 @@ export function pruneControlGroups(
   }
   return next;
 }
+
+
+/** Removes only IDs known to have died in this update, preserving the other entries' order. */
+export function pruneControlGroupsByDeadUnitIds(
+  groups: ControlGroupsMap,
+  deadUnitIds: ReadonlySet<string>,
+): ControlGroupsMap {
+  const next: ControlGroupsMap = { ...groups };
+  for (let index = 1; index <= 9; index++) {
+    next[index] = (groups[index] || []).filter((id) => !deadUnitIds.has(id));
+  }
+  return next;
+}

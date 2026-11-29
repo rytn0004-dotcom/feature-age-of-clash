@@ -912,6 +912,21 @@ test('controlGroups: supports assigning, appending, and pruning dead units', asy
   assert.deepEqual(groups[2], ['u4']);
 });
 
+test('controlGroups: casualty pruning removes only dead IDs and preserves squad order', async () => {
+  const { createEmptyControlGroups, updateControlGroup, pruneControlGroupsByDeadUnitIds } = await import('./controlGroups');
+  let groups = createEmptyControlGroups();
+  groups = updateControlGroup(groups, 1, ['u1', 'u2', 'u3']);
+  groups = updateControlGroup(groups, 2, ['u3', 'u4']);
+  const beforeOne = [...groups[1]];
+  const dead = new Set(['u2', 'u4', 'missing']);
+
+  const pruned = pruneControlGroupsByDeadUnitIds(groups, dead);
+  assert.deepEqual(pruned[1], ['u1', 'u3']);
+  assert.deepEqual(pruned[2], ['u3']);
+  assert.deepEqual(pruned[3], []);
+  assert.deepEqual(groups[1], beforeOne, 'immutable group update leaves the previous roster untouched');
+});
+
 test('teams & spawns: distinct spawn positions and team-based hostility', async () => {
   const { generateSpawnPositions, areHostile, areFactionTeamsHostile } = await import('./rules');
   const spawns = generateSpawnPositions(6, 58);
