@@ -1185,6 +1185,8 @@ export class RtsEngine {
   private aiHostileWorkerRosterScratch: UnitEntity[] = [];
   private aiHostileBuildingRosterScratch: BuildingEntity[] = [];
   private aiDecisionFactionIds: FactionId[] = [];
+  /** Match-scoped lookup avoids rescanning participants for per-unit path telemetry. */
+  private aiFactionIds = new Set<FactionId>();
   private aiDecisionSchedulerState: AiDecisionSchedulerState = { accumulatorSeconds: 0, cursor: 0 };
   private aiDecisionCount = 0;
   private aiDecisionTiming: AiDecisionTiming = { ...EMPTY_AI_DECISION_TIMING };
@@ -2149,6 +2151,8 @@ export class RtsEngine {
     this.aiDecisionFactionIds = this.participants
       .filter((participant) => participant.controller === 'ai')
       .map((participant) => participant.id);
+    this.aiFactionIds.clear();
+    for (const factionId of this.aiDecisionFactionIds) this.aiFactionIds.add(factionId);
     this.aiDecisionSchedulerState.accumulatorSeconds = this.aiDecisionFactionIds.length > 0
       ? 1.2 / this.aiDecisionFactionIds.length
       : 0;
@@ -9734,7 +9738,7 @@ export class RtsEngine {
       unit.pathCooldown = 0;
       unit.pathRecoveryCooldown = MOVEMENT_STALL_RECOVERY_COOLDOWN_SECONDS;
       unit.pathRecoveryCount = (unit.pathRecoveryCount || 0) + 1;
-      if (this.participants.some((participant) => participant.id === unit.faction && participant.controller === 'ai')) {
+      if (this.aiFactionIds.has(unit.faction)) {
         this.aiPathRecoveryTotal += 1;
       }
     }
@@ -9746,9 +9750,7 @@ export class RtsEngine {
       (goalShifted && pathSearchReady);
     if (needsPathSearch && pathSearchReady) {
       const measurePathSearch = this.performanceOverlayVisible;
-      const isAiPathSearch = measurePathSearch && this.participants.some(
-        (participant) => participant.id === unit.faction && participant.controller === 'ai'
-      );
+      const isAiPathSearch = measurePathSearch && this.aiFactionIds.has(unit.faction);
       const pathSearchStartedAt = measurePathSearch ? performance.now() : 0;
       const nextWaypoints = findPath(unit.x, unit.z, goalX, goalZ, navGrid, this.pathfindingScratch);
       if (measurePathSearch) {
@@ -17816,6 +17818,7 @@ export class RtsEngine {
     this.aiConstructionResumeSelectionScratch.activeBuilderCount = 0;
     this.aiConstructionResumeSelectionScratch.availableWorkerCount = 0;
     this.aiDecisionFactionIds.length = 0;
+    this.aiFactionIds.clear();
     this.aiDecisionSchedulerState.accumulatorSeconds = 0;
     this.aiDecisionSchedulerState.cursor = 0;
     this.combatTargetContextScratch.defendAnchor = undefined;

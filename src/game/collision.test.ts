@@ -179,6 +179,20 @@ test('collision broad phase: units are pushed outside solid buildings but gates 
   assert.deepEqual([breachedPasser.x, breachedPasser.z], [20, 0]);
 });
 
+test('collision broad phase: destroyed buildings and depleted nodes are omitted from collision queries', () => {
+  const scratch = createCollisionResolutionScratch();
+  const unit = makeUnit('observer', 0, 0);
+  const destroyedBuilding = { ...makeBuilding('destroyed-tower', 0, 0), hp: 0 };
+  resolveUnitBuildingCollisions([unit], [destroyedBuilding], scratch);
+  assert.deepEqual([unit.x, unit.z], [0, 0]);
+  assert.equal(scratch.buildingIndex.entryCount, 0);
+
+  const depletedNode = { ...makeResource('depleted-gold', 0, 0, 'gold'), amount: 0 };
+  resolveUnitResourceCollisions([unit], [depletedNode], scratch);
+  assert.deepEqual([unit.x, unit.z], [0, 0]);
+  assert.equal(scratch.resourceIndex.entryCount, 0);
+});
+
 test('collision broad phase: exact building tangency is not treated as overlap', () => {
   const townCenter = makeBuilding('tangent-town-center', 0, 0, 'town_center', 5);
   const tangentDistance = 4.18 + getUnitColliderRadius('melee');

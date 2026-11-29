@@ -570,8 +570,9 @@ export function resolveUnitUnitCollisions(
       if (!next) break;
 
       collisionVisitMarks[next.index] = visitToken;
+      // The spatial index contains only living, ungarrisoned units; health/garrison
+      // cannot change during this synchronous collision pass, so no second check is needed.
       const u2 = next.item;
-      if (u2.hp <= 0 || u2.garrisonedInBuildingId) continue;
       const dx = u2.x - u1.x;
       const dz = u2.z - u1.z;
       const minDist = first.radius + next.radius;
@@ -656,8 +657,8 @@ export function resolveUnitBuildingCollisions(
       }
       if (!next) break;
       collisionVisitMarks[next.index] = visitToken;
+      // Destroyed buildings are omitted when the index is refreshed for this pass.
       const building = next.item;
-      if (building.hp <= 0) continue;
       const minDist = next.radius + unitRadius;
       const dx = unit.x - building.x;
       const dz = unit.z - building.z;
@@ -731,8 +732,8 @@ export function resolveUnitResourceCollisions(
       }
       if (!next) break;
       collisionVisitMarks[next.index] = visitToken;
+      // Depleted and non-blocking farm nodes are omitted from this pass's index.
       const node = next.item;
-      if (node.amount <= 0) continue;
       const targetHarvester = unit.state === 'gathering' && unit.targetResourceNodeId === node.id;
       const minDist = next.radius + (targetHarvester ? unitRadius * 0.45 : unitRadius);
       const dx = unit.x - node.x;
