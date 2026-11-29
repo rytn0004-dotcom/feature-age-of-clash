@@ -17509,6 +17509,12 @@ export class RtsEngine {
     this.garrisonShelterCandidatePool.length = 0;
     this.aiPendingGarrisonReservationsScratch.clear();
     this.aiNodeRelocationWorkerByNodeScratch.clear();
+    this.resourceGatherTechMultiplierCache.clear();
+    this.returnDropOffBuildingsByKey.clear();
+    this.returnDropOffReadyKeys.clear();
+    this.returnDropOffBuildingsSource = null;
+    this.returnDropOffBuildingsLength = -1;
+    this.economyDeliveryNearestDropOffByKey.clear();
     this.aiConstructionResumeCandidatesScratch.length = 0;
     this.aiConstructionResumeSelectionScratch.activeBuilderCount = 0;
     this.aiConstructionResumeSelectionScratch.availableWorkerCount = 0;
