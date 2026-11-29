@@ -12512,6 +12512,47 @@ export class RtsEngine {
    * - 山羌 flee once per encounter and re-arm only after the threat disengages.
    * - 野豬 remain calm until hit, then charge and retaliate against their attacker.
    */
+  private getCachedWildlifeIdleMotion(
+    mesh: THREE.Group,
+    nodeIndex: number,
+    dt: number,
+  ): WildlifeIdleMotion {
+    let cached = mesh.userData.wildlifeIdleMotion as WildlifeIdleMotion | undefined;
+    let cadence = mesh.userData.wildlifeIdleMotionCadence as { accumulatedSeconds: number } | undefined;
+    if (!cadence) {
+      cadence = { accumulatedSeconds: 0 };
+      mesh.userData.wildlifeIdleMotionCadence = cadence;
+    }
+
+    if (!cached) {
+      cached = {
+        breathing: 0,
+        weightShift: 0,
+        headNod: 0,
+        headLook: 0,
+        tailSway: 0,
+        grazing: false,
+        grazingAmount: 0,
+      };
+      mesh.userData.wildlifeIdleMotion = cached;
+      writeWildlifeIdleMotion(
+        this.wildlifeIdleMotionScratch,
+        this.simTime,
+        nodeIndex * 2.399963229728653,
+      );
+      Object.assign(cached, this.wildlifeIdleMotionScratch);
+    } else if (advanceVisualUpdateCadence(cadence, dt, 0.05) > 0) {
+      writeWildlifeIdleMotion(
+        this.wildlifeIdleMotionScratch,
+        this.simTime,
+        nodeIndex * 2.399963229728653,
+      );
+      Object.assign(cached, this.wildlifeIdleMotionScratch);
+    }
+
+    return cached;
+  }
+
   private updateWildlifeOverheadBadge(node: ResourceNode, mesh: THREE.Group): void {
     const presentation = getWildlifeBadgePresentation(node);
     if (!presentation || (node as any)._wildlifeBadgeSignature === presentation.signature) return;
@@ -12624,12 +12665,6 @@ export class RtsEngine {
       // newly initialized animal on the first wildlife update.
       initializeWildlifeSimulationState(node, nodeIndex, maxHp);
       if (mesh) this.updateWildlifeOverheadBadge(node, mesh);
-      const idleMotion = writeWildlifeIdleMotion(
-        this.wildlifeIdleMotionScratch,
-        this.simTime,
-        nodeIndex * 2.399963229728653,
-      );
-
       if (!node.animalAlive) {
         if (mesh) {
           if (isDangerousWildlife) {
@@ -12657,6 +12692,13 @@ export class RtsEngine {
         }
         continue;
       }
+
+      // Idle breathing/grazing/secondary head motion is purely cosmetic. Cache it
+      // per visible animal and refresh at 20 Hz instead of recomputing trigonometry
+      // every simulation substep; dead wildlife never enters this path.
+      const idleMotion = mesh
+        ? this.getCachedWildlifeIdleMotion(mesh, nodeIndex, dt)
+        : this.wildlifeIdleMotionScratch;
 
       if (isDangerousWildlife) {
         // All deliberate hunters (workers and military) deal damage through
