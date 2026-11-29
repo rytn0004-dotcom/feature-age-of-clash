@@ -522,14 +522,16 @@ export function findPath(
   gScore[startIdx] = 0;
   fScore[startIdx] = getOctileDistance(start.gx, start.gz, goal.gx, goal.gz);
 
-  let open = scratch.heap;
-  if (!open) {
-    open = new MinHeap(fScore, scratch.heapNodes);
-    scratch.heap = open;
-  } else {
+  const existingHeap: MinHeap | null = scratch.heap;
+  let open: MinHeap;
+  if (existingHeap) {
+    open = existingHeap;
     // A dimension change replaces the Float32Array, so always refresh the
     // heap's score reference while retaining its node buffer and instance.
     open.reset(fScore);
+  } else {
+    open = new MinHeap(fScore, scratch.heapNodes);
+    scratch.heap = open;
   }
   open.push(startIdx);
 
@@ -539,7 +541,7 @@ export function findPath(
 
   while (open.size > 0 && iterations < maxIterations) {
     iterations++;
-    const current = open.pop();
+    const current: number = open.pop();
     if (current === goalIdx) {
       found = true;
       break;
@@ -547,14 +549,14 @@ export function findPath(
     if (closedGeneration[current] === generation) continue;
     closedGeneration[current] = generation;
 
-    const cx = current % dim;
-    const cz = (current - cx) / dim;
+    const cx: number = current % dim;
+    const cz: number = (current - cx) / dim;
     const currentG = gScore[current];
 
     for (let i = 0; i < DIRS.length; i++) {
       const [dx, dz, stepCost] = DIRS[i];
-      const nx = cx + dx;
-      const nz = cz + dz;
+      const nx: number = cx + dx;
+      const nz: number = cz + dz;
       if (nx < 0 || nx >= dim || nz < 0 || nz >= dim) continue;
 
       const nIdx = nz * dim + nx;
