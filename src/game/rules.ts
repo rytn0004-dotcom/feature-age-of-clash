@@ -716,7 +716,8 @@ export function getBuildingMaxGarrison(
 export function computeGarrisonDefenseProfile(
   building: Pick<BuildingEntity, 'buildingDef' | 'buildingType' | 'garrisonedUnitIds' | 'ovooMode'>,
   allUnits: Array<Pick<UnitEntity, 'id' | 'hp' | 'unitDef'>>,
-  defenderTechIds: string[] = []
+  defenderTechIds: string[] = [],
+  unitById?: ReadonlyMap<string, Pick<UnitEntity, 'hp'>>,
 ): {
   volleyCount: number;
   damagePerBolt: number;
@@ -724,10 +725,15 @@ export function computeGarrisonDefenseProfile(
   cooldown: number;
 } {
   const garrisonIds = building.garrisonedUnitIds || [];
-  const mannedCount = garrisonIds.filter((uid) => {
-    const u = allUnits.find((unit) => unit.id === uid);
-    return !!u && u.hp > 0;
-  }).length;
+  // Engine callers pass their match-scoped O(1) ID index; standalone rules/HUD
+  // callers retain the array fallback for compatibility.
+  let mannedCount = 0;
+  for (const unitId of garrisonIds) {
+    const unit = unitById
+      ? unitById.get(unitId)
+      : allUnits.find((candidate) => candidate.id === unitId);
+    if (unit && unit.hp > 0) mannedCount++;
+  }
 
   const isCastle =
     building.buildingType === 'castle' || building.buildingType === 'landmark_citadel';

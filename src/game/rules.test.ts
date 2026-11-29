@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canAfford,
+  computeGarrisonDefenseProfile,
   canAssembleFieldRam,
   canUnitGatherNode,
   canUnitReceiveGatherOrder,
@@ -5168,3 +5169,43 @@ test('safe resource harvesting never exceeds node stock or remaining carry capac
   assert.equal(getSafeResourceHarvestDelta(300, 0, 12, 1, Number.POSITIVE_INFINITY), 0);
   assert.equal(getSafeResourceHarvestDelta(300, -1, 12, 1, 40), 0);
 });
+
+test('garrison defense: indexed lookup counts only living garrison members', () => {
+  const building = {
+    buildingType: 'tower',
+    buildingDef: { attack: 12, range: 8, canGarrisonAttack: true },
+    garrisonedUnitIds: ['alive-a', 'dead', 'missing', 'alive-b'],
+    ovooMode: undefined,
+  } as any;
+  const unitById = new Map([
+    ['alive-a', { hp: 100 }],
+    ['dead', { hp: 0 }],
+    ['alive-b', { hp: 40 }],
+  ]);
+
+  const profile = computeGarrisonDefenseProfile(building, [], [], unitById);
+  assert.deepEqual(profile, {
+    volleyCount: 3,
+    damagePerBolt: 14,
+    range: 8,
+    cooldown: 1.35,
+  });
+});
+
+test('garrison defense: array fallback retains living-unit behavior for standalone callers', () => {
+  const building = {
+    buildingType: 'town_center',
+    buildingDef: { attack: 0, range: 8, canGarrisonAttack: true },
+    garrisonedUnitIds: ['alive', 'dead', 'missing'],
+    ovooMode: undefined,
+  } as any;
+  const units = [
+    { id: 'alive', hp: 100, unitDef: {} },
+    { id: 'dead', hp: 0, unitDef: {} },
+  ] as any;
+
+  const profile = computeGarrisonDefenseProfile(building, units);
+  assert.equal(profile.volleyCount, 2);
+  assert.equal(profile.damagePerBolt, 10);
+});
+

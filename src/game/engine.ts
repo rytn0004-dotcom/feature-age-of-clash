@@ -614,6 +614,10 @@ export class RtsEngine {
   private combatUnitLookupById = new Map<string, UnitEntity>();
   private combatUnitLookupSource: UnitEntity[] | null = null;
   private combatUnitLookupLength = -1;
+  /** Stable insertion ranks preserve defensive volley target ordering after spatial preselection. */
+  private combatUnitOrderById = new Map<string, number>();
+  /** Reused nearby hostile candidates for tower / castle defensive volleys. */
+  private buildingDefenseTargetsScratch: UnitEntity[] = [];
   private combatBuildingLookupById = new Map<string, BuildingEntity>();
   private combatBuildingLookupSource: BuildingEntity[] | null = null;
   private combatBuildingLookupLength = -1;
@@ -8240,6 +8244,13 @@ export class RtsEngine {
       this.combatUnitLookupLength !== this.units.length
     ) {
       rebuildEntityIdIndex(this.combatUnitLookupById, this.units);
+      this.combatUnitOrderById.clear();
+      for (let index = 0; index < this.units.length; index++) {
+        const unitId = this.units[index].id;
+        if (!this.combatUnitOrderById.has(unitId)) {
+          this.combatUnitOrderById.set(unitId, index);
+        }
+      }
       this.combatUnitLookupSource = this.units;
       this.combatUnitLookupLength = this.units.length;
     }
@@ -12704,6 +12715,10 @@ export class RtsEngine {
   }
 
   private updateBuildings(dt: number) {
+    // Garrison profiles use the roster ID map below; rebuild only if entities
+    // were added/removed since the previous pass, not once per building.
+    this.rebuildCombatEntityLookups();
+    if (!this.combatSpatialIndex) this.rebuildCombatSpatialIndex();
     const currentBuildings = this.buildings;
     let remainingBuildings: BuildingEntity[] | null = null;
     let selectedDestroyed = false;
@@ -12909,19 +12924,61 @@ export class RtsEngine {
 
       // Garrisoned Building & Fortification Defensive Volleys (Towers, Castles, manned TCs & Special Buildings)
       const defenderTechs = this.getResearchedTechs(bldg.faction);
-      const defProfile = computeGarrisonDefenseProfile(bldg, this.units, defenderTechs);
+      const defProfile = computeGarrisonDefenseProfile(
+        bldg,
+        this.units,
+        defenderTechs,
+        this.combatUnitLookupById,
+      );
       if (defProfile.volleyCount > 0 && defProfile.range > 0) {
         if (bldg.attackCooldown > 0) bldg.attackCooldown -= dt;
         if (bldg.attackCooldown <= 0) {
-          const enemiesInRange = this.units
-            .filter(
-              (u) =>
-                this.isHostile(bldg, u) &&
-                u.hp > 0 &&
-                !u.garrisonedInBuildingId &&
-                getDistance(bldg.x, bldg.z, u.x, u.z) <= defProfile.range
-            )
-            .sort((a, b) => getDistance(bldg.x, bldg.z, a.x, a.z) - getDistance(bldg.x, bldg.z, b.x, b.z));
+          const spatialIndex = this.combatSpatialIndex;
+          const enemiesInRange = this.buildingDefenseTargetsScratch;
+          if (spatialIndex) {
+            // The index is the previous post-collision snapshot. Expanding by one
+            // cell covers a unit crossing a bucket edge since then; exact live
+            // distance and hostility checks below preserve the old firing radius.
+            queryCombatSpatialUnits(
+              spatialIndex,
+              bldg.x,
+              bldg.z,
+              defProfile.range + spatialIndex.cellSize,
+              enemiesInRange,
+            );
+            let writeIndex = 0;
+            for (const candidate of enemiesInRange) {
+              if (
+                candidate.hp <= 0 ||
+                candidate.garrisonedInBuildingId ||
+                !this.isHostile(bldg, candidate) ||
+                getDistance(bldg.x, bldg.z, candidate.x, candidate.z) > defProfile.range
+              ) continue;
+              enemiesInRange[writeIndex++] = candidate;
+            }
+            enemiesInRange.length = writeIndex;
+          } else {
+            enemiesInRange.length = 0;
+            for (const candidate of this.units) {
+              if (
+                candidate.hp > 0 &&
+                !candidate.garrisonedInBuildingId &&
+                this.isHostile(bldg, candidate) &&
+                getDistance(bldg.x, bldg.z, candidate.x, candidate.z) <= defProfile.range
+              ) {
+                enemiesInRange.push(candidate);
+              }
+            }
+          }
+
+          // The old full-roster sort was stable for equal distances. The cached
+          // roster rank keeps that same tie-break after spatial preselection.
+          enemiesInRange.sort((a, b) =>
+            getDistance(bldg.x, bldg.z, b.x, b.z) -
+              getDistance(bldg.x, bldg.z, a.x, a.z) ||
+            (this.combatUnitOrderById.get(a.id) ?? 0) -
+              (this.combatUnitOrderById.get(b.id) ?? 0)
+          );
 
           if (enemiesInRange.length > 0) {
             bldg.attackCooldown = defProfile.cooldown;
