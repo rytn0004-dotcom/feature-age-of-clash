@@ -447,3 +447,14 @@ test('combat tactics: invalid scalar target coordinates force a safe slot refres
     true,
   );
 });
+
+test('formation terrain flow: optional live start point avoids a route copy without changing detection', () => {
+  const start = { x: 0, z: 0 };
+  const route = [{ x: 8, z: 0 }, { x: 20, z: 0 }];
+  const widthAt = (x: number) => (x >= 6 && x <= 14 ? 2 : 12);
+
+  const copiedRoute = findNarrowPassageOnRoute([start, ...route], widthAt);
+  const directRoute = findNarrowPassageOnRoute(route, widthAt, 3.25, start);
+  assert.deepEqual(directRoute, copiedRoute);
+});
+

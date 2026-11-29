@@ -8090,9 +8090,11 @@ export class RtsEngine {
               ? stalledUnit.waypoints!
               : findPath(stalledUnit.x, stalledUnit.z, goalX, goalZ, navGrid, this.pathfindingScratch);
             const passage = findNarrowPassageOnRoute(
-              [{ x: stalledUnit.x, z: stalledUnit.z }, ...route],
+              route,
               (x, z, directionX, directionZ) =>
                 this.measureNavCorridorWidth(navGrid, x, z, directionX, directionZ),
+              3.25,
+              stalledUnit,
             );
             cached = { grid: navGrid, scannedAt: this.simTime, passage };
             this.formationPassageCacheByGroup.set(groupId, cached);

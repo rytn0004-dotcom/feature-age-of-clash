@@ -175,119 +175,164 @@ export interface FormationTrafficMember {
  * Finds the first sustained narrow section along an already-computed A* route.
  * widthAt must return the walkable cross-section width at the supplied route point.
  */
+function createNarrowPassageFromSamples(
+  sampleCount: number,
+  sumX: number,
+  sumZ: number,
+  sumDirectionX: number,
+  sumDirectionZ: number,
+  minimumWidth: number,
+  firstDistance: number,
+  lastDistance: number,
+): FormationNarrowPassage | null {
+  if (sampleCount < 2) return null;
+
+  const directionLength = Math.hypot(sumDirectionX, sumDirectionZ) || 1;
+  const span = Math.max(0, lastDistance - firstDistance);
+  return {
+    x: sumX / sampleCount,
+    z: sumZ / sampleCount,
+    directionX: sumDirectionX / directionLength,
+    directionZ: sumDirectionZ / directionLength,
+    width: minimumWidth,
+    halfLength: Math.max(1.6, Math.min(5.5, span * 0.5 + 1.1)),
+  };
+}
+
+/**
+ * Finds the first sustained narrow section along an already-computed A* route.
+ * widthAt must return the walkable cross-section width at the supplied route point.
+ *
+ * An optional start point lets movement recovery inspect the live route without
+ * copying it into a new array. Segment and sample data are accumulated as scalars.
+ */
 export function findNarrowPassageOnRoute(
   route: readonly { x: number; z: number }[],
   widthAt: (x: number, z: number, directionX: number, directionZ: number) => number,
   maxWidth = 3.25,
+  startPoint?: { x: number; z: number },
 ): FormationNarrowPassage | null {
-  if (route.length < 2 || !Number.isFinite(maxWidth) || maxWidth <= 0) return null;
+  const routeOffset = startPoint ? 1 : 0;
+  const pointCount = route.length + routeOffset;
+  if (pointCount < 2 || !Number.isFinite(maxWidth) || maxWidth <= 0) return null;
 
-  const segments: Array<{
-    start: { x: number; z: number };
-    end: { x: number; z: number };
-    length: number;
-    directionX: number;
-    directionZ: number;
-  }> = [];
   let totalLength = 0;
-
-  for (let index = 0; index < route.length - 1; index++) {
-    const start = route[index];
-    const end = route[index + 1];
+  for (let segmentIndex = 0; segmentIndex < pointCount - 1; segmentIndex++) {
+    const start = routeOffset && segmentIndex === 0
+      ? startPoint!
+      : route[segmentIndex - routeOffset];
+    const end = route[segmentIndex + 1 - routeOffset];
     const dx = end.x - start.x;
     const dz = end.z - start.z;
     const length = Math.hypot(dx, dz);
     if (!Number.isFinite(length) || length < 0.05) continue;
-    segments.push({
-      start,
-      end,
-      length,
-      directionX: dx / length,
-      directionZ: dz / length,
-    });
     totalLength += length;
   }
-
   if (totalLength < 7) return null;
 
-  type WidthSample = {
-    x: number;
-    z: number;
-    directionX: number;
-    directionZ: number;
-    width: number;
-    distance: number;
-  };
-  let run: WidthSample[] = [];
-  let runEndDistance = -Infinity;
-
-  const finishRun = (): FormationNarrowPassage | null => {
-    if (run.length < 2) {
-      run = [];
-      runEndDistance = -Infinity;
-      return null;
-    }
-
-    const averageX = run.reduce((sum, sample) => sum + sample.x, 0) / run.length;
-    const averageZ = run.reduce((sum, sample) => sum + sample.z, 0) / run.length;
-    const rawDirX = run.reduce((sum, sample) => sum + sample.directionX, 0);
-    const rawDirZ = run.reduce((sum, sample) => sum + sample.directionZ, 0);
-    const directionLength = Math.hypot(rawDirX, rawDirZ) || 1;
-    const span = Math.max(0, run[run.length - 1].distance - run[0].distance);
-    const passage = {
-      x: averageX,
-      z: averageZ,
-      directionX: rawDirX / directionLength,
-      directionZ: rawDirZ / directionLength,
-      width: Math.min(...run.map((sample) => sample.width)),
-      halfLength: Math.max(1.6, Math.min(5.5, span * 0.5 + 1.1)),
-    };
-    run = [];
-    runEndDistance = -Infinity;
-    return passage;
-  };
-
   let travelled = 0;
-  for (const segment of segments) {
-    const steps = Math.max(1, Math.ceil(segment.length / 0.85));
+  let runCount = 0;
+  let runSumX = 0;
+  let runSumZ = 0;
+  let runSumDirectionX = 0;
+  let runSumDirectionZ = 0;
+  let runMinimumWidth = Number.POSITIVE_INFINITY;
+  let runFirstDistance = 0;
+  let runEndDistance = Number.NEGATIVE_INFINITY;
+
+  for (let segmentIndex = 0; segmentIndex < pointCount - 1; segmentIndex++) {
+    const start = routeOffset && segmentIndex === 0
+      ? startPoint!
+      : route[segmentIndex - routeOffset];
+    const end = route[segmentIndex + 1 - routeOffset];
+    const dx = end.x - start.x;
+    const dz = end.z - start.z;
+    const length = Math.hypot(dx, dz);
+    if (!Number.isFinite(length) || length < 0.05) continue;
+
+    const directionX = dx / length;
+    const directionZ = dz / length;
+    const steps = Math.max(1, Math.ceil(length / 0.85));
     for (let step = 0; step <= steps; step++) {
       if (step === 0 && travelled > 0) continue;
-      const localDistance = (step / steps) * segment.length;
+      const localDistance = (step / steps) * length;
       const routeDistance = travelled + localDistance;
       if (routeDistance < 3 || totalLength - routeDistance < 3) continue;
 
-      const t = localDistance / segment.length;
-      const x = segment.start.x + (segment.end.x - segment.start.x) * t;
-      const z = segment.start.z + (segment.end.z - segment.start.z) * t;
-      const measuredWidth = widthAt(x, z, segment.directionX, segment.directionZ);
+      const t = localDistance / length;
+      const x = start.x + dx * t;
+      const z = start.z + dz * t;
+      const measuredWidth = widthAt(x, z, directionX, directionZ);
       const isNarrow =
         Number.isFinite(measuredWidth) &&
         measuredWidth >= 0.75 &&
         measuredWidth <= maxWidth;
 
       if (isNarrow) {
-        if (run.length > 0 && routeDistance - runEndDistance > 1.55) {
-          const finished = finishRun();
-          if (finished) return finished;
+        if (runCount > 0 && routeDistance - runEndDistance > 1.55) {
+          const passage = createNarrowPassageFromSamples(
+            runCount,
+            runSumX,
+            runSumZ,
+            runSumDirectionX,
+            runSumDirectionZ,
+            runMinimumWidth,
+            runFirstDistance,
+            runEndDistance,
+          );
+          if (passage) return passage;
+
+          runCount = 0;
+          runSumX = 0;
+          runSumZ = 0;
+          runSumDirectionX = 0;
+          runSumDirectionZ = 0;
+          runMinimumWidth = Number.POSITIVE_INFINITY;
         }
-        run.push({
-          x,
-          z,
-          directionX: segment.directionX,
-          directionZ: segment.directionZ,
-          width: measuredWidth,
-          distance: routeDistance,
-        });
+
+        if (runCount === 0) runFirstDistance = routeDistance;
+        runCount++;
+        runSumX += x;
+        runSumZ += z;
+        runSumDirectionX += directionX;
+        runSumDirectionZ += directionZ;
+        if (measuredWidth < runMinimumWidth) runMinimumWidth = measuredWidth;
         runEndDistance = routeDistance;
-      } else {
-        const finished = finishRun();
-        if (finished) return finished;
+      } else if (runCount > 0) {
+        const passage = createNarrowPassageFromSamples(
+          runCount,
+          runSumX,
+          runSumZ,
+          runSumDirectionX,
+          runSumDirectionZ,
+          runMinimumWidth,
+          runFirstDistance,
+          runEndDistance,
+        );
+        if (passage) return passage;
+
+        runCount = 0;
+        runSumX = 0;
+        runSumZ = 0;
+        runSumDirectionX = 0;
+        runSumDirectionZ = 0;
+        runMinimumWidth = Number.POSITIVE_INFINITY;
+        runEndDistance = Number.NEGATIVE_INFINITY;
       }
     }
-    travelled += segment.length;
+    travelled += length;
   }
 
-  return finishRun();
+  return createNarrowPassageFromSamples(
+    runCount,
+    runSumX,
+    runSumZ,
+    runSumDirectionX,
+    runSumDirectionZ,
+    runMinimumWidth,
+    runFirstDistance,
+    runEndDistance,
+  );
 }
 
 /**
