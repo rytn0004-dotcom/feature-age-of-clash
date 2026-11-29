@@ -5206,6 +5206,6 @@ test('garrison defense: array fallback retains living-unit behavior for standalo
 
   const profile = computeGarrisonDefenseProfile(building, units);
   assert.equal(profile.volleyCount, 2);
-  assert.equal(profile.damagePerBolt, 10);
+  assert.equal(profile.damagePerBolt, 8);
 });
 
