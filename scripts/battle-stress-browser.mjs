@@ -1309,6 +1309,7 @@ async function main() {
           "  const nodeId = " + JSON.stringify("browser-stress-wildlife-boar") + ";",
           "  const node = e.resourceNodes.find((entry) => entry.id === nodeId);",
           "  const unit = e.units.find((entry) => entry.id === " + JSON.stringify(constructionSetup.workerIds[1]) + ") || e.units.find((entry) => entry.id === " + JSON.stringify(constructionSetup.workerIds[0]) + ");",
+          "  const originalUnitDef = unit.unitDef;",
           "  node.subtype = 'boar'; node.amount = 1200; node.animalAlive = false; node.animalHp = 0;",
           "  unit.hp = Math.max(1, unit.maxHp || 100); unit.state = 'gathering'; unit.targetResourceNodeId = nodeId;",
           "  unit.unitDef = { ...unit.unitDef, category: 'melee', isNaval: false };",
@@ -1318,7 +1319,9 @@ async function main() {
           "  unit.wildlifeHuntApproachAngle = 0.7; unit.wildlifeHuntApproachTargetNodeId = nodeId; unit.wildlifeHuntApproachGoal = { x: 1, z: 1 };",
           "  unit._huntHitCd = 0.8; unit._huntAttackSwing = 0.2;",
           "  e.stepUnitGathering(unit, 0.05);",
-          "  return { state: unit.state, target: unit.targetResourceNodeId ?? null, targetBuilding: unit.targetBuildingId ?? null, targetX: unit.targetX ?? null, targetZ: unit.targetZ ?? null, attackMove: unit.attackMoveGoal ?? null, approachTarget: unit.wildlifeHuntApproachTargetNodeId ?? null, approachGoal: unit.wildlifeHuntApproachGoal ?? null, hitCooldown: unit._huntHitCd ?? null, attackSwing: unit._huntAttackSwing, carcassSlot: unit.wildlifeCarcassHarvestNodeId ?? null, action: unit.currentActionText };",
+          "  const result = { state: unit.state, target: unit.targetResourceNodeId ?? null, targetBuilding: unit.targetBuildingId ?? null, targetX: unit.targetX ?? null, targetZ: unit.targetZ ?? null, attackMove: unit.attackMoveGoal ?? null, approachTarget: unit.wildlifeHuntApproachTargetNodeId ?? null, approachGoal: unit.wildlifeHuntApproachGoal ?? null, hitCooldown: unit._huntHitCd ?? null, attackSwing: unit._huntAttackSwing, carcassSlot: unit.wildlifeCarcassHarvestNodeId ?? null, action: unit.currentActionText };",
+          "  unit.unitDef = originalUnitDef;",
+          "  return result;",
           "})()",
         ].join("\n"));
         assert.equal(wildlifeMilitaryHuntCleanup.state, "idle", "Military hunters must stop after the prey dies instead of joining carcass work.");
