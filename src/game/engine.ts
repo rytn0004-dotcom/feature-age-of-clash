@@ -4,6 +4,8 @@ import { groupEntitiesByFaction, rebuildEntityIdIndex } from './entityLookup';
 import { activateNextUnitCommand, enqueueCommandsForUnits, enqueueUnitCommand, takeNextUnitCommand } from './commandQueue';
 import {
   createUnitLodHighDetailSet,
+  createUnitVisualLodSnapshot,
+  updateUnitVisualLodSnapshot,
   getUnitAnimationUpdateIntervalSeconds,
   getUnitAnimationPhaseOffsetSeconds,
 } from './unitLodSelection';
@@ -1140,6 +1142,8 @@ export class RtsEngine {
   private cameraPanVelX = 0;
   private cameraPanVelZ = 0;
   private unitLodAccumulator = 0;
+  private readonly unitVisualLodCameraSnapshot = createResourceVisualLodCameraSnapshot();
+  private unitRoleMarkerDyingEffectCount = -1;
   private buildingLodAccumulator = 0;
   private resourceLodAccumulator = 0;
   private edgeScrollDirX = 0;
@@ -1996,6 +2000,7 @@ export class RtsEngine {
     this.resourceVisualLodQueue.clear();
     this.resourceVisualLodPendingCount = 0;
     this.unitLodAccumulator = 0;
+    this.unitRoleMarkerDyingEffectCount = -1;
     this.buildingLodAccumulator = 0;
     this.resourceLodAccumulator = 0;
     this.projectileMeshes.forEach((entry) => {
@@ -8398,17 +8403,72 @@ export class RtsEngine {
         this.selectedUnitIds,
         this.inspectedEntity?.type === 'unit' ? this.inspectedEntity.id : null,
       );
-      for (const unit of this.units) {
-        if (unit.hp <= 0) continue;
-        const mesh = this.unitMeshes.get(unit.id);
-        if (!mesh || !mesh.visible) continue;
+      const unitCameraChanged = updateResourceVisualLodCameraSnapshot(
+        this.unitVisualLodCameraSnapshot,
+        this.camera.position.x,
+        this.camera.position.y,
+        this.camera.position.z,
+        this.camera.getEffectiveFOV(),
+        viewportHeight,
+      );
+      const dyingEffectCount = this.dyingEffects.length;
+      let roleMarkersDirty =
+        unitCameraChanged ||
+        dyingEffectCount !== this.unitRoleMarkerDyingEffectCount ||
+        dyingEffectCount > 0;
+      this.unitRoleMarkerDyingEffectCount = dyingEffectCount;
 
-        const forceHighDetail = highDetailUnitIds.has(unit.id);
+      for (const unit of this.units) {
+        const mesh = this.unitMeshes.get(unit.id);
+        if (!mesh) continue;
+
+        let snapshot = mesh.userData.unitVisualLodSnapshot as
+          | ReturnType<typeof createUnitVisualLodSnapshot>
+          | undefined;
+        if (unit.hp <= 0 || !mesh.visible) {
+          if (snapshot) {
+            roleMarkersDirty = updateUnitVisualLodSnapshot(
+              snapshot,
+              unit.x,
+              unit.z,
+              unit.level || 1,
+              unit.unitDef.visual.scale || 1,
+              false,
+              this.showOverheadBadges,
+              false,
+            ) || roleMarkersDirty;
+          }
+          continue;
+        }
+
+        const forceHighDetail =
+          highDetailUnitIds.has(unit.id) ||
+          unit.state === 'building' ||
+          unit.state === 'assembling';
+        if (!snapshot) {
+          snapshot = createUnitVisualLodSnapshot();
+          mesh.userData.unitVisualLodSnapshot = snapshot;
+        }
+        const stateChanged = updateUnitVisualLodSnapshot(
+          snapshot,
+          unit.x,
+          unit.z,
+          unit.level || 1,
+          unit.unitDef.visual.scale || 1,
+          forceHighDetail,
+          this.showOverheadBadges,
+          true,
+        );
+
+        if (!unitCameraChanged && !stateChanged) continue;
         updateUnitVisualLod(mesh, this.camera, viewportHeight, forceHighDetail, unit.level || 1);
         updateDistanceShadowLod(mesh, this.camera, viewportHeight, forceHighDetail);
+        roleMarkersDirty = true;
       }
-      // Rebuild role markers immediately after their distance-LOD state changes, including while paused.
-      this.rebuildUnitRoleMarkerInstances();
+
+      // Static units no longer force a marker rebuild. Camera, position, level,
+      // selection, badge, garrison, and death-effect changes still do.
+      if (roleMarkersDirty) this.rebuildUnitRoleMarkerInstances();
     }
 
     // Buildings are static between camera/selection/lifecycle changes; process a small budget only while dirty.

@@ -42,3 +42,56 @@ export function getUnitAnimationPhaseOffsetSeconds(unitId: string): number {
   }
   return ((hash >>> 0) % 997) / 997 * Math.PI * 2;
 }
+
+export interface UnitVisualLodSnapshot {
+  x: number;
+  z: number;
+  level: number;
+  visualScale: number;
+  forceHighDetail: boolean;
+  overheadBadgesEnabled: boolean;
+  visible: boolean;
+}
+
+/** New unit meshes begin dirty so their first LOD pass always initializes all detail flags. */
+export function createUnitVisualLodSnapshot(): UnitVisualLodSnapshot {
+  return {
+    x: Number.NaN,
+    z: Number.NaN,
+    level: Number.NaN,
+    visualScale: Number.NaN,
+    forceHighDetail: false,
+    overheadBadgesEnabled: false,
+    visible: false,
+  };
+}
+
+/** Updates one mesh's camera-independent LOD inputs without allocating per tick. */
+export function updateUnitVisualLodSnapshot(
+  snapshot: UnitVisualLodSnapshot,
+  x: number,
+  z: number,
+  level: number,
+  visualScale: number,
+  forceHighDetail: boolean,
+  overheadBadgesEnabled: boolean,
+  visible: boolean,
+): boolean {
+  const changed =
+    snapshot.x !== x ||
+    snapshot.z !== z ||
+    snapshot.level !== level ||
+    snapshot.visualScale !== visualScale ||
+    snapshot.forceHighDetail !== forceHighDetail ||
+    snapshot.overheadBadgesEnabled !== overheadBadgesEnabled ||
+    snapshot.visible !== visible;
+
+  snapshot.x = x;
+  snapshot.z = z;
+  snapshot.level = level;
+  snapshot.visualScale = visualScale;
+  snapshot.forceHighDetail = forceHighDetail;
+  snapshot.overheadBadgesEnabled = overheadBadgesEnabled;
+  snapshot.visible = visible;
+  return changed;
+}

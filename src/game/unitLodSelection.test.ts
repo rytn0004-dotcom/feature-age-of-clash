@@ -76,3 +76,34 @@ test('resource visual LOD camera snapshot: position, FOV and viewport changes in
   assert.equal(updateResourceVisualLodCameraSnapshot(snapshot, 3.1, 18, 22, 53, 920), true);
   assert.equal(updateResourceVisualLodCameraSnapshot(snapshot, 3.1, 18, 22, 53, 920), false);
 });
+
+
+import {
+  createUnitVisualLodSnapshot,
+  updateUnitVisualLodSnapshot,
+} from './unitLodSelection';
+
+test('unit visual LOD snapshot: unchanged stationary units avoid repeated projection and shadow work', () => {
+  const snapshot = createUnitVisualLodSnapshot();
+  const initial = updateUnitVisualLodSnapshot(snapshot, 12, -4, 1, 1, false, true, true);
+  assert.equal(initial, true);
+  assert.equal(updateUnitVisualLodSnapshot(snapshot, 12, -4, 1, 1, false, true, true), false);
+});
+
+test('unit visual LOD snapshot: movement, level, scale, selection and badge changes invalidate cached LOD', () => {
+  const snapshot = createUnitVisualLodSnapshot();
+  updateUnitVisualLodSnapshot(snapshot, 12, -4, 1, 1, false, true, true);
+  assert.equal(updateUnitVisualLodSnapshot(snapshot, 12.1, -4, 1, 1, false, true, true), true);
+  assert.equal(updateUnitVisualLodSnapshot(snapshot, 12.1, -4, 2, 1, false, true, true), true);
+  assert.equal(updateUnitVisualLodSnapshot(snapshot, 12.1, -4, 2, 1.1, false, true, true), true);
+  assert.equal(updateUnitVisualLodSnapshot(snapshot, 12.1, -4, 2, 1.1, true, true, true), true);
+  assert.equal(updateUnitVisualLodSnapshot(snapshot, 12.1, -4, 2, 1.1, true, false, true), true);
+});
+
+test('unit visual LOD snapshot: garrison visibility transitions invalidate role-marker visibility', () => {
+  const snapshot = createUnitVisualLodSnapshot();
+  updateUnitVisualLodSnapshot(snapshot, 0, 0, 1, 1, false, true, true);
+  assert.equal(updateUnitVisualLodSnapshot(snapshot, 0, 0, 1, 1, false, true, false), true);
+  assert.equal(updateUnitVisualLodSnapshot(snapshot, 0, 0, 1, 1, false, true, false), false);
+  assert.equal(updateUnitVisualLodSnapshot(snapshot, 0, 0, 1, 1, false, true, true), true);
+});
