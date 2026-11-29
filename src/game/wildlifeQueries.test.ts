@@ -16,6 +16,7 @@ import {
   countActiveWildlifeHuntFrontliners,
   isAiWildlifeHuntFrontlinerCriticallyWounded,
   isAiWildlifeHuntHunterReadyForDeployment,
+  shouldMangudaiAutoFireWhileMoving,
   AI_WILDLIFE_HUNT_FRONTLINE_RETREAT_HEALTH_RATIO,
   AI_WILDLIFE_HUNT_REDEPLOY_HEALTH_RATIO,
   shouldAiWildlifeHuntWithdraw,
@@ -903,6 +904,15 @@ test('AI hunt frontliners rotate out at the critical health threshold', () => {
     1,
     'critical-health melee units must not count as a healthy frontline screen',
   );
+});
+
+
+test('Mangudai moving fire is suppressed only while a wildlife hunt retreat is active', () => {
+  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_mangudai', false), true);
+  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_mangudai', undefined), true);
+  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_mangudai', true), false);
+  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_lancer', true), false);
+  assert.equal(shouldMangudaiAutoFireWhileMoving('mongol_lancer', false), false);
 });
 
 

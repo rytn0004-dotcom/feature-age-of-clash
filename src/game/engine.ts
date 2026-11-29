@@ -56,6 +56,7 @@ import {
   countActiveWildlifeHuntFrontliners,
   isAiWildlifeHuntFrontlinerCriticallyWounded,
   isAiWildlifeHuntHunterReadyForDeployment,
+  shouldMangudaiAutoFireWhileMoving,
   shouldAiWildlifeHuntWithdraw,
   rebuildWildlifeHuntReservationIndex,
   recordWildlifeHuntNodeReservation,
@@ -4257,6 +4258,7 @@ export class RtsEngine {
 
       unit.commandQueue = undefined;
       unit.queuedGatherStopAfterDeposit = false;
+      unit.wildlifeHuntRetreating = undefined;
       unit.moraleRoutGoal = undefined;
       unit.wallPatrolRoute = undefined;
       unit.wallPatrolIndex = undefined;
@@ -4351,6 +4353,7 @@ export class RtsEngine {
       this.clearFormationMovement(unit);
       unit.commandQueue = undefined;
       unit.queuedGatherStopAfterDeposit = false;
+      unit.wildlifeHuntRetreating = undefined;
       unit.moraleRoutGoal = undefined;
       unit.attackMoveGoal = null;
       unit.wallPatrolRoute = undefined;
@@ -4476,6 +4479,7 @@ export class RtsEngine {
       }
       unit.commandQueue = undefined;
       unit.queuedGatherStopAfterDeposit = false;
+      unit.wildlifeHuntRetreating = undefined;
       if (isWildlifeOrder && canUnitUseWildlifeMeleeHuntSlot(unit.unitDef.category)) {
         unit.wildlifeHuntApproachAngle = getWildlifeHuntOrderSlotAngle(
           wildlifeHunterIndex,
@@ -4575,6 +4579,7 @@ export class RtsEngine {
       unit.wallPatrolRoute = undefined;
       unit.wallPatrolIndex = undefined;
       unit.moraleRoutGoal = undefined;
+      unit.wildlifeHuntRetreating = undefined;
       const activated = activateNextUnitCommand(unit);
       if (!activated) return false;
       (unit as any)._unloadOnArrive = activated.type === 'move' && !!activated.unload;
@@ -8070,6 +8075,61 @@ export class RtsEngine {
     this.clearFormationTacticalState(unit);
   }
 
+  /** Enter a clean wildlife disengagement state with a fresh, ungrouped retreat route. */
+  private beginWildlifeHuntRetreat(
+    unit: UnitEntity,
+    destination: { x: number; z: number },
+    actionText: string,
+    shelterBuildingId?: string,
+  ): void {
+    this.clearFormationMovement(unit);
+    this.cancelUnitAttackWindup(unit);
+    unit.targetEntityId = undefined;
+    unit.targetResourceNodeId = undefined;
+    unit.targetBuildingId = undefined;
+    unit.targetGarrisonBuildingId = shelterBuildingId;
+    unit.attackMoveGoal = null;
+    unit.wallPatrolRoute = undefined;
+    unit.wallPatrolIndex = undefined;
+    unit.moraleRoutGoal = undefined;
+    unit.commandQueue = undefined;
+    unit.queuedGatherStopAfterDeposit = false;
+    unit.wildlifeHuntApproachAngle = undefined;
+    unit.wildlifeHuntApproachTargetNodeId = undefined;
+    unit.wildlifeHuntApproachGoal = undefined;
+    unit.wildlifeCarcassHarvestNodeId = undefined;
+    unit.wildlifeCarcassHarvestActive = undefined;
+    unit.wildlifeCarcassHarvestSlotIndex = undefined;
+    unit.wildlifeCarcassWaitNodeId = undefined;
+    unit.wildlifeCarcassWaitSlotIndex = undefined;
+    unit.waypoints = undefined;
+    unit.pathGoal = undefined;
+    unit.pathCooldown = 0;
+    unit.pathRecoveryCooldown = 0;
+    unit.stuckDuration = 0;
+    unit.stuckAccumulator = 0;
+    if (unit.lastProgressCheckPos) {
+      unit.lastProgressCheckPos.x = unit.x;
+      unit.lastProgressCheckPos.z = unit.z;
+    } else {
+      unit.lastProgressCheckPos = { x: unit.x, z: unit.z };
+    }
+    unit.velocity = { x: 0, z: 0 };
+    unit.attackWindupRemaining = undefined;
+    unit.attackWindupTargetId = undefined;
+    unit.attackRecoveryRemaining = undefined;
+    unit.wildlifeHuntRetreating = !shelterBuildingId;
+    unit.targetX = shelterBuildingId ? undefined : destination.x;
+    unit.targetZ = shelterBuildingId ? undefined : destination.z;
+    (unit as any)._attackSwing = 0;
+    (unit as any)._attackSwingDuration = undefined;
+    (unit as any)._retargetTimer = 0;
+    (unit as any)._huntHitCd = undefined;
+    (unit as any)._huntAttackSwing = 0;
+    unit.state = shelterBuildingId ? 'garrisoning' : 'moving';
+    unit.currentActionText = actionText;
+  }
+
   private clearFormationTacticalState(unit: UnitEntity): void {
     unit.formationTacticalTargetId = undefined;
     unit.formationTacticalAnchor = undefined;
@@ -8635,6 +8695,7 @@ export class RtsEngine {
       // Spread nearby-enemy acquisition over a short deterministic cadence. Attack
       // execution and target-locked retargeting remain on their existing simulation clocks.
       const canAcquireNearbyTarget =
+        !unit.wildlifeHuntRetreating &&
         unit.unitDef.category !== 'worker' &&
         (unit.state === 'idle' ||
           (unit.state === 'moving' && (!!unit.wallPatrolRoute || !!unit.attackMoveGoal)))
@@ -9004,6 +9065,7 @@ export class RtsEngine {
       unit.targetZ = unit.wallPatrolRoute[index].z;
     }
     if (unit.targetX === undefined || unit.targetZ === undefined) {
+      unit.wildlifeHuntRetreating = undefined;
       this.clearFormationMovement(unit);
       unit.state = 'idle';
       unit.attackMoveGoal = null;
@@ -9026,6 +9088,7 @@ export class RtsEngine {
       return;
     }
     if (dist < 0.45) {
+      unit.wildlifeHuntRetreating = undefined;
       unit.stuckDuration = 0;
       unit.stuckAccumulator = 0;
       unit.pathRecoveryCooldown = 0;
@@ -9047,7 +9110,10 @@ export class RtsEngine {
     this.moveUnitAlongPath(unit, unit.targetX, unit.targetZ, dt);
     // Mangudai can fire while galloping, but their target-locked windup is
     // still interrupted if the target leaves the firing envelope.
-    if (unit.unitDefId === 'mongol_mangudai' && (unit.attackCooldown <= 0 || unit.attackWindupTargetId)) {
+    if (
+      shouldMangudaiAutoFireWhileMoving(unit.unitDefId, unit.wildlifeHuntRetreating) &&
+      (unit.attackCooldown <= 0 || unit.attackWindupTargetId)
+    ) {
       let nearestTarget: UnitEntity | null = null;
       const firingRange = unit.unitDef.stats.range + 1.1;
       const firingRangeSquared = firingRange * firingRange;
@@ -14788,34 +14854,14 @@ export class RtsEngine {
             huntRecoveryShelters,
           );
           if (shelter) shelter.freeSlots--;
-          this.clearFormationMovement(hunter);
-          hunter.targetResourceNodeId = undefined;
-          hunter.targetEntityId = undefined;
-          hunter.targetBuildingId = undefined;
-          hunter.targetGarrisonBuildingId = shelter?.bldg.id;
-          hunter.targetX = shelter ? undefined : anchorX;
-          hunter.targetZ = shelter ? undefined : anchorZ;
-          hunter.attackMoveGoal = null;
-          hunter.wallPatrolRoute = undefined;
-          hunter.wallPatrolIndex = undefined;
-          hunter.wildlifeHuntApproachAngle = undefined;
-          hunter.wildlifeHuntApproachTargetNodeId = undefined;
-          hunter.wildlifeHuntApproachGoal = undefined;
-          hunter.waypoints = undefined;
-          hunter.pathGoal = undefined;
-          hunter.pathCooldown = 0;
-          hunter.velocity = { x: 0, z: 0 };
-          hunter.commandQueue = undefined;
-          hunter.queuedGatherStopAfterDeposit = false;
-          hunter.attackWindupRemaining = undefined;
-          hunter.attackWindupTargetId = undefined;
-          hunter.attackRecoveryRemaining = undefined;
-          (hunter as any)._huntHitCd = undefined;
-          (hunter as any)._huntAttackSwing = 0;
-          hunter.state = shelter ? 'garrisoning' : 'moving';
-          hunter.currentActionText = shelter
-            ? '🩹 前線輪替 · 進入基地治療'
-            : '🩹 前線輪替 · 返回基地休整';
+          this.beginWildlifeHuntRetreat(
+            hunter,
+            { x: anchorX, z: anchorZ },
+            shelter
+              ? '🩹 前線輪替 · 進入基地治療'
+              : '🩹 前線輪替 · 返回基地休整',
+            shelter?.bldg.id,
+          );
         }
         const activeFrontlineCount = countActiveWildlifeHuntFrontliners(
           aiArmy,
@@ -14840,23 +14886,11 @@ export class RtsEngine {
               hunter.targetResourceNodeId !== activeHuntTarget.id ||
               (hunter.state !== 'gathering' && hunter.state !== 'returning_resource')
             ) continue;
-            hunter.targetResourceNodeId = undefined;
-            hunter.targetEntityId = undefined;
-            hunter.targetBuildingId = undefined;
-            hunter.targetX = anchorX;
-            hunter.targetZ = anchorZ;
-            hunter.attackMoveGoal = null;
-            hunter.wildlifeHuntApproachAngle = undefined;
-            hunter.wildlifeHuntApproachTargetNodeId = undefined;
-            hunter.wildlifeHuntApproachGoal = undefined;
-            hunter.waypoints = undefined;
-            hunter.pathGoal = undefined;
-            hunter.pathCooldown = 0;
-            hunter.velocity = { x: 0, z: 0 };
-            (hunter as any)._huntHitCd = undefined;
-            (hunter as any)._huntAttackSwing = 0;
-            hunter.state = 'moving';
-            hunter.currentActionText = '🛡️ 狩獵中止 · 返回基地';
+            this.beginWildlifeHuntRetreat(
+              hunter,
+              { x: anchorX, z: anchorZ },
+              '🛡️ 狩獵中止 · 返回基地',
+            );
           }
         } else {
           const frontlineShortfall = Math.max(0, 2 - activeFrontlineCount);

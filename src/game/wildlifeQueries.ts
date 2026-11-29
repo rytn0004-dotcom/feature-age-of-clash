@@ -159,6 +159,14 @@ export interface WildlifeHuntPartyMemberStatus {
 }
 
 /** Prevent wounded hunters from being sent straight back out before they recover. */
+/** Mangudai may fire while moving normally, but never while a wildlife retreat is active. */
+export function shouldMangudaiAutoFireWhileMoving(
+  unitDefId: string,
+  wildlifeHuntRetreating?: boolean,
+): boolean {
+  return unitDefId === 'mongol_mangudai' && wildlifeHuntRetreating !== true;
+}
+
 export function isAiWildlifeHuntHunterReadyForDeployment(
   unit: Pick<WildlifeHuntPartyMemberStatus, 'hp' | 'maxHp'>,
 ): boolean {
