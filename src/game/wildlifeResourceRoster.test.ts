@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { ResourceNode } from '../types/game';
 import { rebuildWildlifeResourceNodeIndices } from './wildlifeResourceRoster';
 
 test('wildlife roster: indexes only animal nodes and preserves full-resource indices', () => {
-  const nodes = [
+  const nodes: Array<Pick<ResourceNode, 'subtype'>> = [
     { subtype: 'wood' },
     { subtype: 'hunt' },
     { subtype: 'farm' },
