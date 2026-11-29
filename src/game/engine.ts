@@ -350,6 +350,7 @@ import {
   getFormationCohesionSpeedScale,
   getFormationMoveProgress,
   getFormationNarrowPassageTrafficScale,
+  getFormationNarrowPassageTrafficScaleForMember,
   getFormationTacticalSlot,
   measureFormationRegroup,
   FORMATION_REGROUP_STALL_SECONDS,
@@ -362,9 +363,11 @@ import {
   type FormationNarrowPassage,
   type FormationRegroupState,
 } from './formationMovement';
+const EMPTY_FORMATION_TRAFFIC_SCALES = new Map<string, number>();
 type FormationRegroupRuntimeState = FormationRegroupState & {
   members: FormationMovementMember[];
   narrowPassage?: FormationNarrowPassage;
+  trafficScaleByMemberId: Map<string, number>;
 };
 
 import {
@@ -803,6 +806,7 @@ export class RtsEngine {
     role: FormationTacticalRole;
     shieldWall: boolean;
   } = { x: 0, z: 0, role: 'frontline', shieldWall: false };
+  private formationTrafficScaleByGroup = new Map<string, Map<string, number>>();
   private formationPassageCacheByGroup = new Map<
     string,
     { grid: NavGrid; scannedAt: number; passage: FormationNarrowPassage | null }
@@ -8186,6 +8190,23 @@ export class RtsEngine {
       }
 
       const passage = cached?.passage || undefined;
+      let trafficScaleByMemberId = this.formationTrafficScaleByGroup.get(groupId);
+      if (passage) {
+        if (!trafficScaleByMemberId) {
+          trafficScaleByMemberId = new Map<string, number>();
+          this.formationTrafficScaleByGroup.set(groupId, trafficScaleByMemberId);
+        } else {
+          trafficScaleByMemberId.clear();
+        }
+        for (const member of members) {
+          trafficScaleByMemberId.set(
+            member.id,
+            getFormationNarrowPassageTrafficScaleForMember(member, members, passage),
+          );
+        }
+      } else {
+        trafficScaleByMemberId?.clear();
+      }
       let activeMemberCount = 0;
       let slowestProgress = Number.POSITIVE_INFINITY;
       let hasMembersNearPassage = false;
@@ -8226,6 +8247,7 @@ export class RtsEngine {
           stalledMemberCount: measuredState?.stalledMemberCount ?? 0,
           members,
           narrowPassage: passage,
+          trafficScaleByMemberId: trafficScaleByMemberId || EMPTY_FORMATION_TRAFFIC_SCALES,
         });
       } else {
         this.formationPassageCacheByGroup.delete(groupId);
@@ -8235,6 +8257,11 @@ export class RtsEngine {
     for (const groupId of this.formationPassageCacheByGroup.keys()) {
       if (!this.formationMovementMembersByGroup.has(groupId)) {
         this.formationPassageCacheByGroup.delete(groupId);
+      }
+    }
+    for (const groupId of this.formationTrafficScaleByGroup.keys()) {
+      if (!this.formationMovementMembersByGroup.has(groupId)) {
+        this.formationTrafficScaleByGroup.delete(groupId);
       }
     }
   }
@@ -9247,11 +9274,7 @@ export class RtsEngine {
     }
     const trafficScale =
       regroupState?.narrowPassage
-        ? getFormationNarrowPassageTrafficScale(
-            unit.id,
-            regroupState.members,
-            regroupState.narrowPassage,
-          )
+        ? regroupState.trafficScaleByMemberId.get(unit.id) ?? 1
         : 1;
     if (trafficScale < 0.999) {
       // Waiting for a squadmate is deliberate traffic control, not a pathfinding stall.

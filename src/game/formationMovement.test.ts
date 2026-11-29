@@ -7,6 +7,7 @@ import {
   getFormationCohesionSpeedScale,
   getFormationMoveProgress,
   getFormationNarrowPassageTrafficScale,
+  getFormationNarrowPassageTrafficScaleForMember,
   getFormationTacticalSlot,
   hasFormationShieldWallComposition,
   groupStalledFormationUnits,
@@ -456,5 +457,34 @@ test('formation terrain flow: optional live start point avoids a route copy with
   const copiedRoute = findNarrowPassageOnRoute([start, ...route], widthAt);
   const directRoute = findNarrowPassageOnRoute(route, widthAt, 3.25, start);
   assert.deepEqual(directRoute, copiedRoute);
+});
+
+test('formation terrain flow: precomputed member traffic scale matches the ID wrapper', () => {
+  const passage = {
+    x: 0,
+    z: 0,
+    directionX: 1,
+    directionZ: 0,
+    width: 1.8,
+    halfLength: 3,
+  };
+  const members = [
+    { id: 'front', x: 2, z: 0, stuckDuration: 0 },
+    { id: 'middle', x: 0, z: 0, stuckDuration: 0 },
+    { id: 'back', x: -2, z: 0, stuckDuration: 0 },
+    { id: 'abandoned', x: 1, z: 0, stuckDuration: 5 },
+    { id: 'outside', x: 1, z: 5, stuckDuration: 0 },
+  ];
+
+  for (const member of members) {
+    assert.equal(
+      getFormationNarrowPassageTrafficScaleForMember(member, members, passage),
+      getFormationNarrowPassageTrafficScale(member.id, members, passage),
+    );
+  }
+  assert.equal(
+    getFormationNarrowPassageTrafficScaleForMember(members[3], members, passage),
+    1,
+  );
 });
 

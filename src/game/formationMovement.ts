@@ -339,32 +339,24 @@ export function findNarrowPassageOnRoute(
  * Serializes units through a narrow route section. A unit that has already exited
  * is released immediately; abandoned, unreachable units never occupy a traffic slot.
  */
-export function getFormationNarrowPassageTrafficScale(
-  memberId: string,
+/**
+ * Computes one member's traffic scale against an already-snapshotted group roster.
+ * The engine precomputes these values once per regroup refresh so the per-frame
+ * movement loop performs an O(1) ID lookup instead of rescanning the squad.
+ */
+export function getFormationNarrowPassageTrafficScaleForMember(
+  currentMember: FormationTrafficMember,
   members: readonly FormationTrafficMember[],
   passage: FormationNarrowPassage,
 ): number {
-  // Find the caller's active position without creating a filtered roster.
-  // This function runs once per moving formation member, so temporary arrays
-  // here would multiply into per-frame O(groupSize²) allocations and scans.
-  let currentX = 0;
-  let currentZ = 0;
-  let foundCurrent = false;
-  for (const member of members) {
-    if (
-      member.id === memberId &&
-      Number.isFinite(member.x) &&
-      Number.isFinite(member.z) &&
-      (!Number.isFinite(member.stuckDuration) ||
-        (member.stuckDuration as number) < FORMATION_REGROUP_ABANDON_STALL_SECONDS)
-    ) {
-      currentX = member.x;
-      currentZ = member.z;
-      foundCurrent = true;
-      break;
-    }
-  }
-  if (!foundCurrent) return 1;
+  const currentX = currentMember.x;
+  const currentZ = currentMember.z;
+  if (
+    !Number.isFinite(currentX) ||
+    !Number.isFinite(currentZ) ||
+    (Number.isFinite(currentMember.stuckDuration) &&
+      (currentMember.stuckDuration as number) >= FORMATION_REGROUP_ABANDON_STALL_SECONDS)
+  ) return 1;
 
   const halfLength = Math.max(1.6, passage.halfLength);
   const corridorHalfWidth = Math.max(0.5, passage.width * 0.5 + 0.45);
@@ -379,13 +371,11 @@ export function getFormationNarrowPassageTrafficScale(
     Math.abs(currentLateral) <= corridorHalfWidth;
   const capacity = Math.max(1, Math.floor((passage.width + 0.2) / 1.35));
 
-  // Count only active occupants in the corridor. Keep the original stable
-  // ordering rule for units already inside, including the 0.4m tie window.
   let occupants = 0;
   let unitsAhead = 0;
   for (const member of members) {
     if (
-      member.id === memberId ||
+      member.id === currentMember.id ||
       !Number.isFinite(member.x) ||
       !Number.isFinite(member.z) ||
       (Number.isFinite(member.stuckDuration) &&
@@ -402,7 +392,7 @@ export function getFormationNarrowPassageTrafficScale(
     if (
       currentInside &&
       (along > currentAlong + 0.4 ||
-        (Math.abs(along - currentAlong) <= 0.4 && member.id < memberId))
+        (Math.abs(along - currentAlong) <= 0.4 && member.id < currentMember.id))
     ) {
       unitsAhead++;
     }
@@ -418,6 +408,25 @@ export function getFormationNarrowPassageTrafficScale(
   return isQueuingAtEntrance && occupants >= capacity ? 0 : 1;
 }
 
+/** Compatibility wrapper for callers that only have a member ID. */
+export function getFormationNarrowPassageTrafficScale(
+  memberId: string,
+  members: readonly FormationTrafficMember[],
+  passage: FormationNarrowPassage,
+): number {
+  for (const member of members) {
+    if (
+      member.id === memberId &&
+      Number.isFinite(member.x) &&
+      Number.isFinite(member.z) &&
+      (!Number.isFinite(member.stuckDuration) ||
+        (member.stuckDuration as number) < FORMATION_REGROUP_ABANDON_STALL_SECONDS)
+    ) {
+      return getFormationNarrowPassageTrafficScaleForMember(member, members, passage);
+    }
+  }
+  return 1;
+}
 
 export type FormationTacticalRole = 'frontline' | 'backline' | 'flank' | 'siege';
 
