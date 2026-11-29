@@ -441,6 +441,7 @@ import {
   updateBuildingVisualLod,
   updateDistanceShadowLod,
   disposeBuildingVisualResources,
+  disposeUnitVisualResources,
   registerFactionVisual,
   DeerAnimParts,
   WildBoarAnimParts,
@@ -1807,7 +1808,10 @@ export class RtsEngine {
     // Clear old objects
     this.fieldSiegeProjects.forEach((project) => this.disposeFieldSiegeProject(project));
     this.fieldSiegeProjects = [];
-    this.unitMeshes.forEach((m) => this.scene.remove(m));
+    this.unitMeshes.forEach((m) => {
+      disposeUnitVisualResources(m);
+      this.scene.remove(m);
+    });
     this.buildingMeshes.forEach((m) => {
       disposeBuildingVisualResources(m);
       this.scene.remove(m);
@@ -1828,7 +1832,10 @@ export class RtsEngine {
     this.markParticleBatchesDirty(true, true);
     if (this.particleSolidBatch) this.particleSolidBatch.visible = false;
     if (this.particleSmokeBatch) this.particleSmokeBatch.visible = false;
-    this.dyingEffects.forEach((d) => this.scene.remove(d.mesh));
+    this.dyingEffects.forEach((d) => {
+      disposeUnitVisualResources(d.mesh);
+      this.scene.remove(d.mesh);
+    });
     this.dyingEffects = [];
     this.collapsingBuildings.forEach((cb) => {
       disposeBuildingVisualResources(cb.mesh);
@@ -6085,6 +6092,7 @@ export class RtsEngine {
         const mesh = this.unitMeshes.get(unit.id);
         if (mesh) {
           this.scene.remove(mesh);
+          disposeUnitVisualResources(mesh);
           this.unitMeshes.delete(unit.id);
         }
       }
@@ -7934,6 +7942,7 @@ export class RtsEngine {
       de.mesh.scale.setScalar(baseScale * fadeScale);
       if (p >= 1) {
         this.scene.remove(de.mesh);
+        disposeUnitVisualResources(de.mesh);
         this.dyingEffects.splice(i, 1);
       } else {
         this.writeUnitDecorationInstances(de.mesh);
@@ -17378,6 +17387,16 @@ export class RtsEngine {
   public destroy() {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
+    for (const mesh of this.unitMeshes.values()) {
+      disposeUnitVisualResources(mesh);
+      this.scene.remove(mesh);
+    }
+    this.unitMeshes.clear();
+    for (const effect of this.dyingEffects) {
+      disposeUnitVisualResources(effect.mesh);
+      this.scene.remove(effect.mesh);
+    }
+    this.dyingEffects = [];
     this.clearPendingConstructionCancellations();
     this.activeConstructionWorkerCountByBuilding.clear();
     this.constructionApproachFailedWorkersByBuilding.clear();

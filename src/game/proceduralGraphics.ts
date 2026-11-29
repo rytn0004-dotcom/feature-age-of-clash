@@ -726,6 +726,7 @@ const shadowMat = new THREE.MeshBasicMaterial({
 // established contrast while oversized dark halos under structures are softened.
 const buildingShadowMat = shadowMat.clone();
 buildingShadowMat.opacity = 0.3;
+buildingShadowMat.userData.rtsSharedUnitResource = true;
 
 export function addContactShadow(group: THREE.Group, radius: number): THREE.Mesh {
   const mesh = new THREE.Mesh(shadowGeo, buildingShadowMat);
@@ -9951,6 +9952,10 @@ const sharedUnitBuffRingMaterial = new THREE.MeshBasicMaterial({
   opacity: 0.82,
   depthWrite: false,
 });
+for (const material of Object.values(sharedUnitRoleRingMaterials)) {
+  material.userData.rtsSharedUnitResource = true;
+}
+sharedUnitBuffRingMaterial.userData.rtsSharedUnitResource = true;
 
 export type UnitRoleMarkerKind = 'crest' | 'siege';
 
@@ -10002,6 +10007,7 @@ function getUnitFactionRingMaterial(color: number): THREE.MeshBasicMaterial {
       opacity: 0.85,
       depthWrite: false,
     });
+    material.userData.rtsSharedUnitResource = true;
     unitFactionRingMaterialCache.set(color, material);
   }
   return material;
@@ -10014,6 +10020,109 @@ const unitFactionRingBatchMaterial = new THREE.MeshBasicMaterial({
   opacity: 0.85,
   depthWrite: false,
 });
+
+const sharedUnitVisualGeometries = new Set<THREE.BufferGeometry>([
+  shadowGeo,
+  unitThighGeo,
+  unitShinGeo,
+  unitBootGeo,
+  unitPoleynGeo,
+  unitArmSegmentGeo,
+  unitHandGeo,
+  unitHeadGeo,
+  unitTunicGeo,
+  unitBreastplateGeo,
+  unitPauldronGeo,
+  unitStrawHatGeo,
+  unitHelmGeo,
+  unitCapeGeo,
+  unitHeaterShieldGeo,
+  unitBroadswordGeo,
+  unitKatanaGeo,
+  unitBowGeo,
+  unitMageRobeGeo,
+  unitWizardHatGeo,
+  unitStaffGeo,
+  unitWarshipHullGeo,
+  horseBarrelGeo,
+  horseNeckGeo,
+  horseMuzzleGeo,
+  horseTailGeo,
+  horseLegUpperGeo,
+  horseLegLowerGeo,
+  horseHoofGeo,
+  mongolCorralHorseManeGeo,
+  mongolCorralHorseSaddleClothGeo,
+  mongolCorralHorseSaddleGeo,
+  mongolCorralHorseBedrollGeo,
+  sharedUnitFactionRingGeometry,
+  sharedUnitRoleRingGeometry.crest,
+  sharedUnitRoleRingGeometry.siege,
+  sharedUnitBuffRingGeometry,
+]);
+
+interface UnitVisualOwnedResources {
+  geometries: Set<THREE.BufferGeometry>;
+  materials: Set<THREE.Material>;
+}
+
+/** Collect only resources owned by this unit; shared cached assets are tagged or listed above. */
+function collectUnitOwnedVisualResources(
+  root: THREE.Group,
+  output: UnitVisualOwnedResources,
+): void {
+  root.traverse((object) => {
+    const drawable = object as THREE.Object3D & {
+      geometry?: THREE.BufferGeometry;
+      material?: THREE.Material | THREE.Material[];
+    };
+    const geometry = drawable.geometry;
+    if (
+      geometry?.isBufferGeometry &&
+      !sharedUnitVisualGeometries.has(geometry) &&
+      geometry.userData.rtsSharedUnitResource !== true
+    ) {
+      output.geometries.add(geometry);
+    }
+
+    const materialValue = drawable.material;
+    if (!materialValue) return;
+    const materials = Array.isArray(materialValue) ? materialValue : [materialValue];
+    for (const material of materials) {
+      if (material && material.userData.rtsSharedUnitResource !== true) {
+        output.materials.add(material);
+      }
+    }
+  });
+}
+
+/**
+ * Dispose GPU resources allocated for one unit visual. Shared body primitives,
+ * faction/role rings, cached sculpted art, and global texture maps are deliberately
+ * excluded. The badge CanvasTexture is unit-owned and is released with its sprite.
+ */
+export function disposeUnitVisualResources(group: THREE.Group): void {
+  if (group.userData.unitVisualResourcesDisposed === true) return;
+  group.userData.unitVisualResourcesDisposed = true;
+
+  const badge = group.userData.unitBadge as THREE.Sprite | undefined;
+  const badgeMaterial = badge?.material as THREE.SpriteMaterial | undefined;
+  badgeMaterial?.map?.dispose();
+
+  const geometries = group.userData.unitOwnedVisualGeometries as THREE.BufferGeometry[] | undefined;
+  if (geometries) {
+    for (const geometry of geometries) geometry.dispose();
+    group.userData.unitOwnedVisualGeometries = undefined;
+  }
+
+  const materials = group.userData.unitOwnedVisualMaterials as THREE.Material[] | undefined;
+  if (materials) {
+    for (const material of materials) material.dispose();
+    group.userData.unitOwnedVisualMaterials = undefined;
+  }
+}
+
+
 
 /** A single instanced draw call for unit faction rings; per-instance colors preserve faction identity. */
 export function createUnitFactionRingBatch(capacity = 8192): THREE.InstancedMesh {
@@ -12344,7 +12453,17 @@ export function createUnitMesh(
   group.userData.visualFlags = flags;
   group.userData.visualUnitId = unitId;
   group.scale.set(s, s, s);
+
+  const ownedVisualResources: UnitVisualOwnedResources = {
+    geometries: new Set<THREE.BufferGeometry>(),
+    materials: new Set<THREE.Material>(),
+  };
+  collectUnitOwnedVisualResources(group, ownedVisualResources);
   group.userData.staticMeshBatchStats = mergeStaticUnitMeshes(group);
+  collectUnitOwnedVisualResources(group, ownedVisualResources);
+  group.userData.unitOwnedVisualGeometries = Array.from(ownedVisualResources.geometries);
+  group.userData.unitOwnedVisualMaterials = Array.from(ownedVisualResources.materials);
+
   prepareUnitVisualLod(group);
   return group;
 }

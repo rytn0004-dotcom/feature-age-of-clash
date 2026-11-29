@@ -36,6 +36,11 @@ const signatureClothMaterialCache = new Map<string, THREE.MeshStandardMaterial>(
 const faceGeometryCache = new Map<string, THREE.BufferGeometry>();
 const faceMaterialCache = new Map<string, THREE.MeshStandardMaterial>();
 
+function markSharedUnitArtResource<T extends { userData: Record<string, unknown> }>(resource: T): T {
+  resource.userData.rtsSharedUnitResource = true;
+  return resource;
+}
+
 /** Stable per-entity art variation: units look related without being identical clones. */
 export function getDeterministicArtVariant(unitId: string): ArtVariant {
   let hash = 2166136261;
@@ -401,13 +406,17 @@ export function createUnitSignatureKit(options: UnitSignatureKitOptions): THREE.
   const role = resolveArtRole(options.category, options.modelType);
   if (!role) return group;
 
-  const mesh = new THREE.Mesh(getSignatureGeometry(options, role), getSignatureMaterial(options));
+  const signatureGeometry = markSharedUnitArtResource(getSignatureGeometry(options, role));
+  const signatureMaterial = markSharedUnitArtResource(getSignatureMaterial(options));
+  const mesh = new THREE.Mesh(signatureGeometry, signatureMaterial);
   mesh.name = 'originalFactionSilhouette';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   group.add(mesh);
 
-  const cloth = new THREE.Mesh(getSignatureClothGeometry(options, role), getSignatureClothMaterial(options));
+  const clothGeometry = markSharedUnitArtResource(getSignatureClothGeometry(options, role));
+  const clothMaterial = markSharedUnitArtResource(getSignatureClothMaterial(options));
+  const cloth = new THREE.Mesh(clothGeometry, clothMaterial);
   cloth.name = 'originalFactionCloth';
   cloth.castShadow = true;
   cloth.receiveShadow = false;
@@ -598,6 +607,8 @@ export function createCharacterFaceDetails(
     });
     faceMaterialCache.set(key, material);
   }
+  markSharedUnitArtResource(geometry);
+  markSharedUnitArtResource(material);
   const group = new THREE.Group();
   group.name = 'sculptedCharacterFace';
   const face = new THREE.Mesh(geometry, material);
@@ -702,6 +713,8 @@ export function createCharacterHandDetails(
     });
     handMaterialCache.set(key, material);
   }
+  markSharedUnitArtResource(geometry);
+  markSharedUnitArtResource(material);
   const group = new THREE.Group();
   group.name = mirrored ? 'sculptedGripHand:left' : 'sculptedGripHand:right';
   const hand = new THREE.Mesh(geometry, material);
