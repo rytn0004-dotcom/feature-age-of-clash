@@ -9151,7 +9151,9 @@ export class RtsEngine {
       // A routed AI soldier runs to a nearby clear position, then rallies at shaken morale.
       if (unit.moraleRoutGoal) {
         const goal = unit.moraleRoutGoal;
-        const reached = getDistance(unit.x, unit.z, goal.x, goal.z) <= 1.15;
+        const retreatDx = unit.x - goal.x;
+        const retreatDz = unit.z - goal.z;
+        const reached = retreatDx * retreatDx + retreatDz * retreatDz <= 1.3225;
         if (reached || this.simTime >= goal.until) {
           unit.moraleRoutGoal = undefined;
           unit.morale = Math.max(unit.morale ?? 0, 38);
@@ -9254,7 +9256,9 @@ export class RtsEngine {
               unit.waypoints = undefined;
               unit.state = 'attacking';
             } else if (unit.attackMoveGoal) {
-              if (getDistance(unit.x, unit.z, unit.attackMoveGoal.x, unit.attackMoveGoal.z) > 2.0) {
+              const goalDx = unit.x - unit.attackMoveGoal.x;
+              const goalDz = unit.z - unit.attackMoveGoal.z;
+              if (goalDx * goalDx + goalDz * goalDz > 4) {
                 unit.targetX = unit.attackMoveGoal.x;
                 unit.targetZ = unit.attackMoveGoal.z;
                 unit.state = 'moving';
@@ -9452,7 +9456,9 @@ export class RtsEngine {
     // Advance through waypoints cleanly
     while (unit.waypoints.length > 1) {
       const wp = unit.waypoints[0];
-      if (getDistance(unit.x, unit.z, wp.x, wp.z) < 0.75) {
+      const waypointDx = unit.x - wp.x;
+      const waypointDz = unit.z - wp.z;
+      if (waypointDx * waypointDx + waypointDz * waypointDz < 0.5625) {
         unit.waypoints.shift();
       } else {
         break;
@@ -9502,7 +9508,12 @@ export class RtsEngine {
       // Waiting for a squadmate is deliberate traffic control, not a pathfinding stall.
       unit.stuckDuration = 0;
       unit.stuckAccumulator = 0;
-      unit.lastProgressCheckPos = { x: unit.x, z: unit.z };
+      if (unit.lastProgressCheckPos) {
+        unit.lastProgressCheckPos.x = unit.x;
+        unit.lastProgressCheckPos.z = unit.z;
+      } else {
+        unit.lastProgressCheckPos = { x: unit.x, z: unit.z };
+      }
     }
     speed *= trafficScale;
     const dx = (activeTarget.x - unit.x) / distToWp;
@@ -9550,8 +9561,10 @@ export class RtsEngine {
       return;
     }
 
-    const dist = getDistance(unit.x, unit.z, unit.targetX, unit.targetZ);
-    if (dist < 0.45 && unit.wallPatrolRoute && unit.wallPatrolRoute.length >= 2) {
+    const targetDx = unit.x - unit.targetX;
+    const targetDz = unit.z - unit.targetZ;
+    const targetDistanceSquared = targetDx * targetDx + targetDz * targetDz;
+    if (targetDistanceSquared < 0.2025 && unit.wallPatrolRoute && unit.wallPatrolRoute.length >= 2) {
       unit.wallPatrolIndex = ((unit.wallPatrolIndex || 0) + 1) % unit.wallPatrolRoute.length;
       const next = unit.wallPatrolRoute[unit.wallPatrolIndex];
       unit.targetX = next.x;
@@ -9564,7 +9577,7 @@ export class RtsEngine {
       unit.currentActionText = '🛡️ 沿城牆巡邏';
       return;
     }
-    if (dist < 0.45) {
+    if (targetDistanceSquared < 0.2025) {
       unit.wildlifeHuntRetreating = undefined;
       unit.stuckDuration = 0;
       unit.stuckAccumulator = 0;
