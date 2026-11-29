@@ -5376,7 +5376,7 @@ test('Town Bell recall collection: one pass returns all friendly shelters with l
     ['dead-worker', { hp: 0, unitDef: { category: 'worker' } }],
     ['soldier', { hp: 80, unitDef: { category: 'melee' } }],
   ]);
-  const output = [{ id: 'stale' }];
+  const output: typeof buildings = [buildings[0]];
   const hasActiveWorker = collectFriendlyGarrisonedWorkerShelters(
     buildings,
     'blue',
