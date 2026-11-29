@@ -9601,77 +9601,83 @@ export class RtsEngine {
           () => (mesh.getObjectByName('unitBadge') as THREE.Sprite | undefined) ?? null,
         );
         if (badge) {
-          mesh.userData.overheadBadgesEnabled = this.showOverheadBadges;
-          const isUnderAttack = !!(
-            unit.lastDamagedTime &&
-            unitBadgeWallClockNow - unit.lastDamagedTime < 2500
-          );
-          let xpEligible = (unit as any)._xpEligible;
-          if (typeof xpEligible !== 'boolean') {
-            xpEligible = canUnitGainXp(unit.unitDefId, this.getCivilizationForFaction(unit.faction));
-            (unit as any)._xpEligible = xpEligible;
-          }
-          const lvl = xpEligible ? unit.level || 1 : 1;
-          const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)));
-          const hpBucket = Math.ceil(hpRatio * 40);
-          const isDamaged = shouldShowUnitHealthBar(unit.hp, unit.maxHp);
-          const lastHpBucket = (unit as any)._lastHpBucket;
-          const lastDamageState = (unit as any)._lastDamageState;
-          const lastAction = (unit as any)._lastAction;
-          const lastAttack = (unit as any)._lastAttack;
-          const lastLvl = (unit as any)._lastLvl;
-
-          if (
-            lastHpBucket !== hpBucket ||
-            lastDamageState !== isDamaged ||
-            lastAction !== unit.currentActionText ||
-            lastAttack !== isUnderAttack ||
-            lastLvl !== lvl
-          ) {
-            (unit as any)._lastHpBucket = hpBucket;
-            (unit as any)._lastDamageState = isDamaged;
-            (unit as any)._lastAction = unit.currentActionText;
-            (unit as any)._lastAttack = isUnderAttack;
-            (unit as any)._lastLvl = lvl;
-
-            const icon =
-              unit.unitDefId === 'transport_boat'
-                ? '🚢'
-                : unit.unitDefId === 'war_galley'
-                ? '⛵'
-                : unit.unitDefId === 'greek_fire_siphon'
-                ? '🔥'
-                : unit.unitDefId === 'scout_rider'
-                ? '🔭'
-                : unit.unitDefId === 'anime_katana_shinigami'
-                ? '🗡️'
-                : unit.unitDefId === 'fantasy_paladin'
-                ? '🛡️'
-                : getUnitRoleBadgeIcon(unit.unitDef.visual.modelType, unit.unitDef.category === 'siege');
-            const hostile = this.isHostileToPlayer(unit);
-            const pName = this.getParticipant(unit.faction)?.name || '';
-            const prefix = this.isHumanControlled(unit.faction)
-              ? ''
-              : this.isSpectatorMode || hostile
-              ? `${pName}·`
-              : '友軍·';
-            const lvlSuffix = xpEligible && lvl >= 2 ? ` ★Lv.${lvl}` : '';
-            const displayName = `${prefix}${unit.unitDef.name.split(' ')[0]}${lvlSuffix}`;
-            const actionText = isUnderAttack
-              ? '⚠️ 遭受攻擊!'
-              : unit.currentActionText || (unit.state === 'idle' ? '💤 待命中' : '');
-            updateBadgeSprite(
-              badge,
-              displayName,
-              icon,
-              isDamaged ? `${Math.ceil(Math.max(0, unit.hp))}/${unit.maxHp}` : '',
-              hpRatio,
-              hostile,
-              false,
-              actionText,
-              isUnderAttack,
-              isDamaged
+          const badgesEnabled = this.showOverheadBadges;
+          mesh.userData.overheadBadgesEnabled = badgesEnabled;
+          if (!badgesEnabled) {
+            badge.visible = false;
+          } else {
+  
+            const isUnderAttack = !!(
+              unit.lastDamagedTime &&
+              unitBadgeWallClockNow - unit.lastDamagedTime < 2500
             );
+            let xpEligible = (unit as any)._xpEligible;
+            if (typeof xpEligible !== 'boolean') {
+              xpEligible = canUnitGainXp(unit.unitDefId, this.getCivilizationForFaction(unit.faction));
+              (unit as any)._xpEligible = xpEligible;
+            }
+            const lvl = xpEligible ? unit.level || 1 : 1;
+            const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)));
+            const hpBucket = Math.ceil(hpRatio * 40);
+            const isDamaged = shouldShowUnitHealthBar(unit.hp, unit.maxHp);
+            const lastHpBucket = (unit as any)._lastHpBucket;
+            const lastDamageState = (unit as any)._lastDamageState;
+            const lastAction = (unit as any)._lastAction;
+            const lastAttack = (unit as any)._lastAttack;
+            const lastLvl = (unit as any)._lastLvl;
+  
+            if (
+              lastHpBucket !== hpBucket ||
+              lastDamageState !== isDamaged ||
+              lastAction !== unit.currentActionText ||
+              lastAttack !== isUnderAttack ||
+              lastLvl !== lvl
+            ) {
+              (unit as any)._lastHpBucket = hpBucket;
+              (unit as any)._lastDamageState = isDamaged;
+              (unit as any)._lastAction = unit.currentActionText;
+              (unit as any)._lastAttack = isUnderAttack;
+              (unit as any)._lastLvl = lvl;
+  
+              const icon =
+                unit.unitDefId === 'transport_boat'
+                  ? '🚢'
+                  : unit.unitDefId === 'war_galley'
+                  ? '⛵'
+                  : unit.unitDefId === 'greek_fire_siphon'
+                  ? '🔥'
+                  : unit.unitDefId === 'scout_rider'
+                  ? '🔭'
+                  : unit.unitDefId === 'anime_katana_shinigami'
+                  ? '🗡️'
+                  : unit.unitDefId === 'fantasy_paladin'
+                  ? '🛡️'
+                  : getUnitRoleBadgeIcon(unit.unitDef.visual.modelType, unit.unitDef.category === 'siege');
+              const hostile = this.isHostileToPlayer(unit);
+              const pName = this.getParticipant(unit.faction)?.name || '';
+              const prefix = this.isHumanControlled(unit.faction)
+                ? ''
+                : this.isSpectatorMode || hostile
+                ? `${pName}·`
+                : '友軍·';
+              const lvlSuffix = xpEligible && lvl >= 2 ? ` ★Lv.${lvl}` : '';
+              const displayName = `${prefix}${unit.unitDef.name.split(' ')[0]}${lvlSuffix}`;
+              const actionText = isUnderAttack
+                ? '⚠️ 遭受攻擊!'
+                : unit.currentActionText || (unit.state === 'idle' ? '💤 待命中' : '');
+              updateBadgeSprite(
+                badge,
+                displayName,
+                icon,
+                isDamaged ? `${Math.ceil(Math.max(0, unit.hp))}/${unit.maxHp}` : '',
+                hpRatio,
+                hostile,
+                false,
+                actionText,
+                isUnderAttack,
+                isDamaged
+              );
+            }
           }
         }
       }
@@ -13691,77 +13697,81 @@ export class RtsEngine {
         // Keep building overhead badge synced with HP%, garrison count, build progress%, and under-attack alert
         const badge = bMesh.userData.bldgBadge as THREE.Sprite | undefined;
         if (badge) {
-          badge.visible = this.showOverheadBadges;
           if ((bldg as any).underAttackTimer && (bldg as any).underAttackTimer > 0) {
             (bldg as any).underAttackTimer = Math.max(0, (bldg as any).underAttackTimer - dt);
           }
-          const isUnderAttack =
-            !!((bldg as any).underAttackTimer && (bldg as any).underAttackTimer > 0) ||
-            !!((bldg as any).lastDamagedTime && performance.now() - (bldg as any).lastDamagedTime < 2600);
-          const progPct = bldg.isConstructed ? 100 : Math.floor((bldg.buildProgress * 100) / 5) * 5;
-          const hpBucket = Math.ceil((Math.max(0, bldg.hp) / Math.max(1, bldg.maxHp)) * 25);
-          const gCount = bldg.garrisonedUnitIds?.length || 0;
-          const gMax = getBuildingMaxGarrison(bldg);
-          const queueTag = bldg.activeTechId
-            ? `tech:${Math.floor((bldg.researchProgress || 0) * 10)}`
-            : bldg.queue.length > 0
-            ? `q:${bldg.queue.length}:${Math.floor(bldg.queueProgress * 10)}`
-            : gCount > 0
-            ? `g:${gCount}`
-            : 'idle';
-          const badgeSig = `${hpBucket}_${progPct}_${isUnderAttack ? 1 : 0}_${queueTag}`;
-          if ((bldg as any)._badgeSig !== badgeSig) {
-            (bldg as any)._badgeSig = badgeSig;
-            const hostile = this.isHostileToPlayer(bldg);
-            const pName = this.getParticipant(bldg.faction)?.name || '';
-            const prefix = this.isHumanControlled(bldg.faction)
-              ? ''
-              : this.isSpectatorMode || hostile
-              ? `${pName}·`
-              : '友軍·';
-            const shortName = `${prefix}${bldg.buildingDef.name.split(' ')[0]}`;
-            const bIcons: Record<string, string> = {
-              town_center: '🏛️',
-              house: '🏠',
-              barracks: '⚔️',
-              archery_range: '🏹',
-              farm: '🌾',
-              granary: '🌾',
-              lumber_camp: '🪵',
-              mining_camp: '⛏️',
-              dock: '⚓',
-              tower: '🗼',
-              castle: '🏰',
-              armory_forge: '⚒️',
-              spirit_shrine: '⛩️',
-              mana_well: '🔮',
-              ovoo_relay: '🗿',
-            };
-            const icon = bIcons[bldg.buildingType] || '🏛️';
-            const statusText = isUnderAttack
-              ? gCount > 0
-                ? `⚠️ 交戰反擊 (駐防 ${gCount}/${gMax})`
-                : '⚠️ 遭受攻擊!'
-              : !bldg.isConstructed
-              ? `🔨 建造中 (${Math.round(bldg.buildProgress * 100)}%)`
-              : bldg.activeTechId
-              ? '🔬 研發科技中'
+          const badgesEnabled = this.showOverheadBadges;
+          if (badge.visible !== badgesEnabled) badge.visible = badgesEnabled;
+          if (badgesEnabled) {
+  
+            const isUnderAttack =
+              !!((bldg as any).underAttackTimer && (bldg as any).underAttackTimer > 0) ||
+              !!((bldg as any).lastDamagedTime && performance.now() - (bldg as any).lastDamagedTime < 2600);
+            const progPct = bldg.isConstructed ? 100 : Math.floor((bldg.buildProgress * 100) / 5) * 5;
+            const hpBucket = Math.ceil((Math.max(0, bldg.hp) / Math.max(1, bldg.maxHp)) * 25);
+            const gCount = bldg.garrisonedUnitIds?.length || 0;
+            const gMax = getBuildingMaxGarrison(bldg);
+            const queueTag = bldg.activeTechId
+              ? `tech:${Math.floor((bldg.researchProgress || 0) * 10)}`
               : bldg.queue.length > 0
-              ? `🛡️ 訓練佇列 (${bldg.queue.length})`
+              ? `q:${bldg.queue.length}:${Math.floor(bldg.queueProgress * 10)}`
               : gCount > 0
-              ? `🛡️ 駐防庇護 (${gCount}/${gMax})`
-              : undefined;
-            updateBadgeSprite(
-              badge,
-              shortName,
-              icon,
-              `${Math.max(0, Math.round(bldg.hp))}/${bldg.maxHp}`,
-              Math.max(0, bldg.hp / Math.max(1, bldg.maxHp)),
-              hostile,
-              false,
-              statusText,
-              isUnderAttack
-            );
+              ? `g:${gCount}`
+              : 'idle';
+            const badgeSig = `${hpBucket}_${progPct}_${isUnderAttack ? 1 : 0}_${queueTag}`;
+            if ((bldg as any)._badgeSig !== badgeSig) {
+              (bldg as any)._badgeSig = badgeSig;
+              const hostile = this.isHostileToPlayer(bldg);
+              const pName = this.getParticipant(bldg.faction)?.name || '';
+              const prefix = this.isHumanControlled(bldg.faction)
+                ? ''
+                : this.isSpectatorMode || hostile
+                ? `${pName}·`
+                : '友軍·';
+              const shortName = `${prefix}${bldg.buildingDef.name.split(' ')[0]}`;
+              const bIcons: Record<string, string> = {
+                town_center: '🏛️',
+                house: '🏠',
+                barracks: '⚔️',
+                archery_range: '🏹',
+                farm: '🌾',
+                granary: '🌾',
+                lumber_camp: '🪵',
+                mining_camp: '⛏️',
+                dock: '⚓',
+                tower: '🗼',
+                castle: '🏰',
+                armory_forge: '⚒️',
+                spirit_shrine: '⛩️',
+                mana_well: '🔮',
+                ovoo_relay: '🗿',
+              };
+              const icon = bIcons[bldg.buildingType] || '🏛️';
+              const statusText = isUnderAttack
+                ? gCount > 0
+                  ? `⚠️ 交戰反擊 (駐防 ${gCount}/${gMax})`
+                  : '⚠️ 遭受攻擊!'
+                : !bldg.isConstructed
+                ? `🔨 建造中 (${Math.round(bldg.buildProgress * 100)}%)`
+                : bldg.activeTechId
+                ? '🔬 研發科技中'
+                : bldg.queue.length > 0
+                ? `🛡️ 訓練佇列 (${bldg.queue.length})`
+                : gCount > 0
+                ? `🛡️ 駐防庇護 (${gCount}/${gMax})`
+                : undefined;
+              updateBadgeSprite(
+                badge,
+                shortName,
+                icon,
+                `${Math.max(0, Math.round(bldg.hp))}/${bldg.maxHp}`,
+                Math.max(0, bldg.hp / Math.max(1, bldg.maxHp)),
+                hostile,
+                false,
+                statusText,
+                isUnderAttack
+              );
+            }
           }
         }
       }
