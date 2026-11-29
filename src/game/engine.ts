@@ -13147,15 +13147,15 @@ export class RtsEngine {
 
       let hasNearbyForge = false;
       let hasNearbyYamOvoo = false;
-      const buildingIndex = this.combatSpatialIndex;
-      if (buildingIndex) {
+      const spatialBuildingIndex = this.combatSpatialIndex;
+      if (spatialBuildingIndex) {
         // Production bonuses are local. Query nearby building cells once instead
         // of running two full building-roster .some() scans for every structure.
         const nearbyBuildings = queryCombatSpatialBuildings(
-          buildingIndex,
+          spatialBuildingIndex,
           bldg.x,
           bldg.z,
-          16 + buildingIndex.cellSize,
+          16 + spatialBuildingIndex.cellSize,
           this.buildingProximityCandidatesScratch,
         );
         for (const nearby of nearbyBuildings) {
