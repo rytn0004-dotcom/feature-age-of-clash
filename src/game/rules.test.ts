@@ -4620,6 +4620,40 @@ test('garrison shelter selection: nearest free shelter is deterministic and does
   assert.equal(selectNearestGarrisonShelter(Number.NaN, 0, survivingShelters), null);
 });
 
+test('garrison shelter selection: optional source order preserves Town Bell roster ties', async () => {
+  const { selectNearestGarrisonShelter } = await import('./rules');
+  const sourceOrdered = [
+    { id: 'z-first-in-roster', x: 0, z: 0, freeSlots: 1, order: 0 },
+    { id: 'a-second-in-roster', x: 0, z: 0, freeSlots: 1, order: 1 },
+  ];
+
+  assert.equal(selectNearestGarrisonShelter(0, 0, sourceOrdered)?.id, 'z-first-in-roster');
+  assert.equal(selectNearestGarrisonShelter(0, 0, [
+    { id: 'z-id-tie', x: 0, z: 0, freeSlots: 1 },
+    { id: 'a-id-tie', x: 0, z: 0, freeSlots: 1 },
+  ])?.id, 'a-id-tie');
+
+  sourceOrdered[0].freeSlots--;
+  assert.equal(selectNearestGarrisonShelter(0, 0, sourceOrdered)?.id, 'a-second-in-roster');
+});
+
+test('AI training building selection: least queue wins, source order breaks ties, ineligible buildings are skipped', async () => {
+  const { selectAiTrainingBuilding } = await import('./rules');
+  const buildings = [
+    { id: 'destroyed', hp: 0, isConstructed: true, queue: [], buildingDef: { trainableUnits: ['villager'] } },
+    { id: 'unfinished', hp: 100, isConstructed: false, queue: [], buildingDef: { trainableUnits: ['villager'] } },
+    { id: 'wrong-unit', hp: 100, isConstructed: true, queue: [], buildingDef: { trainableUnits: ['archer'] } },
+    { id: 'queue-full', hp: 100, isConstructed: true, queue: ['a', 'b', 'c'], buildingDef: { trainableUnits: ['villager'] } },
+    { id: 'first-empty', hp: 100, isConstructed: true, queue: [], buildingDef: { trainableUnits: ['villager'] } },
+    { id: 'second-empty', hp: 100, isConstructed: true, queue: [], buildingDef: { trainableUnits: ['villager'] } },
+    { id: 'one-queued', hp: 100, isConstructed: true, queue: ['a'], buildingDef: { trainableUnits: ['villager'] } },
+  ];
+
+  assert.equal(selectAiTrainingBuilding(buildings, 'villager')?.id, 'first-empty');
+  assert.equal(selectAiTrainingBuilding(buildings, 'villager', 0), null);
+  assert.equal(selectAiTrainingBuilding(buildings, 'unknown'), null);
+});
+
 test('combat formations widen their lateral spacing for larger armies', async () => {
   const { layoutCombatFormation } = await import('./rules');
   const makeUnits = (count: number) =>

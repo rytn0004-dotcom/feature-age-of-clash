@@ -191,6 +191,7 @@ import {
   countPendingGarrisonReservationsByBuilding,
   getAvailableGarrisonSlots,
   selectNearestGarrisonShelter,
+  selectAiTrainingBuilding,
   resolveAiKnightUnitId,
   selectSiegeEscortAssignments,
   FIELD_RAM_COST,
@@ -514,6 +515,15 @@ interface AiEconomyFlowState {
   netRates: Partial<Record<ResourceType, number>>;
 }
 
+interface RuntimeGarrisonShelterCandidate {
+  id: string;
+  x: number;
+  z: number;
+  bldg: BuildingEntity;
+  freeSlots: number;
+  order?: number;
+}
+
 const AI_ECONOMY_FLOW_SAMPLE_INTERVAL_SECONDS = 12;
 const AI_WORKER_REBALANCE_INTERVAL_SECONDS = 6;
 /** Recheck resource-node relocation periodically, including when no safe replacement exists. */
@@ -583,6 +593,12 @@ export class RtsEngine {
   /** Round-robin cursor prevents one unreachable gatherer from starving later candidates. */
   private aiWorkerRebalanceCursorByFaction = new Map<string, number>();
   private aiPendingGarrisonReservationsScratch = new Map<string, number>();
+  /** Shared, pooled shelter candidates for synchronous AI retreats and Town Bell evacuation. */
+  private garrisonShelterCandidatePool: RuntimeGarrisonShelterCandidate[] = [];
+  private garrisonShelterCandidatesScratch: RuntimeGarrisonShelterCandidate[] = [];
+  /** Only workers ordered by the Town Bell are recalled when the bell is toggled off. */
+  private townBellEvacuationWorkerIdsByFaction = new Map<string, Set<string>>();
+  private townBellWorkerScratch: UnitEntity[] = [];
   private aiFactionUnitRosterScratch = createAiFactionUnitRosterScratch<UnitEntity>();
   private aiFactionBuildingRosterScratch = createAiFactionBuildingRosterScratch<BuildingEntity>();
   private aiNodeRelocationReadyAt = new Map<string, number>();
@@ -1714,6 +1730,11 @@ export class RtsEngine {
     this.aiWorkerRebalanceCursorByFaction.clear();
     this.aiNodeRelocationReadyAt.clear();
     this.aiCampPlacementReadyAt.clear();
+    this.aiPendingGarrisonReservationsScratch.clear();
+    this.garrisonShelterCandidatesScratch.length = 0;
+    this.garrisonShelterCandidatePool.length = 0;
+    this.townBellEvacuationWorkerIdsByFaction.clear();
+    this.townBellWorkerScratch.length = 0;
     this.cancelPlacement();
     if (mapPreset) this.mapPreset = mapPreset;
     if (resourceRichness) this.resourceRichness = resourceRichness;
@@ -5229,7 +5250,7 @@ export class RtsEngine {
     const bldg = this.getBuildingById(buildingId);
     if (!bldg || !bldg.garrisonedUnitIds || bldg.garrisonedUnitIds.length === 0) return 0;
 
-    const ids = [...bldg.garrisonedUnitIds];
+    const ids = bldg.garrisonedUnitIds;
     bldg.garrisonedUnitIds = [];
     let released = 0;
 
@@ -5255,84 +5276,217 @@ export class RtsEngine {
     if (!tc || !tc.isConstructed || tc.hp <= 0) return 'none';
     const faction = tc.faction;
 
-    // If friendly buildings already shelter workers, clicking Town Bell releases them back to work
-    const sheltersWithWorkers = this.buildings.filter(
-      (b) =>
-        b.faction === faction &&
-        b.hp > 0 &&
-        b.isConstructed &&
-        (b.garrisonedUnitIds || []).some((uid) => {
-          const u = this.getUnitById(uid);
-          return !!u && u.hp > 0 && u.unitDef.category === 'worker';
-        })
-    );
-
-    if (sheltersWithWorkers.length > 0) {
-      let totalReleased = 0;
-      sheltersWithWorkers.forEach((b) => {
-        totalReleased += this.ungarrisonAll(b.id);
-      });
-      // Put idle released workers back on closest nearby resource so economy resumes smoothly
-      this.units
-        .filter((u) => u.faction === faction && u.hp > 0 && !u.garrisonedInBuildingId && u.unitDef.category === 'worker' && u.state === 'idle')
-        .forEach((w) => {
-          const n = findClosestResourceNode(w.x, w.z, this.resourceNodes, undefined, 26);
-          if (n) {
-            const meta = this.getResourceDisplayMeta(n);
-            w.targetResourceNodeId = n.id;
-            w.state = 'gathering';
-            w.currentActionText = `${meta.icon} 復工${meta.action}`;
-          }
-        });
-      if (totalReleased > 0 && this.isHumanControlled(faction)) {
-        this.addFloatingText(tc.x, 3.4, tc.z, `🔔 解除避難：${totalReleased} 名村民復工`, '#4ade80');
+    // Treat both sheltered workers and workers dispatched by the previous bell
+    // click as an active evacuation, so a quick second click reliably recalls them.
+    let hasShelteredWorkers = false;
+    for (const building of this.buildings) {
+      if (building.faction !== faction || building.hp <= 0 || !building.isConstructed) continue;
+      const occupants = building.garrisonedUnitIds;
+      if (!occupants?.length) continue;
+      for (const unitId of occupants) {
+        const unit = this.getUnitById(unitId);
+        if (unit && unit.hp > 0 && unit.unitDef.category === 'worker') {
+          hasShelteredWorkers = true;
+          break;
+        }
       }
-      return totalReleased > 0 ? 'ungarrisoned' : 'none';
+      if (hasShelteredWorkers) break;
     }
 
-    // Order nearby workers into nearest open friendly shelter (TC, Special Building, Castle, Tower)
-    const shelters = this.buildings
-      .filter((b) => b.faction === faction && b.isConstructed && b.hp > 0 && getBuildingMaxGarrison(b) > 0)
-      .map((b) => ({
-        bldg: b,
-        freeSlots: Math.max(0, getBuildingMaxGarrison(b) - (b.garrisonedUnitIds?.length || 0)),
-      }))
-      .filter((s) => s.freeSlots > 0);
+    const evacuationWorkerIds = this.townBellEvacuationWorkerIdsByFaction.get(faction);
+    if (evacuationWorkerIds || hasShelteredWorkers) {
+      this.townBellEvacuationWorkerIdsByFaction.delete(faction);
+      let totalReleased = 0;
+
+      // Preserve the established behavior: recall all occupants from friendly
+      // shelters that currently contain workers, not only the Town Bell's workers.
+      for (const building of this.buildings) {
+        if (building.faction !== faction || !building.garrisonedUnitIds?.length) continue;
+        let containsWorker = false;
+        for (const unitId of building.garrisonedUnitIds) {
+          const unit = this.getUnitById(unitId);
+          if (unit && unit.hp > 0 && unit.unitDef.category === 'worker') {
+            containsWorker = true;
+            break;
+          }
+        }
+        if (containsWorker) totalReleased += this.ungarrisonAll(building.id);
+      }
+
+      // Cancel only the still-travelling workers that this Town Bell ordered.
+      let recalledInTransit = 0;
+      if (evacuationWorkerIds) {
+        for (const unitId of evacuationWorkerIds) {
+          const worker = this.getUnitById(unitId);
+          if (
+            !worker ||
+            worker.hp <= 0 ||
+            worker.garrisonedInBuildingId ||
+            worker.state !== 'garrisoning' ||
+            !worker.targetGarrisonBuildingId
+          ) continue;
+
+          worker.targetGarrisonBuildingId = undefined;
+          worker.targetEntityId = undefined;
+          worker.targetResourceNodeId = undefined;
+          worker.targetBuildingId = undefined;
+          worker.commandQueue = undefined;
+          worker.queuedGatherStopAfterDeposit = false;
+          worker.attackMoveGoal = null;
+          worker.wallPatrolRoute = undefined;
+          worker.wallPatrolIndex = undefined;
+          worker.waypoints = undefined;
+          worker.pathGoal = undefined;
+          worker.pathCooldown = 0;
+          worker.pathRecoveryCooldown = 0;
+          worker.targetX = undefined;
+          worker.targetZ = undefined;
+          worker.velocity.x = 0;
+          worker.velocity.z = 0;
+          worker.state = 'idle';
+          worker.currentActionText = '🚶 取消緊急避難';
+          recalledInTransit++;
+        }
+      }
+
+      // Put idle released workers back on their closest nearby resource.
+      for (const worker of this.units) {
+        if (
+          worker.faction !== faction ||
+          worker.hp <= 0 ||
+          worker.garrisonedInBuildingId ||
+          worker.unitDef.category !== 'worker' ||
+          worker.state !== 'idle'
+        ) continue;
+
+        const node = findClosestResourceNode(worker.x, worker.z, this.resourceNodes, undefined, 26);
+        if (node) {
+          const meta = this.getResourceDisplayMeta(node);
+          worker.targetResourceNodeId = node.id;
+          worker.state = 'gathering';
+          worker.currentActionText = \`\${meta.icon} 復工\${meta.action}\`;
+        }
+      }
+
+      const totalRecalled = totalReleased + recalledInTransit;
+      if (totalRecalled > 0 && this.isHumanControlled(faction)) {
+        if (recalledInTransit > 0 && totalReleased === 0) sound.playGarrison();
+        this.addFloatingText(tc.x, 3.4, tc.z, \`🔔 解除避難：\${totalRecalled} 名村民復工\`, '#4ade80');
+        if (recalledInTransit > 0) this.onSelectionChange?.();
+      }
+      return totalRecalled > 0 ? 'ungarrisoned' : 'none';
+    }
+
+    // Count incoming orders as occupied capacity. This prevents rapid repeated
+    // orders from overbooking a tower before the first villagers arrive.
+    const pendingByBuilding = countPendingGarrisonReservationsByBuilding(
+      faction,
+      this.units,
+      this.aiPendingGarrisonReservationsScratch,
+    );
+    const shelters = this.garrisonShelterCandidatesScratch;
+    shelters.length = 0;
+    let candidateIndex = 0;
+
+    for (let buildingIndex = 0; buildingIndex < this.buildings.length; buildingIndex++) {
+      const building = this.buildings[buildingIndex];
+      if (
+        building.faction !== faction ||
+        building.hp <= 0 ||
+        !building.isConstructed
+      ) continue;
+
+      const maxCapacity = getBuildingMaxGarrison(building);
+      if (maxCapacity <= 0) continue;
+      const freeSlots = getAvailableGarrisonSlots(
+        maxCapacity,
+        building.garrisonedUnitIds?.length || 0,
+        pendingByBuilding.get(building.id) || 0,
+      );
+      if (freeSlots <= 0) continue;
+
+      let candidate = this.garrisonShelterCandidatePool[candidateIndex];
+      if (!candidate) {
+        candidate = {
+          id: building.id,
+          x: building.x,
+          z: building.z,
+          bldg: building,
+          freeSlots,
+          order: buildingIndex,
+        };
+        this.garrisonShelterCandidatePool.push(candidate);
+      }
+      candidate.id = building.id;
+      candidate.x = building.x;
+      candidate.z = building.z;
+      candidate.bldg = building;
+      candidate.freeSlots = freeSlots;
+      candidate.order = buildingIndex;
+      shelters.push(candidate);
+      candidateIndex++;
+    }
 
     if (shelters.length === 0) return 'none';
 
-    const nearbyWorkers = this.units.filter(
-      (u) =>
-        u.faction === faction &&
-        u.hp > 0 &&
-        !u.garrisonedInBuildingId &&
-        u.unitDef.category === 'worker' &&
-        getDistance(tc.x, tc.z, u.x, u.z) <= 28
-    );
-    if (nearbyWorkers.length === 0) return 'none';
+    const nearbyWorkers = this.townBellWorkerScratch;
+    nearbyWorkers.length = 0;
+    for (const worker of this.units) {
+      if (
+        worker.faction !== faction ||
+        worker.hp <= 0 ||
+        worker.garrisonedInBuildingId ||
+        worker.unitDef.category !== 'worker' ||
+        worker.state === 'garrisoning' ||
+        worker.targetGarrisonBuildingId ||
+        getDistance(tc.x, tc.z, worker.x, worker.z) > 28
+      ) continue;
+      nearbyWorkers.push(worker);
+    }
 
+    if (nearbyWorkers.length === 0) {
+      shelters.length = 0;
+      return 'none';
+    }
+
+    const orderedWorkerIds = new Set<string>();
     let ordered = 0;
-    for (const w of nearbyWorkers) {
-      const open = shelters
-        .filter((s) => s.freeSlots > 0)
-        .sort((a, b) => getDistance(w.x, w.z, a.bldg.x, a.bldg.z) - getDistance(w.x, w.z, b.bldg.x, b.bldg.z))[0];
-      if (!open) break;
-      open.freeSlots--;
-      w.targetGarrisonBuildingId = open.bldg.id;
-      w.targetEntityId = undefined;
-      w.targetResourceNodeId = undefined;
-      w.targetBuildingId = undefined;
-      w.waypoints = undefined;
-      w.pathGoal = undefined;
-      w.state = 'garrisoning';
-      w.currentActionText = `🔔 緊急避難前往${open.bldg.buildingDef.name.split(' ')[0]}`;
+    for (const worker of nearbyWorkers) {
+      const shelter = selectNearestGarrisonShelter(worker.x, worker.z, shelters);
+      if (!shelter) break;
+      shelter.freeSlots--;
+      orderedWorkerIds.add(worker.id);
+
+      // Clear stale work/combat/path commands so evacuation takes immediate priority.
+      worker.commandQueue = undefined;
+      worker.queuedGatherStopAfterDeposit = false;
+      worker.targetGarrisonBuildingId = shelter.bldg.id;
+      worker.targetEntityId = undefined;
+      worker.targetResourceNodeId = undefined;
+      worker.targetBuildingId = undefined;
+      worker.attackMoveGoal = null;
+      worker.wallPatrolRoute = undefined;
+      worker.wallPatrolIndex = undefined;
+      worker.waypoints = undefined;
+      worker.pathGoal = undefined;
+      worker.pathCooldown = 0;
+      worker.pathRecoveryCooldown = 0;
+      worker.targetX = undefined;
+      worker.targetZ = undefined;
+      worker.state = 'garrisoning';
+      worker.currentActionText = \`🔔 緊急避難前往\${shelter.bldg.buildingDef.name.split(' ')[0]}\`;
       ordered++;
     }
 
-    if (ordered > 0 && this.isHumanControlled(faction)) {
-      sound.playGarrison();
-      this.addFloatingText(tc.x, 3.4, tc.z, `🔔 鳴鐘避難：${ordered} 名村民進入掩體`, '#fbbf24');
-      this.onSelectionChange?.();
+    nearbyWorkers.length = 0;
+    shelters.length = 0;
+    if (ordered > 0) {
+      this.townBellEvacuationWorkerIdsByFaction.set(faction, orderedWorkerIds);
+      if (this.isHumanControlled(faction)) {
+        sound.playGarrison();
+        this.addFloatingText(tc.x, 3.4, tc.z, \`🔔 鳴鐘避難：\${ordered} 名村民進入掩體\`, '#fbbf24');
+        this.onSelectionChange?.();
+      }
     }
     return ordered > 0 ? 'garrisoned' : 'none';
   }
@@ -14465,8 +14619,10 @@ export class RtsEngine {
           if (unit.unitDefId === 'mongol_keshik') keshikCount++;
         }
         for (const building of aiBuildings) {
-          lancerCount += building.queue.filter((queuedUnitId) => queuedUnitId === 'mongol_lancer').length;
-          keshikCount += building.queue.filter((queuedUnitId) => queuedUnitId === 'mongol_keshik').length;
+          for (const queuedUnitId of building.queue) {
+            if (queuedUnitId === 'mongol_lancer') lancerCount++;
+            else if (queuedUnitId === 'mongol_keshik') keshikCount++;
+          }
         }
         unitDefId = shouldTrainMongolLancer(lancerCount, keshikCount) ? 'mongol_lancer' : 'mongol_keshik';
       } else {
@@ -14484,20 +14640,8 @@ export class RtsEngine {
     const uDef = this.findUnitDef(unitDefId, aiId);
     if (!uDef || (uDef.requiredAge && aiAge < uDef.requiredAge)) return false;
 
-    const candidates = aiBuildings
-      .filter(
-        (b) =>
-          b.isConstructed &&
-          b.hp > 0 &&
-          b.queue.length < 3 &&
-          b.buildingDef.trainableUnits.includes(unitDefId)
-      )
-      .sort((a, b) => a.queue.length - b.queue.length);
-
-    if (candidates.length > 0) {
-      return this.trainUnit(candidates[0].id, unitDefId);
-    }
-    return false;
+    const candidate = selectAiTrainingBuilding(aiBuildings, unitDefId, 3);
+    return candidate ? this.trainUnit(candidate.id, unitDefId) : false;
   }
 
   private getAiUnitGroupsByFaction(): Map<string, UnitEntity[]> {
@@ -14609,13 +14753,8 @@ export class RtsEngine {
       // Lazily build one shared shelter-capacity pool for every retreat policy
       // in this AI decision. Pending garrison reservations are counted once
       // across the faction roster, then each assignment decrements freeSlots.
-      const aiShelterCandidates: Array<{
-        id: string;
-        x: number;
-        z: number;
-        bldg: BuildingEntity;
-        freeSlots: number;
-      }> = [];
+      const aiShelterCandidates = this.garrisonShelterCandidatesScratch;
+      aiShelterCandidates.length = 0;
       let aiShelterCandidatesReady = false;
       const getAiShelterCandidates = () => {
         if (aiShelterCandidatesReady) return aiShelterCandidates;
@@ -14625,6 +14764,7 @@ export class RtsEngine {
           aiUnits,
           this.aiPendingGarrisonReservationsScratch,
         );
+        let candidateIndex = 0;
 
         for (const building of aiBuildings) {
           if (
@@ -14639,13 +14779,26 @@ export class RtsEngine {
             pendingByBuilding.get(building.id) || 0,
           );
           if (freeSlots <= 0) continue;
-          aiShelterCandidates.push({
-            id: building.id,
-            x: building.x,
-            z: building.z,
-            bldg: building,
-            freeSlots,
-          });
+
+          let candidate = this.garrisonShelterCandidatePool[candidateIndex];
+          if (!candidate) {
+            candidate = {
+              id: building.id,
+              x: building.x,
+              z: building.z,
+              bldg: building,
+              freeSlots,
+            };
+            this.garrisonShelterCandidatePool.push(candidate);
+          }
+          candidate.id = building.id;
+          candidate.x = building.x;
+          candidate.z = building.z;
+          candidate.bldg = building;
+          candidate.freeSlots = freeSlots;
+          candidate.order = undefined;
+          aiShelterCandidates.push(candidate);
+          candidateIndex++;
         }
         return aiShelterCandidates;
       };
@@ -17067,6 +17220,7 @@ export class RtsEngine {
   }
 
   public destroy() {
+    if (this.isDestroyed) return;
     this.isDestroyed = true;
     this.clearPendingConstructionCancellations();
     this.activeConstructionWorkerCountByBuilding.clear();
@@ -17086,6 +17240,11 @@ export class RtsEngine {
     this.wallEndpointIndexFaction = null;
     this.moraleShockQueryScratch.length = 0;
     this.moraleRoutQueryScratch.length = 0;
+    this.townBellEvacuationWorkerIdsByFaction.clear();
+    this.townBellWorkerScratch.length = 0;
+    this.garrisonShelterCandidatesScratch.length = 0;
+    this.garrisonShelterCandidatePool.length = 0;
+    this.aiPendingGarrisonReservationsScratch.clear();
     this.aiDecisionFactionIds.length = 0;
     this.aiDecisionSchedulerState.accumulatorSeconds = 0;
     this.aiDecisionSchedulerState.cursor = 0;
@@ -17105,7 +17264,6 @@ export class RtsEngine {
     });
     this.groundZones = [];
     cancelAnimationFrame(this.frameId);
-    clearTimeout(this.frameId);
     this.cleanupWindowListeners.forEach((fn) => fn());
     this.cleanupWindowListeners = [];
     this.performanceOverlay?.remove();

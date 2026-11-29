@@ -232,6 +232,8 @@ export interface GarrisonShelterCandidate {
   x: number;
   z: number;
   freeSlots: number;
+  /** Optional source order used by the player Town Bell to preserve roster-order ties. */
+  order?: number;
 }
 
 /** Select the nearest available shelter in linear time, with stable ID tie-breaking. */
@@ -257,10 +259,13 @@ export function selectNearestGarrisonShelter<T extends GarrisonShelterCandidate>
     const distanceSq = dx * dx + dz * dz;
     if (!Number.isFinite(distanceSq)) continue;
 
-    if (
-      distanceSq < bestDistanceSq ||
-      (distanceSq === bestDistanceSq && (!best || candidate.id < best.id))
-    ) {
+    const candidateOrder = Number.isFinite(candidate.order) ? candidate.order : undefined;
+    const bestOrder = best && Number.isFinite(best.order) ? best.order : undefined;
+    const winsTie = candidateOrder !== undefined && bestOrder !== undefined
+      ? candidateOrder < bestOrder
+      : !best || candidate.id < best.id;
+
+    if (distanceSq < bestDistanceSq || (distanceSq === bestDistanceSq && winsTie)) {
       best = candidate;
       bestDistanceSq = distanceSq;
     }
@@ -1172,6 +1177,56 @@ export function shouldAiDeferOptionalMilitaryProduction(input: {
  */
 export function isAiMilitaryArmyUnit(unitDefId: string, category: string): boolean {
   return category !== 'worker' && unitDefId !== 'transport_boat';
+}
+
+/**
+ * Selects the least-loaded eligible production building without allocating a
+ * filtered candidate array or sorting it. Strictly-smaller replacement keeps
+ * the source roster's stable order when queue lengths tie.
+ */
+export interface AiTrainingBuildingCandidate {
+  id: string;
+  hp: number;
+  isConstructed: boolean;
+  queue: readonly unknown[];
+  buildingDef: { trainableUnits: readonly string[] };
+}
+
+export function selectAiTrainingBuilding<T extends AiTrainingBuildingCandidate>(
+  buildings: readonly T[],
+  unitDefId: string,
+  maxQueueLength = 3,
+): T | null {
+  const queueLimit = Number.isFinite(maxQueueLength)
+    ? Math.max(0, Math.floor(maxQueueLength))
+    : 3;
+  if (!unitDefId || queueLimit <= 0) return null;
+
+  let best: T | null = null;
+  let bestQueueLength = Number.POSITIVE_INFINITY;
+
+  for (const building of buildings) {
+    if (
+      !Number.isFinite(building.hp) ||
+      building.hp <= 0 ||
+      !building.isConstructed ||
+      !Array.isArray(building.queue)
+    ) continue;
+
+    const queueLength = building.queue.length;
+    if (
+      !Number.isSafeInteger(queueLength) ||
+      queueLength < 0 ||
+      queueLength >= queueLimit ||
+      queueLength >= bestQueueLength ||
+      !building.buildingDef.trainableUnits.includes(unitDefId)
+    ) continue;
+
+    best = building;
+    bestQueueLength = queueLength;
+  }
+
+  return best;
 }
 
 /**
