@@ -135,7 +135,7 @@ async function main() {
       }, sessionId);
 
       const initial = await waitFor(async () => {
-        const value = await evaluate("(() => { const e = window.__rtsEngine; if (!e || !e.battleStressInfo || e.gameState !== 'playing') return null; return { state: document.body.dataset.state, units: e.units.length, stress: e.battleStressInfo.unitCount, ai: e.participants.filter(p => p.controller === 'ai').length, factions: e.participants.length, seed: e.battleStressInfo.seed, map: e.battleStressInfo.mapPreset }; })()");
+        const value = await evaluate("(() => { const e = window.__rtsEngine; if (!e || !e.battleStressInfo || e.gameState !== 'playing') return null; return { state: document.body.dataset.state, units: e.units.length, stress: e.battleStressInfo.unitCount, ai: e.participants.filter(p => p.controller === 'ai').length, factions: e.participants.length, seed: e.battleStressInfo.seed, map: e.battleStressInfo.mapPreset, participants: e.participants.map(p => ({ id: p.id, controller: p.controller, civilization: p.civilization ?? null, aiPersonality: p.aiPersonality ?? null })) }; })()");
         return value && value.stress === count ? value : null;
       }, 120000, count + "-unit deterministic setup");
 
@@ -145,6 +145,12 @@ async function main() {
       assert.equal(initial.factions, 4, "Expected four factions.");
       assert.equal(initial.seed, seed);
       assert.equal(initial.map, map);
+      assert.deepEqual(initial.participants, [
+        { id: "stress_medieval", controller: "ai", civilization: "medieval", aiPersonality: "easy" },
+        { id: "stress_anime", controller: "ai", civilization: "anime", aiPersonality: "standard" },
+        { id: "stress_fantasy", controller: "ai", civilization: "fantasy", aiPersonality: "hard" },
+        { id: "stress_medieval_elite", controller: "ai", civilization: "medieval", aiPersonality: "defensive" },
+      ], "The stress fixture must retain its four deterministic AI civilization/personality assignments.");
 
       // Seed a bounded set of temporary buffs so the stress scenario exercises the
       // live buff-ring batch instead of passing with an empty (zero-instance) batch.
@@ -489,6 +495,25 @@ async function main() {
       assert.ok(telemetry.aiHeartbeat > 0, "AI decision heartbeat did not advance during the browser battle.");
       assert.ok(telemetry.aStarSearches > 0, "No A* path searches were captured in the stress scenario.");
       assert.ok(telemetry.aStarAiSearches > 0, "No AI-owned A* path searches were captured in the stress scenario.");
+      for (const key of [
+        "aiDecisionSamples", "aiDecisionAccumulatorSeconds", "aStarAiEmptyPaths",
+        "aliveUnits", "aiAliveUnits", "aiStalledUnits", "aiPathRecoveryCount", "aiMaxStuckSeconds",
+        "aiIdleUnits", "aiMovingUnits", "aiAttackingUnits", "aiGatheringUnits", "aiReturningUnits",
+        "aiBuildingUnits", "aiAssemblingUnits", "aiGarrisoningUnits", "aiQueuedUnits", "aiResearchingBuildings",
+        "projectileCount", "activeParticles", "particleCapacity", "pixelRatio", "qualityLevel",
+        "stressUnitCount", "stressSeed", "gameDurationSeconds", "gameSpeed",
+        "participantCount", "aiParticipantCount", "viewportWidth", "viewportHeight",
+      ]) {
+        assert.ok(Number.isFinite(telemetry[key]), "Missing/invalid runtime diagnostic: " + key);
+      }
+      assert.equal(telemetry.stressUnitCount, count, "F3 telemetry unit count does not match the requested scale.");
+      assert.equal(telemetry.stressSeed, seed, "F3 telemetry seed differs from the deterministic setup.");
+      assert.equal(telemetry.mapPreset, map, "F3 telemetry map differs from the deterministic setup.");
+      assert.equal(telemetry.gameState, "playing", "F3 telemetry no longer reports a live match.");
+      assert.equal(telemetry.participantCount, 4, "F3 telemetry must report four participants.");
+      assert.equal(telemetry.aiParticipantCount, 4, "F3 telemetry must report four AI participants.");
+      assert.ok(telemetry.aiAliveUnits <= telemetry.aliveUnits, "AI living-unit count exceeds total living units.");
+      assert.ok(telemetry.pixelRatio > 0, "Renderer pixel ratio must be positive.");
       assert.equal(exceptions.length, 0, "Uncaught browser exceptions: " + exceptions.join("; "));
 
       const wallPlacement = await evaluate(`
