@@ -619,6 +619,8 @@ export class RtsEngine {
   private combatUnitOrderById = new Map<string, number>();
   /** Reused nearby hostile candidates for tower / castle defensive volleys. */
   private buildingDefenseTargetsScratch: UnitEntity[] = [];
+  /** Reused neighboring building candidates for production-speed aura checks. */
+  private buildingProximityCandidatesScratch: BuildingEntity[] = [];
   /** Reused aura candidate/result buffers; includes sheltered units without scanning the full roster. */
   private buildingAuraUnitsScratch: UnitEntity[] = [];
   private buildingAuraUnitCandidatesScratch: UnitEntity[] = [];
@@ -13143,23 +13145,35 @@ export class RtsEngine {
         }
       }
 
-      const hasNearbyForge =
-        bldg.buildingType !== 'armory_forge' &&
-        this.buildings.some(
-          (f) =>
-            f.faction === bldg.faction &&
-            f.isConstructed &&
-            f.buildingType === 'armory_forge' &&
-            getDistance(bldg.x, bldg.z, f.x, f.z) <= 16
+      let hasNearbyForge = false;
+      let hasNearbyYamOvoo = false;
+      const buildingIndex = this.combatSpatialIndex;
+      if (buildingIndex) {
+        // Production bonuses are local. Query nearby building cells once instead
+        // of running two full building-roster .some() scans for every structure.
+        const nearbyBuildings = queryCombatSpatialBuildings(
+          buildingIndex,
+          bldg.x,
+          bldg.z,
+          16 + buildingIndex.cellSize,
+          this.buildingProximityCandidatesScratch,
         );
-      const hasNearbyYamOvoo =
-        bldg.buildingType !== 'ovoo_relay' &&
-        this.buildings.some(
-          (f) =>
-            f.faction === bldg.faction && f.isConstructed &&
-            f.buildingType === 'ovoo_relay' && f.ovooMode !== 'sacred_extraction' &&
-            getDistance(bldg.x, bldg.z, f.x, f.z) <= 16
-        );
+        for (const nearby of nearbyBuildings) {
+          if (nearby.faction !== bldg.faction || !nearby.isConstructed) continue;
+          if (getDistance(bldg.x, bldg.z, nearby.x, nearby.z) > 16) continue;
+          if (bldg.buildingType !== 'armory_forge' && nearby.buildingType === 'armory_forge') {
+            hasNearbyForge = true;
+          }
+          if (
+            bldg.buildingType !== 'ovoo_relay' &&
+            nearby.buildingType === 'ovoo_relay' &&
+            nearby.ovooMode !== 'sacred_extraction'
+          ) {
+            hasNearbyYamOvoo = true;
+          }
+          if (hasNearbyForge && hasNearbyYamOvoo) break;
+        }
+      }
       const speedBonusMult = getCappedProductionSpeedMultiplier(hasNearbyForge || hasNearbyYamOvoo ? 1.25 : 1.0);
 
       // Active Civilization Tech Research Progress
