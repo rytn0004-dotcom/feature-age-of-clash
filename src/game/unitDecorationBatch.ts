@@ -175,3 +175,9 @@ export function updateUnitRoleMarkerTransformSnapshot(
 
   return changed;
 }
+
+
+/** The same composed-transform cache is also used by buff-ring child meshes. */
+export type UnitVisualChildTransformSource = UnitRoleMarkerTransformSource;
+export const createUnitVisualChildTransformSnapshot = createUnitRoleMarkerTransformSnapshot;
+export const updateUnitVisualChildTransformSnapshot = updateUnitRoleMarkerTransformSnapshot;

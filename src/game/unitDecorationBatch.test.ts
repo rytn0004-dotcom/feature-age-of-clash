@@ -182,3 +182,38 @@ test('role marker transform cache: marker-local transform invalidates independen
   assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), true);
   assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), false);
 });
+
+
+import {
+  createUnitVisualChildTransformSnapshot,
+  updateUnitVisualChildTransformSnapshot,
+} from './unitDecorationBatch';
+
+test('buff ring transform cache: stationary instances skip duplicate world-matrix uploads', () => {
+  const snapshot = createUnitVisualChildTransformSnapshot();
+  const root = makeTransform();
+  const buffRing = makeTransform();
+  buffRing.position.y = 0.04;
+  buffRing.scale.x = 0.9;
+  buffRing.scale.y = 0.9;
+  buffRing.scale.z = 0.9;
+
+  assert.equal(updateUnitVisualChildTransformSnapshot(snapshot, root, buffRing), true);
+  assert.equal(updateUnitVisualChildTransformSnapshot(snapshot, root, buffRing), false);
+});
+
+test('buff ring transform cache: unit movement and temporary ring changes invalidate the matrix', () => {
+  const snapshot = createUnitVisualChildTransformSnapshot();
+  const root = makeTransform();
+  const buffRing = makeTransform();
+  updateUnitVisualChildTransformSnapshot(snapshot, root, buffRing);
+
+  root.position.z += 2;
+  assert.equal(updateUnitVisualChildTransformSnapshot(snapshot, root, buffRing), true);
+  assert.equal(updateUnitVisualChildTransformSnapshot(snapshot, root, buffRing), false);
+
+  buffRing.scale.x = 1.1;
+  assert.equal(updateUnitVisualChildTransformSnapshot(snapshot, root, buffRing), true);
+  buffRing.position.y = 0.06;
+  assert.equal(updateUnitVisualChildTransformSnapshot(snapshot, root, buffRing), true);
+});

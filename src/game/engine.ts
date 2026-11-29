@@ -13,6 +13,8 @@ import {
   updateUnitDecorationInstanceSnapshot,
   createUnitRoleMarkerTransformSnapshot,
   updateUnitRoleMarkerTransformSnapshot,
+  createUnitVisualChildTransformSnapshot,
+  updateUnitVisualChildTransformSnapshot,
   UNIT_DECORATION_SHADOW_MATRIX_DIRTY,
   UNIT_DECORATION_RING_MATRIX_DIRTY,
   UNIT_DECORATION_RING_COLOR_DIRTY,
@@ -880,6 +882,9 @@ export class RtsEngine {
   private unitRoleCrestMatrixDirty = false;
   private unitRoleSiegeMatrixDirty = false;
   private unitBuffRingInstanceCursor = 0;
+  /** Active buff-ring slots reuse unchanged child transform matrices between ticks. */
+  private unitBuffRingTransformSnapshots: Float64Array[] = [];
+  private unitBuffRingMatrixDirty = false;
   private buildingMeshes = new Map<string, THREE.Group>();
   /** Building meshes with animated flags/crystals only; static buildings are omitted from the per-tick animation pass. */
   private animatedBuildingMeshes = new Set<THREE.Group>();
@@ -1853,6 +1858,8 @@ export class RtsEngine {
     this.unitRoleSiegeTransformSnapshots.length = 0;
     this.unitRoleCrestMatrixDirty = false;
     this.unitRoleSiegeMatrixDirty = false;
+    this.unitBuffRingTransformSnapshots.length = 0;
+    this.unitBuffRingMatrixDirty = false;
     this.buildingMeshes.clear();
     this.animatedBuildingMeshes.clear();
     this.ageEvolutionTransitionMeshes.clear();
@@ -2658,28 +2665,45 @@ export class RtsEngine {
     return refreshedWorldMatrix;
   }
 
-  private writeUnitBuffRingInstance(mesh: THREE.Group, worldMatrixReady = false): void {
+  private writeUnitBuffRingInstance(mesh: THREE.Group, worldMatrixReady = false): boolean {
     const buffRing = mesh.userData.unitBuffRingMesh as THREE.Mesh | undefined;
-    if (!buffRing) return;
+    if (!buffRing) return false;
 
     const shouldShow = buffRing.userData.batchVisible === true;
     if (!buffRing.userData.instancedBatch || !this.unitBuffRingBatch) {
       buffRing.visible = shouldShow;
-      return;
+      return false;
     }
     if (!shouldShow) {
       buffRing.visible = false;
-      return;
-    }
-    if (this.unitBuffRingInstanceCursor >= this.unitBuffRingBatch.instanceMatrix.count) {
-      buffRing.visible = true;
-      return;
+      return false;
     }
 
-    if (!worldMatrixReady) mesh.updateMatrixWorld(true);
-    this.unitBuffRingBatch.setMatrixAt(this.unitBuffRingInstanceCursor, buffRing.matrixWorld);
+    const cursor = this.unitBuffRingInstanceCursor;
+    if (cursor >= this.unitBuffRingBatch.instanceMatrix.count) {
+      buffRing.visible = true;
+      return false;
+    }
+
+    let snapshot = this.unitBuffRingTransformSnapshots[cursor];
+    if (!snapshot) {
+      snapshot = createUnitVisualChildTransformSnapshot();
+      this.unitBuffRingTransformSnapshots[cursor] = snapshot;
+    }
+    const transformChanged = updateUnitVisualChildTransformSnapshot(snapshot, mesh, buffRing);
+    let refreshedWorldMatrix = false;
+    if (transformChanged) {
+      if (!worldMatrixReady) {
+        mesh.updateMatrixWorld(true);
+        refreshedWorldMatrix = true;
+      }
+      this.unitBuffRingBatch.setMatrixAt(cursor, buffRing.matrixWorld);
+      this.unitBuffRingMatrixDirty = true;
+    }
+
     this.unitBuffRingInstanceCursor++;
     buffRing.visible = false;
+    return refreshedWorldMatrix;
   }
 
   private writeUnitRoleAndBuffInstances(mesh: THREE.Group): void {
@@ -2811,8 +2835,11 @@ export class RtsEngine {
     this.finalizeUnitRoleMarkerInstances();
     if (this.unitBuffRingBatch) {
       this.unitBuffRingBatch.count = this.unitBuffRingInstanceCursor;
-      if (this.unitBuffRingInstanceCursor > 0) this.unitBuffRingBatch.instanceMatrix.needsUpdate = true;
+      if (this.unitBuffRingInstanceCursor > 0 && this.unitBuffRingMatrixDirty) {
+        this.unitBuffRingBatch.instanceMatrix.needsUpdate = true;
+      }
     }
+    this.unitBuffRingMatrixDirty = false;
   }
 
   public addUnit(def: UnitDefinition, faction: FactionId, x: number, z: number, stableId?: string): UnitEntity {
@@ -17335,6 +17362,8 @@ export class RtsEngine {
     this.unitRoleSiegeTransformSnapshots.length = 0;
     this.unitRoleCrestMatrixDirty = false;
     this.unitRoleSiegeMatrixDirty = false;
+    this.unitBuffRingTransformSnapshots.length = 0;
+    this.unitBuffRingMatrixDirty = false;
     this.garrisonShelterCandidatesScratch.length = 0;
     this.garrisonShelterCandidatePool.length = 0;
     this.aiPendingGarrisonReservationsScratch.clear();
