@@ -54,6 +54,7 @@ import {
   selectNearestWildlifeHuntParty,
   isWildlifeHuntLocationSafe,
   countActiveWildlifeHuntFrontliners,
+  isAiWildlifeHuntFrontlinerCriticallyWounded,
   shouldAiWildlifeHuntWithdraw,
   rebuildWildlifeHuntReservationIndex,
   recordWildlifeHuntNodeReservation,
@@ -14746,10 +14747,37 @@ export class RtsEngine {
           }
         }
       }
-      // Rebuild the melee/cavalry screen after a casualty or party disruption.
-      // If the prey dies, the hunting ground becomes unsafe, or two frontliners
-      // cannot be maintained, order the remaining party to regroup at its anchor.
+      // Rotate critically wounded frontliners before checking whether the hunt
+      // can still maintain its protected two-unit screen. This prevents a nearly
+      // defeated melee unit from remaining the party's only effective tank.
       if (activeHuntTarget) {
+        for (const hunter of aiArmy) {
+          if (
+            hunter.targetResourceNodeId !== activeHuntTarget.id ||
+            (hunter.state !== 'gathering' && hunter.state !== 'returning_resource') ||
+            !isAiWildlifeHuntFrontlinerCriticallyWounded(hunter)
+          ) continue;
+          hunter.targetResourceNodeId = undefined;
+          hunter.targetEntityId = undefined;
+          hunter.targetBuildingId = undefined;
+          hunter.targetX = anchorX;
+          hunter.targetZ = anchorZ;
+          hunter.attackMoveGoal = null;
+          hunter.wildlifeHuntApproachAngle = undefined;
+          hunter.wildlifeHuntApproachTargetNodeId = undefined;
+          hunter.wildlifeHuntApproachGoal = undefined;
+          hunter.waypoints = undefined;
+          hunter.pathGoal = undefined;
+          hunter.pathCooldown = 0;
+          hunter.velocity = { x: 0, z: 0 };
+          hunter.attackWindupRemaining = undefined;
+          hunter.attackWindupTargetId = undefined;
+          hunter.attackRecoveryRemaining = undefined;
+          (hunter as any)._huntHitCd = undefined;
+          (hunter as any)._huntAttackSwing = 0;
+          hunter.state = 'moving';
+          hunter.currentActionText = '🩹 前線輪替 · 返回基地休整';
+        }
         const activeFrontlineCount = countActiveWildlifeHuntFrontliners(
           aiArmy,
           activeHuntTarget.id,

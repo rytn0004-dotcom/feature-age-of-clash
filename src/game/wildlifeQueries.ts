@@ -122,6 +122,8 @@ export function isWildlifeHuntNodeReservedByOtherFaction(
 
 /** Minimum living melee/cavalry screen required for an AI hunt to remain committed. */
 export const AI_WILDLIFE_HUNT_MIN_FRONTLINE_COUNT = 2;
+/** A frontliner at or below this health ratio must fall back for recovery. */
+export const AI_WILDLIFE_HUNT_FRONTLINE_RETREAT_HEALTH_RATIO = 0.35;
 
 export interface AiWildlifeHuntWithdrawalState {
   activeFrontlineCount: number;
@@ -148,12 +150,27 @@ export function shouldAiWildlifeHuntWithdraw(state: AiWildlifeHuntWithdrawalStat
 
 export interface WildlifeHuntPartyMemberStatus {
   hp: number;
+  maxHp?: number;
   state: string;
   targetResourceNodeId?: string;
   unitDef: { category: string };
 }
 
-/** Count living melee/cavalry screen units that are still committed to one hunt. */
+/** Identify a living melee/cavalry hunter that should rotate out before being killed. */
+export function isAiWildlifeHuntFrontlinerCriticallyWounded(
+  unit: WildlifeHuntPartyMemberStatus,
+): boolean {
+  if (
+    (unit.unitDef.category !== 'melee' && unit.unitDef.category !== 'cavalry') ||
+    !Number.isFinite(unit.hp) ||
+    unit.hp <= 0 ||
+    !Number.isFinite(unit.maxHp) ||
+    (unit.maxHp ?? 0) <= 0
+  ) return false;
+  return unit.hp / unit.maxHp! <= AI_WILDLIFE_HUNT_FRONTLINE_RETREAT_HEALTH_RATIO;
+}
+
+/** Count living, healthy melee/cavalry screen units still committed to one hunt. */
 export function countActiveWildlifeHuntFrontliners(
   units: readonly WildlifeHuntPartyMemberStatus[],
   targetNodeId: string,
@@ -167,7 +184,10 @@ export function countActiveWildlifeHuntFrontliners(
       unit.targetResourceNodeId !== targetNodeId ||
       (unit.state !== 'gathering' && unit.state !== 'returning_resource')
     ) continue;
-    if (unit.unitDef.category === 'melee' || unit.unitDef.category === 'cavalry') count++;
+    if (
+      (unit.unitDef.category === 'melee' || unit.unitDef.category === 'cavalry') &&
+      !isAiWildlifeHuntFrontlinerCriticallyWounded(unit)
+    ) count++;
   }
   return count;
 }

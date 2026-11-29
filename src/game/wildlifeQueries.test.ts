@@ -14,6 +14,8 @@ import {
   rebuildWildlifeHuntReservationIndex,
   recordWildlifeHuntNodeReservation,
   countActiveWildlifeHuntFrontliners,
+  isAiWildlifeHuntFrontlinerCriticallyWounded,
+  AI_WILDLIFE_HUNT_FRONTLINE_RETREAT_HEALTH_RATIO,
   shouldAiWildlifeHuntWithdraw,
   selectNearestWildlifeCarcassHarvesters,
   selectNearestWildlifeHuntParty,
@@ -870,6 +872,35 @@ test('AI wildlife hunt frontline audit counts only living committed melee and ca
   assert.equal(countActiveWildlifeHuntFrontliners(party, 'aurochs-1'), 2);
   assert.equal(countActiveWildlifeHuntFrontliners(party, 'boar-1'), 1);
   assert.equal(countActiveWildlifeHuntFrontliners(party, ''), 0);
+});
+
+
+test('AI hunt frontliners rotate out at the critical health threshold', () => {
+  const makeFrontliner = (hp: number, maxHp = 100) => ({
+    hp,
+    maxHp,
+    state: 'gathering',
+    targetResourceNodeId: 'boar-1',
+    unitDef: { category: 'melee' },
+  });
+  assert.equal(AI_WILDLIFE_HUNT_FRONTLINE_RETREAT_HEALTH_RATIO, 0.35);
+  assert.equal(isAiWildlifeHuntFrontlinerCriticallyWounded(makeFrontliner(35)), true);
+  assert.equal(isAiWildlifeHuntFrontlinerCriticallyWounded(makeFrontliner(20)), true);
+  assert.equal(isAiWildlifeHuntFrontlinerCriticallyWounded(makeFrontliner(36)), false);
+  assert.equal(isAiWildlifeHuntFrontlinerCriticallyWounded(makeFrontliner(0)), false);
+  assert.equal(isAiWildlifeHuntFrontlinerCriticallyWounded(makeFrontliner(20, 0)), false);
+  assert.equal(isAiWildlifeHuntFrontlinerCriticallyWounded(makeFrontliner(20, Number.NaN)), false);
+
+  const party = [
+    makeFrontliner(100),
+    makeFrontliner(35),
+    { ...makeFrontliner(10), unitDef: { category: 'ranged' } },
+  ];
+  assert.equal(
+    countActiveWildlifeHuntFrontliners(party, 'boar-1'),
+    1,
+    'critical-health melee units must not count as a healthy frontline screen',
+  );
 });
 
 
