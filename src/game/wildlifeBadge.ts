@@ -45,3 +45,12 @@ export function getWildlifeBadgePresentation(
     signature: isAlive ? `alive:${Math.ceil(hp)}:${bucket}` : `carcass:${Math.round(node.amount)}:${Math.round(node.maxAmount)}`,
   };
 }
+
+
+/** Hidden wildlife badges do not need presentation work unless their node is selected for inspection. */
+export function shouldComputeWildlifeBadgePresentation(
+  showOverheadBadges: boolean,
+  isSelected: boolean,
+): boolean {
+  return showOverheadBadges || isSelected;
+}

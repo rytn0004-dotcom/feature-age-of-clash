@@ -66,7 +66,10 @@ import {
   getDeleteHoldProgress,
 } from './entityActions';
 import { isFishAnimationSubtype } from './fishAnimationRegistry';
-import { getWildlifeBadgePresentation } from './wildlifeBadge';
+import {
+  getWildlifeBadgePresentation,
+  shouldComputeWildlifeBadgePresentation,
+} from './wildlifeBadge';
 import {
   getCachedUnitBadgeByName,
   getUnitRoleBadgeIcon,
@@ -12704,14 +12707,19 @@ export class RtsEngine {
   }
 
   private updateWildlifeOverheadBadge(node: ResourceNode, mesh: THREE.Group): void {
+    const isSelected = this.selectedNodeId === node.id;
+    const badge = (mesh.userData.badgeSprite as THREE.Sprite | undefined) ||
+      (mesh.getObjectByName('badgeSprite') as THREE.Sprite | undefined);
+    if (badge && badge.visible !== this.showOverheadBadges) {
+      badge.visible = this.showOverheadBadges;
+    }
+    if (!shouldComputeWildlifeBadgePresentation(this.showOverheadBadges, isSelected)) return;
+
     const presentation = getWildlifeBadgePresentation(node);
     if (!presentation || (node as any)._wildlifeBadgeSignature === presentation.signature) return;
 
     (node as any)._wildlifeBadgeSignature = presentation.signature;
-    const badge = (mesh.userData.badgeSprite as THREE.Sprite | undefined) ||
-      (mesh.getObjectByName('badgeSprite') as THREE.Sprite | undefined);
-    if (badge) {
-      badge.visible = this.showOverheadBadges;
+    if (badge && this.showOverheadBadges) {
       updateBadgeSprite(
         badge,
         presentation.title,
@@ -12725,7 +12733,7 @@ export class RtsEngine {
     }
 
     // Keep the selected wildlife inspector's HP bar in sync without forcing a React update every frame.
-    if (this.selectedNodeId === node.id) this.onSelectionChange?.();
+    if (isSelected) this.onSelectionChange?.();
   }
 
   private updateWildAnimals(dt: number) {
@@ -12822,27 +12830,32 @@ export class RtsEngine {
       if (mesh) this.updateWildlifeOverheadBadge(node, mesh);
       if (!node.animalAlive) {
         if (mesh) {
-          if (isDangerousWildlife) {
-            mesh.position.set(node.x, 0, node.z);
-            mesh.rotation.x = 0.55;
-            const parts = mesh.userData.wildBoarAnimParts as WildBoarAnimParts | undefined;
-            if (parts) {
-              parts.bodyPivot.position.y = isAurochs ? 0.68 : 0.58;
-              parts.headPivot.rotation.z = -0.32;
-            }
-          } else {
+          if (!isDangerousWildlife) {
+            // The visible deer asset continues its one-shot death animation; its
+            // procedural corpse pose below is written only once per mesh.
             updateDeerAssetAnimation(mesh, 'death', dt);
+          }
+          if (mesh.userData.wildlifeDeathVisualInitialized !== true) {
             mesh.position.set(node.x, 0, node.z);
             mesh.rotation.x = 0.55;
-            const parts = mesh.userData.deerAnimParts as DeerAnimParts | undefined;
-            if (parts) {
-              parts.bodyPivot.position.y = 0.7;
-              parts.bodyPivot.rotation.z = 0;
-              parts.flLeg.rotation.z = -0.3;
-              parts.frLeg.rotation.z = -0.15;
-              parts.blLeg.rotation.z = 0.25;
-              parts.brLeg.rotation.z = 0.15;
+            if (isDangerousWildlife) {
+              const parts = mesh.userData.wildBoarAnimParts as WildBoarAnimParts | undefined;
+              if (parts) {
+                parts.bodyPivot.position.y = isAurochs ? 0.68 : 0.58;
+                parts.headPivot.rotation.z = -0.32;
+              }
+            } else {
+              const parts = mesh.userData.deerAnimParts as DeerAnimParts | undefined;
+              if (parts) {
+                parts.bodyPivot.position.y = 0.7;
+                parts.bodyPivot.rotation.z = 0;
+                parts.flLeg.rotation.z = -0.3;
+                parts.frLeg.rotation.z = -0.15;
+                parts.blLeg.rotation.z = 0.25;
+                parts.brLeg.rotation.z = 0.15;
+              }
             }
+            mesh.userData.wildlifeDeathVisualInitialized = true;
           }
         }
         continue;

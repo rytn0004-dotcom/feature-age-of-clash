@@ -109,3 +109,13 @@ test('wildlife badge: exact HP changes refresh the label even inside the same vi
   assert.notEqual(before.signature, after.signature);
   assert.equal(after.valueText, '198/200 HP');
 });
+
+
+import { shouldComputeWildlifeBadgePresentation } from './wildlifeBadge';
+
+test('wildlife badge: skips hidden badge work but retains the selected inspector refresh', () => {
+  assert.equal(shouldComputeWildlifeBadgePresentation(false, false), false);
+  assert.equal(shouldComputeWildlifeBadgePresentation(false, true), true);
+  assert.equal(shouldComputeWildlifeBadgePresentation(true, false), true);
+  assert.equal(shouldComputeWildlifeBadgePresentation(true, true), true);
+});
