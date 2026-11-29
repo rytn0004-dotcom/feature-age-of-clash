@@ -181,3 +181,22 @@ export function updateUnitRoleMarkerTransformSnapshot(
 export type UnitVisualChildTransformSource = UnitRoleMarkerTransformSource;
 export const createUnitVisualChildTransformSnapshot = createUnitRoleMarkerTransformSnapshot;
 export const updateUnitVisualChildTransformSnapshot = updateUnitRoleMarkerTransformSnapshot;
+
+
+export interface UnitWorldMatrixUpdateSource {
+  updateWorldMatrix(updateParents: boolean, updateChildren: boolean): void;
+}
+
+/**
+ * Refresh only the animated unit root and one visual child. A full
+ * updateMatrixWorld(true) would walk every mesh, weapon, ornament and
+ * animation pivot even though the instance batch needs just this child.
+ */
+export function updateUnitVisualChildWorldMatrix(
+  root: UnitWorldMatrixUpdateSource,
+  child: UnitWorldMatrixUpdateSource,
+  rootWorldMatrixReady = false,
+): void {
+  if (!rootWorldMatrixReady) root.updateWorldMatrix(true, false);
+  child.updateWorldMatrix(false, false);
+}

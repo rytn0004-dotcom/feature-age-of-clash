@@ -15,6 +15,7 @@ import {
   updateUnitRoleMarkerTransformSnapshot,
   createUnitVisualChildTransformSnapshot,
   updateUnitVisualChildTransformSnapshot,
+  updateUnitVisualChildWorldMatrix,
   UNIT_DECORATION_SHADOW_MATRIX_DIRTY,
   UNIT_DECORATION_RING_MATRIX_DIRTY,
   UNIT_DECORATION_RING_COLOR_DIRTY,
@@ -2679,10 +2680,8 @@ export class RtsEngine {
     const transformChanged = updateUnitRoleMarkerTransformSnapshot(snapshot, mesh, roleMarker);
     let refreshedWorldMatrix = false;
     if (transformChanged) {
-      if (!worldMatrixReady) {
-        mesh.updateMatrixWorld(true);
-        refreshedWorldMatrix = true;
-      }
+      updateUnitVisualChildWorldMatrix(mesh, roleMarker, worldMatrixReady);
+      refreshedWorldMatrix = !worldMatrixReady;
       batch.setMatrixAt(cursor, roleMarker.matrixWorld);
       if (isCrest) this.unitRoleCrestMatrixDirty = true;
       else this.unitRoleSiegeMatrixDirty = true;
@@ -2721,10 +2720,8 @@ export class RtsEngine {
     const transformChanged = updateUnitVisualChildTransformSnapshot(snapshot, mesh, buffRing);
     let refreshedWorldMatrix = false;
     if (transformChanged) {
-      if (!worldMatrixReady) {
-        mesh.updateMatrixWorld(true);
-        refreshedWorldMatrix = true;
-      }
+      updateUnitVisualChildWorldMatrix(mesh, buffRing, worldMatrixReady);
+      refreshedWorldMatrix = !worldMatrixReady;
       this.unitBuffRingBatch.setMatrixAt(cursor, buffRing.matrixWorld);
       this.unitBuffRingMatrixDirty = true;
     }

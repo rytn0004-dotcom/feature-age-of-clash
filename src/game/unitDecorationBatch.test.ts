@@ -187,6 +187,7 @@ test('role marker transform cache: marker-local transform invalidates independen
 import {
   createUnitVisualChildTransformSnapshot,
   updateUnitVisualChildTransformSnapshot,
+  updateUnitVisualChildWorldMatrix,
 } from './unitDecorationBatch';
 
 test('buff ring transform cache: stationary instances skip duplicate world-matrix uploads', () => {
@@ -216,4 +217,64 @@ test('buff ring transform cache: unit movement and temporary ring changes invali
   assert.equal(updateUnitVisualChildTransformSnapshot(snapshot, root, buffRing), true);
   buffRing.position.y = 0.06;
   assert.equal(updateUnitVisualChildTransformSnapshot(snapshot, root, buffRing), true);
+});
+
+
+test('unit visual world-matrix sync updates only the requested child, not the full rig', () => {
+  const root = new THREE.Group();
+  const marker = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  const unrelatedChild = new THREE.Group();
+  const unrelatedGrandchild = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  unrelatedChild.add(unrelatedGrandchild);
+  root.add(marker, unrelatedChild);
+
+  root.position.set(4, 0.5, -2);
+  root.rotation.y = 0.7;
+  root.scale.set(1.2, 1.1, 0.9);
+  marker.position.set(0.1, 0.034, 0.05);
+  marker.rotation.x = 0.2;
+  marker.scale.set(0.9, 0.9, 0.9);
+
+  // Capture the untouched sibling's prior world matrix to prove it is not visited.
+  const siblingBefore = unrelatedChild.matrixWorld.clone();
+  updateUnitVisualChildWorldMatrix(root, marker);
+
+  const optimizedMatrix = marker.matrixWorld.clone();
+  const fullUpdateRoot = root.clone(true);
+  fullUpdateRoot.updateMatrixWorld(true);
+  const referenceMarker = fullUpdateRoot.children[0];
+  assert.ok(referenceMarker instanceof THREE.Mesh);
+  assert.ok(
+    optimizedMatrix.elements.every(
+      (value, index) => Math.abs(value - referenceMarker.matrixWorld.elements[index]) < 1e-6,
+    ),
+    'the optimized marker matrix must match a full hierarchy update',
+  );
+  assert.deepEqual(unrelatedChild.matrixWorld.elements, siblingBefore.elements);
+  assert.deepEqual(unrelatedGrandchild.matrixWorld.elements, new THREE.Matrix4().elements);
+});
+
+test('unit visual world-matrix sync can reuse an already refreshed root', () => {
+  const root = new THREE.Group();
+  const marker = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  root.add(marker);
+  root.position.set(-3, 0.2, 7);
+  root.rotation.y = -0.4;
+  root.updateWorldMatrix(true, false);
+
+  marker.position.y = 0.034;
+  updateUnitVisualChildWorldMatrix(root, marker, true);
+
+  const expected = new THREE.Matrix4().compose(
+    new THREE.Vector3(-3, 0.2, 7),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.4, 0)),
+    new THREE.Vector3(1, 1, 1),
+  ).multiply(new THREE.Matrix4().compose(
+    new THREE.Vector3(0, 0.034, 0),
+    new THREE.Quaternion(),
+    new THREE.Vector3(1, 1, 1),
+  ));
+  assert.ok(
+    marker.matrixWorld.elements.every((value, index) => Math.abs(value - expected.elements[index]) < 1e-6),
+  );
 });
