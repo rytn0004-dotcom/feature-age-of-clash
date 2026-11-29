@@ -14,6 +14,7 @@ import {
   rebuildWildlifeHuntReservationIndex,
   recordWildlifeHuntNodeReservation,
   countActiveWildlifeHuntFrontliners,
+  shouldRebuildWildlifeCarcassAssignments,
   isAiWildlifeHuntFrontlinerCriticallyWounded,
   isAiWildlifeHuntHunterReadyForDeployment,
   shouldMangudaiAutoFireWhileMoving,
@@ -865,14 +866,20 @@ test('AI wildlife hunt safety ignores dead/garrisoned enemies but fails closed o
 
 test('AI wildlife hunt frontline audit counts only living committed melee and cavalry', () => {
   const party = [
-    { hp: 100, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
-    { hp: 100, state: 'returning_resource', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'cavalry' } },
-    { hp: 100, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'ranged' } },
-    { hp: 0, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
-    { hp: 100, state: 'idle', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
-    { hp: 100, state: 'gathering', targetResourceNodeId: 'boar-1', unitDef: { category: 'melee' } },
+    { hp: 100, maxHp: 100, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
+    { hp: 100, maxHp: 100, state: 'returning_resource', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'cavalry' } },
+    { hp: 100, maxHp: 100, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'ranged' } },
+    { hp: 0, maxHp: 100, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
+    { hp: 100, maxHp: 100, state: 'idle', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
+    { hp: 100, maxHp: 100, state: 'gathering', targetResourceNodeId: 'boar-1', unitDef: { category: 'melee' } },
+    { hp: 100, maxHp: 0, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
+    { hp: 100, maxHp: Number.NaN, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'cavalry' } },
   ];
-  assert.equal(countActiveWildlifeHuntFrontliners(party, 'aurochs-1'), 2);
+  assert.equal(
+    countActiveWildlifeHuntFrontliners(party, 'aurochs-1'),
+    2,
+    'units with invalid maximum health must not count as viable frontliners',
+  );
   assert.equal(countActiveWildlifeHuntFrontliners(party, 'boar-1'), 1);
   assert.equal(countActiveWildlifeHuntFrontliners(party, ''), 0);
 });
@@ -904,6 +911,14 @@ test('AI hunt frontliners rotate out at the critical health threshold', () => {
     1,
     'critical-health melee units must not count as a healthy frontline screen',
   );
+});
+
+
+test('wildlife carcass assignments skip empty roster scans but still clear a previous roster', () => {
+  assert.equal(shouldRebuildWildlifeCarcassAssignments(false, false), false);
+  assert.equal(shouldRebuildWildlifeCarcassAssignments(true, false), true);
+  assert.equal(shouldRebuildWildlifeCarcassAssignments(false, true), true);
+  assert.equal(shouldRebuildWildlifeCarcassAssignments(true, true), true);
 });
 
 

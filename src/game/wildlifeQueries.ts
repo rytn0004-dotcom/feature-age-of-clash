@@ -201,6 +201,8 @@ export function countActiveWildlifeHuntFrontliners(
     if (
       !Number.isFinite(unit.hp) ||
       unit.hp <= 0 ||
+      !Number.isFinite(unit.maxHp) ||
+      (unit.maxHp ?? 0) <= 0 ||
       unit.targetResourceNodeId !== targetNodeId ||
       (unit.state !== 'gathering' && unit.state !== 'returning_resource')
     ) continue;
@@ -237,6 +239,14 @@ export function getWildlifeCarcassHarvestCapacity(subtype?: string): number {
   if (subtype === 'boar') return WILDLIFE_CARCASS_HARVEST_CAPACITY.boar;
   if (subtype === 'aurochs') return WILDLIFE_CARCASS_HARVEST_CAPACITY.aurochs;
   return 0;
+}
+
+/** Rebuild carcass rosters only when work exists or a previous roster needs clearing. */
+export function shouldRebuildWildlifeCarcassAssignments(
+  hasHarvestableCarcassNodes: boolean,
+  assignmentsWereActive: boolean,
+): boolean {
+  return hasHarvestableCarcassNodes || assignmentsWereActive;
 }
 
 export interface WildlifeCarcassNodeCandidate {

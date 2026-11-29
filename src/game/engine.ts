@@ -47,6 +47,7 @@ import {
   assignWildlifeCarcassWaitingSlotIndices,
   getWildlifeCarcassHarvestCapacity,
   isWildlifeCarcassNode,
+  shouldRebuildWildlifeCarcassAssignments,
   isWildlifeHuntTargetViable,
   WILDLIFE_CARCASS_ASSIGNMENT_REFRESH_SECONDS,
   getWildlifeInteractionQueryRadius,
@@ -683,6 +684,8 @@ export class RtsEngine {
   private wildlifeCarcassCandidateArrayPoolCursor = 0;
   /** Slot refresh is intentionally slower than unit movement to prevent per-frame roster churn. */
   private wildlifeCarcassAssignmentRefreshAccumulator = WILDLIFE_CARCASS_ASSIGNMENT_REFRESH_SECONDS;
+  /** Skip whole-unit roster scans when no carcass slots exist; start true to clean loaded stale markers once. */
+  private wildlifeCarcassAssignmentsActive = true;
   private wildlifeCarcassHarvestSelectionScratch: WildlifeCarcassHarvestSelectionScratch<UnitEntity> = {
     units: [],
     distances: [],
@@ -8351,6 +8354,14 @@ export class RtsEngine {
    * overflow villagers wait outside the work ring and are promoted on refresh.
    */
   private rebuildWildlifeCarcassHarvestAssignments(): void {
+    const hasHarvestableCarcassNodes = this.resourceNodes.some(
+      (node) => node.amount > 0 && isWildlifeCarcassNode(node),
+    );
+    if (!shouldRebuildWildlifeCarcassAssignments(
+      hasHarvestableCarcassNodes,
+      this.wildlifeCarcassAssignmentsActive,
+    )) return;
+
     for (const candidates of this.wildlifeCarcassCandidatesByNode.values()) candidates.length = 0;
     this.wildlifeCarcassCandidatesByNode.clear();
     this.wildlifeCarcassCandidateArrayPoolCursor = 0;
@@ -8470,6 +8481,7 @@ export class RtsEngine {
         this.wildlifeCarcassWaitingSlotUsedScratch,
       );
     }
+    this.wildlifeCarcassAssignmentsActive = hasHarvestableCarcassNodes;
   }
 
   private updateUnits(dt: number) {
