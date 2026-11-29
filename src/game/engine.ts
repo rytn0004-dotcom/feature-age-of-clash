@@ -736,6 +736,9 @@ export class RtsEngine {
   /** Reused delivery candidates, built once per faction/resource on each simulation step. */
   private returnDropOffBuildingsByKey = new Map<string, BuildingEntity[]>();
   private returnDropOffReadyKeys = new Set<string>();
+  /** Candidate lists only change when the building roster changes or a foundation completes. */
+  private returnDropOffBuildingsSource: BuildingEntity[] | null = null;
+  private returnDropOffBuildingsLength = -1;
   /** Dedicated output avoids clobbering other nested unit-only spatial queries. */
   private mangudaiTargetQueryScratch: UnitEntity[] = [];
   /** Reused close-combat destination; avoids allocating an approach point per chase tick. */
@@ -2002,6 +2005,8 @@ export class RtsEngine {
     this.resourceNodeLookupLength = -1;
     this.returnDropOffBuildingsByKey.clear();
     this.returnDropOffReadyKeys.clear();
+    this.returnDropOffBuildingsSource = null;
+    this.returnDropOffBuildingsLength = -1;
     this.economyDeliveryNearestDropOffByKey.clear();
     this.mangudaiTargetQueryScratch.length = 0;
     this.combatTargetQueryScratch.units.length = 0;
@@ -3257,6 +3262,16 @@ export class RtsEngine {
     resourceType: ResourceType,
     isNaval: boolean,
   ): BuildingEntity[] {
+    if (
+      this.returnDropOffBuildingsSource !== this.buildings ||
+      this.returnDropOffBuildingsLength !== this.buildings.length
+    ) {
+      this.returnDropOffBuildingsSource = this.buildings;
+      this.returnDropOffBuildingsLength = this.buildings.length;
+      this.returnDropOffReadyKeys.clear();
+      this.economyDeliveryNearestDropOffByKey.clear();
+    }
+
     const cacheKey = `${faction}:${isNaval ? 'naval' : resourceType}`;
     let candidates = this.returnDropOffBuildingsByKey.get(cacheKey);
     if (!candidates) {
@@ -3295,11 +3310,16 @@ export class RtsEngine {
     node: Pick<ResourceNode, 'id' | 'resourceType' | 'x' | 'z'>,
     isNaval: boolean,
   ): BuildingEntity | null {
+    const candidates = this.getResourceDropOffCandidates(faction, node.resourceType, isNaval);
     const cacheKey = `${faction}:${isNaval ? 'naval' : node.resourceType}:${node.id}`;
     if (this.economyDeliveryNearestDropOffByKey.has(cacheKey)) {
       const cached = this.economyDeliveryNearestDropOffByKey.get(cacheKey) ?? null;
-      const cachedType = cached?.buildingType;
-      const cachedStillEligible = !!cached &&
+      // A cached miss remains valid while the candidate roster is unchanged.
+      // New depots invalidate this map via the roster stamp or construction completion.
+      if (!cached) return null;
+
+      const cachedType = cached.buildingType;
+      const cachedStillEligible =
         cached.hp > 0 &&
         cached.isConstructed &&
         cached.faction === faction &&
@@ -3316,7 +3336,6 @@ export class RtsEngine {
       if (cachedStillEligible) return cached;
     }
 
-    const candidates = this.getResourceDropOffCandidates(faction, node.resourceType, isNaval);
     const nearest = selectNearestResourceDropOffBuilding(
       candidates,
       faction,
@@ -9049,8 +9068,6 @@ export class RtsEngine {
       this.wildlifeCarcassAssignmentRefreshAccumulator %= WILDLIFE_CARCASS_ASSIGNMENT_REFRESH_SECONDS;
       this.rebuildWildlifeCarcassHarvestAssignments();
     }
-    this.returnDropOffReadyKeys.clear();
-    this.economyDeliveryNearestDropOffByKey.clear();
     this.rebuildActiveConstructionWorkerCounts();
     if (
       this.battlefieldLeadershipRosterSource !== this.units ||
