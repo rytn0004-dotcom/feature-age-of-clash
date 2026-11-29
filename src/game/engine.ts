@@ -11,6 +11,8 @@ import { setUnitVelocity } from './unitMotion';
 import {
   createUnitDecorationInstanceSnapshot,
   updateUnitDecorationInstanceSnapshot,
+  createUnitRoleMarkerTransformSnapshot,
+  updateUnitRoleMarkerTransformSnapshot,
   UNIT_DECORATION_SHADOW_MATRIX_DIRTY,
   UNIT_DECORATION_RING_MATRIX_DIRTY,
   UNIT_DECORATION_RING_COLOR_DIRTY,
@@ -869,6 +871,11 @@ export class RtsEngine {
   private unitFactionRingColorDirty = false;
   private unitRoleCrestInstanceCursor = 0;
   private unitRoleSiegeInstanceCursor = 0;
+  /** Slot-aligned transform snapshots keep stationary role markers off the matrix upload path. */
+  private unitRoleCrestTransformSnapshots: Float64Array[] = [];
+  private unitRoleSiegeTransformSnapshots: Float64Array[] = [];
+  private unitRoleCrestMatrixDirty = false;
+  private unitRoleSiegeMatrixDirty = false;
   private unitBuffRingInstanceCursor = 0;
   private buildingMeshes = new Map<string, THREE.Group>();
   /** Building meshes with animated flags/crystals only; static buildings are omitted from the per-tick animation pass. */
@@ -1835,6 +1842,10 @@ export class RtsEngine {
     this.unitDecorationInstanceSnapshots.length = 0;
     this.unitDecorationMatrixDirty = false;
     this.unitFactionRingColorDirty = false;
+    this.unitRoleCrestTransformSnapshots.length = 0;
+    this.unitRoleSiegeTransformSnapshots.length = 0;
+    this.unitRoleCrestMatrixDirty = false;
+    this.unitRoleSiegeMatrixDirty = false;
     this.buildingMeshes.clear();
     this.animatedBuildingMeshes.clear();
     this.ageEvolutionTransitionMeshes.clear();
@@ -2585,9 +2596,9 @@ export class RtsEngine {
     }
   }
 
-  private writeUnitRoleMarkerInstance(mesh: THREE.Group, worldMatrixReady = false): void {
+  private writeUnitRoleMarkerInstance(mesh: THREE.Group, worldMatrixReady = false): boolean {
     const roleMarker = mesh.userData.unitRoleMarkerMesh as THREE.Mesh | undefined;
-    if (!roleMarker) return;
+    if (!roleMarker) return false;
 
     const shouldShow = roleMarker.userData.lodVisible !== false;
     const kind = mesh.userData.battlefieldRoleMarkerKind as 'crest' | 'siege' | undefined;
@@ -2598,27 +2609,46 @@ export class RtsEngine {
         : null;
     if (!roleMarker.userData.instancedBatch || !batch) {
       roleMarker.visible = shouldShow;
-      return;
+      return false;
     }
     if (!shouldShow) {
       roleMarker.visible = false;
-      return;
+      return false;
     }
 
-    const cursor = kind === 'crest'
+    const isCrest = kind === 'crest';
+    const cursor = isCrest
       ? this.unitRoleCrestInstanceCursor
       : this.unitRoleSiegeInstanceCursor;
     if (cursor >= batch.instanceMatrix.count) {
       // Preserve the original child mesh when a custom battle exceeds the batch capacity.
       roleMarker.visible = true;
-      return;
+      return false;
     }
 
-    if (!worldMatrixReady) mesh.updateMatrixWorld(true);
-    batch.setMatrixAt(cursor, roleMarker.matrixWorld);
+    const snapshots = isCrest
+      ? this.unitRoleCrestTransformSnapshots
+      : this.unitRoleSiegeTransformSnapshots;
+    let snapshot = snapshots[cursor];
+    if (!snapshot) {
+      snapshot = createUnitRoleMarkerTransformSnapshot();
+      snapshots[cursor] = snapshot;
+    }
+    const transformChanged = updateUnitRoleMarkerTransformSnapshot(snapshot, mesh, roleMarker);
+    let refreshedWorldMatrix = false;
+    if (transformChanged) {
+      if (!worldMatrixReady) {
+        mesh.updateMatrixWorld(true);
+        refreshedWorldMatrix = true;
+      }
+      batch.setMatrixAt(cursor, roleMarker.matrixWorld);
+      if (isCrest) this.unitRoleCrestMatrixDirty = true;
+      else this.unitRoleSiegeMatrixDirty = true;
+    }
     roleMarker.visible = false;
-    if (kind === 'crest') this.unitRoleCrestInstanceCursor++;
+    if (isCrest) this.unitRoleCrestInstanceCursor++;
     else this.unitRoleSiegeInstanceCursor++;
+    return refreshedWorldMatrix;
   }
 
   private writeUnitBuffRingInstance(mesh: THREE.Group, worldMatrixReady = false): void {
@@ -2646,38 +2676,10 @@ export class RtsEngine {
   }
 
   private writeUnitRoleAndBuffInstances(mesh: THREE.Group): void {
-    const roleMarker = mesh.userData.unitRoleMarkerMesh as THREE.Mesh | undefined;
-    const roleKind = mesh.userData.battlefieldRoleMarkerKind as 'crest' | 'siege' | undefined;
-    const roleBatch = roleKind === 'crest'
-      ? this.unitRoleCrestBatch
-      : roleKind === 'siege'
-        ? this.unitRoleSiegeBatch
-        : null;
-    const roleCursor = roleKind === 'crest'
-      ? this.unitRoleCrestInstanceCursor
-      : this.unitRoleSiegeInstanceCursor;
-    const roleNeedsWorldMatrix = !!(
-      roleMarker?.userData.instancedBatch === true &&
-      roleMarker.userData.lodVisible !== false &&
-      roleBatch &&
-      roleCursor < roleBatch.instanceMatrix.count
-    );
-
-    const buffRing = mesh.userData.unitBuffRingMesh as THREE.Mesh | undefined;
-    const buffNeedsWorldMatrix = !!(
-      buffRing?.userData.instancedBatch === true &&
-      buffRing.userData.batchVisible === true &&
-      this.unitBuffRingBatch &&
-      this.unitBuffRingInstanceCursor < this.unitBuffRingBatch.instanceMatrix.count
-    );
-
-    // A unit can have both a role crest and an active buff ring. Update the
-    // complete animated hierarchy once, then reuse the same world matrices
-    // for both instance batches instead of traversing the tree twice.
-    const worldMatrixReady = roleNeedsWorldMatrix || buffNeedsWorldMatrix;
-    if (worldMatrixReady) mesh.updateMatrixWorld(true);
-
-    this.writeUnitRoleMarkerInstance(mesh, worldMatrixReady);
+    // A stationary role marker reuses its previous instance matrix. If the
+    // marker moved, its writer refreshes the hierarchy and the active buff ring
+    // can share that exact world-matrix update.
+    const worldMatrixReady = this.writeUnitRoleMarkerInstance(mesh);
     this.writeUnitBuffRingInstance(mesh, worldMatrixReady);
   }
 
@@ -2696,12 +2698,18 @@ export class RtsEngine {
   private finalizeUnitRoleMarkerInstances(): void {
     if (this.unitRoleCrestBatch) {
       this.unitRoleCrestBatch.count = this.unitRoleCrestInstanceCursor;
-      if (this.unitRoleCrestInstanceCursor > 0) this.unitRoleCrestBatch.instanceMatrix.needsUpdate = true;
+      if (this.unitRoleCrestInstanceCursor > 0 && this.unitRoleCrestMatrixDirty) {
+        this.unitRoleCrestBatch.instanceMatrix.needsUpdate = true;
+      }
     }
     if (this.unitRoleSiegeBatch) {
       this.unitRoleSiegeBatch.count = this.unitRoleSiegeInstanceCursor;
-      if (this.unitRoleSiegeInstanceCursor > 0) this.unitRoleSiegeBatch.instanceMatrix.needsUpdate = true;
+      if (this.unitRoleSiegeInstanceCursor > 0 && this.unitRoleSiegeMatrixDirty) {
+        this.unitRoleSiegeBatch.instanceMatrix.needsUpdate = true;
+      }
     }
+    this.unitRoleCrestMatrixDirty = false;
+    this.unitRoleSiegeMatrixDirty = false;
   }
 
   private writeUnitDecorationInstances(mesh: THREE.Group): void {
@@ -17299,6 +17307,10 @@ export class RtsEngine {
     this.unitDecorationInstanceSnapshots.length = 0;
     this.unitDecorationMatrixDirty = false;
     this.unitFactionRingColorDirty = false;
+    this.unitRoleCrestTransformSnapshots.length = 0;
+    this.unitRoleSiegeTransformSnapshots.length = 0;
+    this.unitRoleCrestMatrixDirty = false;
+    this.unitRoleSiegeMatrixDirty = false;
     this.garrisonShelterCandidatesScratch.length = 0;
     this.garrisonShelterCandidatePool.length = 0;
     this.aiPendingGarrisonReservationsScratch.clear();

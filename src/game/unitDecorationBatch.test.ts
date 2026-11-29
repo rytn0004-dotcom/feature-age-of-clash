@@ -127,3 +127,58 @@ test('unit decoration cache: faction ring color changes without rewriting matric
   updateDecorationSnapshot(snapshot);
   assert.equal(updateDecorationSnapshot(snapshot, { colorR: 0.9 }), UNIT_DECORATION_RING_COLOR_DIRTY);
 });
+
+
+import {
+  createUnitRoleMarkerTransformSnapshot,
+  updateUnitRoleMarkerTransformSnapshot,
+} from './unitDecorationBatch';
+
+function makeTransform() {
+  return {
+    position: { x: 2, y: 0.034, z: -3 },
+    quaternion: { x: 0, y: 0, z: 0, w: 1 },
+    scale: { x: 1, y: 1, z: 1 },
+  };
+}
+
+test('role marker transform cache: stationary composed transforms skip matrix refresh', () => {
+  const snapshot = createUnitRoleMarkerTransformSnapshot();
+  const root = makeTransform();
+  const marker = makeTransform();
+  marker.position.y = 0.034;
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), true);
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), false);
+});
+
+test('role marker transform cache: root movement, rotation and scale invalidate the matrix', () => {
+  const snapshot = createUnitRoleMarkerTransformSnapshot();
+  const root = makeTransform();
+  const marker = makeTransform();
+  updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker);
+
+  root.position.x += 1;
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), true);
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), false);
+
+  root.quaternion.y = 0.3826834324;
+  root.quaternion.w = 0.9238795325;
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), true);
+  root.scale.x = 1.2;
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), true);
+});
+
+test('role marker transform cache: marker-local transform invalidates independently', () => {
+  const snapshot = createUnitRoleMarkerTransformSnapshot();
+  const root = makeTransform();
+  const marker = makeTransform();
+  updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker);
+
+  marker.position.y += 0.01;
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), true);
+  marker.quaternion.z = 0.2;
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), true);
+  marker.scale.z = 1.1;
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), true);
+  assert.equal(updateUnitRoleMarkerTransformSnapshot(snapshot, root, marker), false);
+});

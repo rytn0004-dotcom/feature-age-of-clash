@@ -81,3 +81,56 @@ export function updateUnitDecorationInstanceSnapshot(
   snapshot.colorB = colorB;
   return dirty;
 }
+
+
+export interface UnitRoleMarkerTransformSource {
+  position: { x: number; y: number; z: number };
+  quaternion: { x: number; y: number; z: number; w: number };
+  scale: { x: number; y: number; z: number };
+}
+
+/** A reusable 20-number cache for a root transform composed with its marker-local transform. */
+export function createUnitRoleMarkerTransformSnapshot(): Float64Array {
+  const snapshot = new Float64Array(20);
+  snapshot.fill(Number.NaN);
+  return snapshot;
+}
+
+/**
+ * Compares root and marker transforms without allocating a matrix or wrapper.
+ * Returns true when the marker's world matrix must be refreshed.
+ */
+export function updateUnitRoleMarkerTransformSnapshot(
+  snapshot: Float64Array,
+  root: UnitRoleMarkerTransformSource,
+  marker: UnitRoleMarkerTransformSource,
+): boolean {
+  let changed = false;
+  let index = 0;
+  const write = (value: number) => {
+    if (snapshot[index] !== value) changed = true;
+    snapshot[index++] = value;
+  };
+
+  write(root.position.x);
+  write(root.position.y);
+  write(root.position.z);
+  write(root.quaternion.x);
+  write(root.quaternion.y);
+  write(root.quaternion.z);
+  write(root.quaternion.w);
+  write(root.scale.x);
+  write(root.scale.y);
+  write(root.scale.z);
+  write(marker.position.x);
+  write(marker.position.y);
+  write(marker.position.z);
+  write(marker.quaternion.x);
+  write(marker.quaternion.y);
+  write(marker.quaternion.z);
+  write(marker.quaternion.w);
+  write(marker.scale.x);
+  write(marker.scale.y);
+  write(marker.scale.z);
+  return changed;
+}
