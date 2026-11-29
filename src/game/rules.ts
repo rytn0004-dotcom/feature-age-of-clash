@@ -3318,8 +3318,8 @@ export function selectSiegeEscortAssignments<
 export function selectClusterFocusTarget(
   squadUnits: UnitEntity[],
   hostileUnits: UnitEntity[],
-  hostileBuildings: BuildingEntity[] = [],
-  options: { maxEnemyRangeFromCentroid?: number; defendAnchor?: { x: number; z: number; radius?: number } | null } = {}
+  hostileBuildings?: BuildingEntity[],
+  options?: { maxEnemyRangeFromCentroid?: number; defendAnchor?: { x: number; z: number; radius?: number } | null }
 ): UnitEntity | BuildingEntity | null {
   if (squadUnits.length === 0) return null;
 
@@ -3339,7 +3339,7 @@ export function selectClusterFocusTarget(
   }
   const cx = sumX / squadUnits.length;
   const cz = sumZ / squadUnits.length;
-  const requestedRange = options.maxEnemyRangeFromCentroid;
+  const requestedRange = options?.maxEnemyRangeFromCentroid;
   const maxRange =
     requestedRange === Infinity
       ? Infinity
@@ -3378,10 +3378,11 @@ export function selectClusterFocusTarget(
     // Finish wounded high-value threats and protect the area around a defended anchor.
     const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)));
     unitScore += (1 - hpRatio) * 35;
+    const defendAnchor = options?.defendAnchor;
     if (
-      options.defendAnchor &&
-      getDistance(unit.x, unit.z, options.defendAnchor.x, options.defendAnchor.z) <=
-        (options.defendAnchor.radius ?? 22)
+      defendAnchor &&
+      getDistance(unit.x, unit.z, defendAnchor.x, defendAnchor.z) <=
+        (defendAnchor.radius ?? 22)
     ) {
       unitScore += 40;
     }
@@ -3397,45 +3398,47 @@ export function selectClusterFocusTarget(
     }
   }
 
-  for (const building of hostileBuildings) {
-    if (
-      building.hp <= 0 ||
-      !areFactionTeamsHostile(
-        squadRepresentative.faction,
-        squadRepresentative.team,
-        building.faction,
-        building.team,
-      )
-    ) continue;
-    const dx = building.x - cx;
-    const dz = building.z - cz;
-    const distanceSquared = dx * dx + dz * dz;
-    if (distanceSquared > maxRangeSquared + rangeSquaredSlack) continue;
-    const distance = getDistance(cx, cz, building.x, building.z);
-    // Cluster focus is a local tactical choice. Distant defenses must not pull the
-    // whole army across the map; the strategic stronghold remains the fallback.
-    if (distance > maxRange) continue;
+  if (hostileBuildings) {
+    for (const building of hostileBuildings) {
+      if (
+        building.hp <= 0 ||
+        !areFactionTeamsHostile(
+          squadRepresentative.faction,
+          squadRepresentative.team,
+          building.faction,
+          building.team,
+        )
+      ) continue;
+      const dx = building.x - cx;
+      const dz = building.z - cz;
+      const distanceSquared = dx * dx + dz * dz;
+      if (distanceSquared > maxRangeSquared + rangeSquaredSlack) continue;
+      const distance = getDistance(cx, cz, building.x, building.z);
+      // Cluster focus is a local tactical choice. Distant defenses must not pull the
+      // whole army across the map; the strategic stronghold remains the fallback.
+      if (distance > maxRange) continue;
 
-    const isDefensive = DEFENSIVE_BUILDING_TYPES.has(building.buildingType);
-    const isMilitary = MILITARY_BUILDING_TYPES.has(building.buildingType);
-    let buildingScore = isDefensive
-      ? hasSiegeUnit
-        ? 88
-        : 66
-      : isMilitary
-        ? 42
-        : 12;
-    const hpRatio = Math.max(0, Math.min(1, building.hp / Math.max(1, building.maxHp)));
-    buildingScore += (1 - hpRatio) * 25;
-    buildingScore -= distance * (hasSiegeUnit ? 1.25 : 1.45);
+      const isDefensive = DEFENSIVE_BUILDING_TYPES.has(building.buildingType);
+      const isMilitary = MILITARY_BUILDING_TYPES.has(building.buildingType);
+      let buildingScore = isDefensive
+        ? hasSiegeUnit
+          ? 88
+          : 66
+        : isMilitary
+          ? 42
+          : 12;
+      const hpRatio = Math.max(0, Math.min(1, building.hp / Math.max(1, building.maxHp)));
+      buildingScore += (1 - hpRatio) * 25;
+      buildingScore -= distance * (hasSiegeUnit ? 1.25 : 1.45);
 
-    const tied = Math.abs(buildingScore - bestScore) <= 0.0001;
-    if (
-      buildingScore > bestScore + 0.0001 ||
-      (tied && (!bestTarget || building.id.localeCompare(bestTarget.id) < 0))
-    ) {
-      bestScore = buildingScore;
-      bestTarget = building;
+      const tied = Math.abs(buildingScore - bestScore) <= 0.0001;
+      if (
+        buildingScore > bestScore + 0.0001 ||
+        (tied && (!bestTarget || building.id.localeCompare(bestTarget.id) < 0))
+      ) {
+        bestScore = buildingScore;
+        bestTarget = building;
+      }
     }
   }
 

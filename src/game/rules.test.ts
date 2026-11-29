@@ -1344,6 +1344,28 @@ test('AI worker production counts queued villagers and protects the next-age lan
   );
 });
 
+test('cluster focus: one-pass scan preserves dead-member centroid and living-siege priority', async () => {
+  const { selectClusterFocusTarget } = await import('./rules');
+  const deadSiege = mkUnit('dead-siege-first', 'ai1', 1, 'siege', 0, 0, 160, 160, 18, 2.2);
+  deadSiege.hp = 0;
+  const livingMelee = mkUnit('living-melee', 'ai1', 1, 'melee', 20, 0);
+  const enemyRanged = mkUnit('enemy-ranged', 'ai2', 2, 'ranged', 10, 0, 65, 65, 14, 3.4);
+  const enemyTower = mkBldg('enemy-tower', 'ai2', 2, 'tower', 10, 0);
+
+  // The defeated roster member remains part of the legacy centroid, placing it at x=10.
+  // But a defeated siege unit must not grant the live squad the siege building bonus.
+  const selected = selectClusterFocusTarget(
+    [deadSiege, livingMelee],
+    [enemyRanged],
+    [enemyTower],
+    { maxEnemyRangeFromCentroid: 1 },
+  );
+  assert.equal(selected?.id, 'enemy-ranged');
+
+  // Omitted buildings and options must preserve the default range and selection behavior.
+  assert.equal(selectClusterFocusTarget([livingMelee], [enemyRanged])?.id, 'enemy-ranged');
+});
+
 test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire select optimal targets', async () => {
   const {
     selectOptimalCombatTarget,
