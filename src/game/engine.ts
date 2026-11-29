@@ -556,6 +556,27 @@ const BUILD_APPROACH_RETRY_DELAY_SECONDS = 1.6;
 const BUILD_APPROACH_BLOCKED_RETRY_SECONDS = 10;
 const MAX_PERFORMANCE_SAMPLES = 3600;
 
+const RESOURCE_SUBTYPE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  wood: '木材',
+  gold: '黃金',
+  stone: '石料',
+  deep_fish: '深海魚',
+  shore_fish: '沿岸魚',
+  hunt: '山羌肉',
+  boar: '野豬肉',
+  aurochs: '原牛肉',
+  berry: '漿果',
+  farm: '農田',
+  food: '糧食',
+});
+
+const RETURN_RESOURCE_LABELS: Readonly<Record<ResourceType, string>> = Object.freeze({
+  wood: '木材',
+  gold: '黃金',
+  stone: '石料',
+  food: '糧食',
+});
+
 export class RtsEngine {
   public container: HTMLElement;
   public renderer!: THREE.WebGLRenderer;
@@ -10715,20 +10736,7 @@ export class RtsEngine {
 
     const curAmt = Math.round(unit.carryingResource?.amount || 0);
     const cap = unit.unitDef.stats.carryCapacity;
-    const labelMap: Record<string, string> = {
-      wood: '木材',
-      gold: '黃金',
-      stone: '石料',
-      deep_fish: '深海魚',
-      shore_fish: '沿岸魚',
-      hunt: '山羌肉',
-      boar: '野豬肉',
-      aurochs: '原牛肉',
-      berry: '漿果',
-      farm: '農田',
-      food: '糧食',
-    };
-    const rLabel = labelMap[node.subtype || node.resourceType] || '資源';
+    const rLabel = RESOURCE_SUBTYPE_LABELS[node.subtype || node.resourceType] || '資源';
     const huntingLive = isHuntableWildlifeSubtype(node.subtype) && node.animalAlive !== false && (node.animalHp === undefined || node.animalHp > 0);
     const isWildlifeCarcass = assignedWildlife &&
       (node.animalAlive === false || (node.animalHp !== undefined && node.animalHp <= 0));
@@ -11214,8 +11222,7 @@ export class RtsEngine {
       return;
     }
 
-    const resNames: Record<ResourceType, string> = { wood: '木材', gold: '黃金', stone: '石料', food: '糧食' };
-    unit.currentActionText = `🏃 運送${resNames[unit.carryingResource.type] || '物資'}回基地`;
+    unit.currentActionText = `🏃 運送${RETURN_RESOURCE_LABELS[unit.carryingResource.type] || '物資'}回基地`;
 
     const isNaval = !!unit.unitDef.isNaval || unit.unitDefId === 'fishing_boat';
     const resourceType = unit.carryingResource.type;
