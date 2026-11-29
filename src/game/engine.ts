@@ -9846,16 +9846,32 @@ export class RtsEngine {
   private getNearbyLeadershipAura(unit: UnitEntity): UnitEntity | null {
     let best: UnitEntity | null = null;
     let bestScore = -Infinity;
+    const unitHasTeam = unit.team !== undefined;
     for (const leader of this.battlefieldLeadershipUnits) {
       const aura = leader.unitDef.leadershipAura;
-      if (!aura || leader.hp <= 0 || leader.garrisonedInBuildingId || this.isHostile(unit, leader)) continue;
+      if (!aura || leader.hp <= 0 || leader.garrisonedInBuildingId) continue;
+
+      // Most units already carry their match team. Use the primitive fast path
+      // instead of resolving participant objects on every aura query; retain the
+      // participant fallback for old/imported entities that omit team metadata.
+      const hostile = unitHasTeam && leader.team !== undefined
+        ? areFactionTeamsHostile(unit.faction, unit.team, leader.faction, leader.team)
+        : this.isHostile(unit, leader);
+      if (hostile) continue;
+
       const dx = unit.x - leader.x;
       const dz = unit.z - leader.z;
       if (dx * dx + dz * dz > aura.radius * aura.radius) continue;
-      const score =
-        aura.moraleRecoveryPerSecond +
-        aura.moraleShockResistance * 4 +
-        aura.suppressionResistance * 3;
+
+      // updateUnits rebuilds this score once per simulation step when it picks
+      // each faction's best leader. Reuse it instead of recalculating three
+      // weighted aura values for every nearby unit; keep a defensive fallback.
+      const score = this.battlefieldLeadershipScoreByFaction.get(leader.faction) ??
+        (
+          aura.moraleRecoveryPerSecond +
+          aura.moraleShockResistance * 4 +
+          aura.suppressionResistance * 3
+        );
       if (!best || score > bestScore) {
         best = leader;
         bestScore = score;
