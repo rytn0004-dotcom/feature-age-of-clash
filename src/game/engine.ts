@@ -14668,17 +14668,24 @@ export class RtsEngine {
     const rawTurnRate = dt > 0.0001 ? yawDelta / dt : 0;
     anim.turnLean = dampScalar(anim.turnLean, Math.max(-0.2, Math.min(0.2, -rawTurnRate * 0.024)), 12, dt);
 
-    // Track exact post-collision displacement so stride cadence locks to ground velocity (zero ice-skating!)
-    // Idle units need no displacement square root. For moving units, the
-    // squared-distance helper preserves the strict 0.18 world-units/s threshold
-    // and falls back to Math.hypot only for values close to its boundary.
+    // Track exact post-collision displacement so stride cadence locks to ground velocity (zero ice-skating!).
+    // Squared distance handles the strict speed threshold without a square root;
+    // only an active gait needs the real traveled distance for stride/wheel phase.
+    const displacementX = unit.x - anim.prevX;
+    const displacementZ = unit.z - anim.prevZ;
+    const displacementSquared = displacementX * displacementX + displacementZ * displacementZ;
+    const movementThreshold = dt * 0.18;
     const activelyTranslating =
       hasVelocityIntent &&
       dt > 0.0001 &&
-      isBeyondRadius2D(unit.x, unit.z, anim.prevX, anim.prevZ, dt * 0.18);
+      displacementSquared > movementThreshold * movementThreshold;
     anim.prevX = unit.x;
     anim.prevZ = unit.z;
     anim.moveBlend = dampScalar(anim.moveBlend, activelyTranslating ? 1 : 0, activelyTranslating ? 15 : 12, dt);
+    const distMoved =
+      anim.moveBlend > 0.04 && displacementSquared > 0
+        ? Math.sqrt(displacementSquared)
+        : 0;
 
     // 0.5 Emissive Hit-Flash + Exclusive Saiyan Veteran Rank Halo + Buff Aura Ring
     const flashing = !!(unit.hitFlashTimer && unit.hitFlashTimer > 0);
