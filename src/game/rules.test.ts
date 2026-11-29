@@ -4692,6 +4692,7 @@ test('garrison reservations: only live same-faction units actively approaching a
 
   assert.equal(countPendingGarrisonReservations('keep', 'blue', units), 2);
   assert.equal(countPendingGarrisonReservations('keep', 'blue', units, new Set(['incoming-a'])), 1);
+  assert.equal(countPendingGarrisonReservations('keep', 'blue', units, undefined, 'incoming-a'), 1);
   assert.equal(getAvailableGarrisonSlots(5, 2, 2), 1);
   assert.equal(getAvailableGarrisonSlots(5, 2, 3), 0);
   assert.equal(getAvailableGarrisonSlots(Number.NaN, 0, 0), 0);

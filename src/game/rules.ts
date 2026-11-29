@@ -162,7 +162,8 @@ export function countPendingGarrisonReservations(
   buildingId: string,
   faction: string,
   units: readonly GarrisonReservationUnit[],
-  excludedUnitIds?: ReadonlySet<string>
+  excludedUnitIds?: ReadonlySet<string>,
+  excludedUnitId?: string,
 ): number {
   let count = 0;
   for (const unit of units) {
@@ -173,6 +174,7 @@ export function countPendingGarrisonReservations(
       unit.state === 'garrisoning' &&
       unit.targetGarrisonBuildingId === buildingId &&
       !unit.garrisonedInBuildingId &&
+      unit.id !== excludedUnitId &&
       !excludedUnitIds?.has(unit.id)
     ) {
       count++;

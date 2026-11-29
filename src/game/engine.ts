@@ -577,6 +577,11 @@ const RETURN_RESOURCE_LABELS: Readonly<Record<ResourceType, string>> = Object.fr
   food: '糧食',
 });
 
+function getDisplayFirstWord(value: string): string {
+  const firstSpace = value.indexOf(' ');
+  return firstSpace < 0 ? value : value.slice(0, firstSpace);
+}
+
 export class RtsEngine {
   public container: HTMLElement;
   public renderer!: THREE.WebGLRenderer;
@@ -5193,7 +5198,8 @@ export class RtsEngine {
       bldg.id,
       bldg.faction,
       this.units,
-      new Set([unit.id])
+      undefined,
+      unit.id,
     );
     return getAvailableGarrisonSlots(maxCap, bldg.garrisonedUnitIds?.length || 0, incoming) > 0;
   }
@@ -10191,10 +10197,9 @@ export class RtsEngine {
       targetAlive: target.hp > 0,
     });
 
-    const targetName =
-      target.type === 'unit'
-        ? (target as UnitEntity).unitDef.name.split(' ')[0]
-        : (target as BuildingEntity).buildingDef.name.split(' ')[0];
+    const targetName = target.type === 'unit'
+      ? getDisplayFirstWord((target as UnitEntity).unitDef.name)
+      : getDisplayFirstWord((target as BuildingEntity).buildingDef.name);
     unit.currentActionText = `⚔️ 交戰中: ${this.isHostileToPlayer(target) ? '敵軍·' : ''}${targetName}`;
 
     const dist = getDistance(unit.x, unit.z, target.x, target.z);
@@ -11940,11 +11945,12 @@ export class RtsEngine {
     }
 
     const pct = Math.round((bldg.hp / Math.max(1, bldg.maxHp)) * 100);
+    const buildingShortName = getDisplayFirstWord(bldg.buildingDef.name);
     unit.currentActionText = repairingWall
       ? `🧱 修復城牆 (${pct}%)`
       : repairingStructure
-        ? `🔧 修復${bldg.buildingDef.name.split(' ')[0]} (${pct}%)`
-        : `🔨 建造${bldg.buildingDef.name.split(' ')[0]} (${Math.round(bldg.buildProgress * 100)}%)`;
+        ? `🔧 修復${buildingShortName} (${pct}%)`
+        : `🔨 建造${buildingShortName} (${Math.round(bldg.buildProgress * 100)}%)`;
 
     // Keep a stable approach slot for the active foundation. Recomputing the angle
     // from the worker's moving position every tick caused the destination to orbit
@@ -12274,7 +12280,8 @@ export class RtsEngine {
       bldg.id,
       bldg.faction,
       this.units,
-      new Set([unit.id])
+      undefined,
+      unit.id,
     );
     if (getAvailableGarrisonSlots(maxCap, curCount, pendingOther) <= 0) {
       unit.targetGarrisonBuildingId = undefined;
@@ -12288,7 +12295,7 @@ export class RtsEngine {
       return;
     }
 
-    const bName = bldg.buildingDef.name.split(' ')[0];
+    const bName = getDisplayFirstWord(bldg.buildingDef.name);
     unit.currentActionText = `🛡️ 前往進駐${bName}`;
 
     const dist = getDistance(unit.x, unit.z, bldg.x, bldg.z);
