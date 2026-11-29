@@ -33,7 +33,7 @@ test('combat aura query: includes nearby field units, building garrisons and tra
     { id: 'outside', x: 9, z: 0, hp: 100 },
   ];
   const buildings = [
-    { id: 'tower', x: 3, z: 0, hp: 500, garrisonedUnitIds: ['sheltered', 'missing', 'wrong-host'] },
+    { id: 'tower', x: 3, z: 0, hp: 500, garrisonedUnitIds: ['sheltered', 'missing', 'wrong-host', 'sheltered'] },
     { id: 'far-tower', x: 12, z: 0, hp: 500, garrisonedUnitIds: ['outside'] },
   ];
   const index = createCombatSpatialIndex(units, buildings, 4);

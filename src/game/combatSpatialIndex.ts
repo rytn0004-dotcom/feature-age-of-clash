@@ -405,22 +405,15 @@ export function queryCombatAuraUnits<
   );
   const radiusSquared = radius * radius;
 
-  const addIfInside = (unit: Unit | undefined): void => {
-    if (
-      !unit ||
-      unit.hp <= 0 ||
-      !Number.isFinite(unit.x) ||
-      !Number.isFinite(unit.z)
-    ) return;
-    const dx = unit.x - x;
-    const dz = unit.z - z;
-    if (dx * dx + dz * dz > radiusSquared || includedIdsScratch.has(unit.id)) return;
-    includedIdsScratch.add(unit.id);
-    output.push(unit);
-  };
-
   for (const candidate of candidates) {
-    addIfInside(candidate);
+    appendCombatAuraUnitIfInRange(
+      candidate,
+      x,
+      z,
+      radiusSquared,
+      output,
+      includedIdsScratch,
+    );
 
     // Transport cargo follows the carrier's position but is intentionally
     // absent from normal combat queries while garrisoned.
@@ -429,7 +422,14 @@ export function queryCombatAuraUnits<
     for (const cargoId of cargoIds) {
       const cargo = unitById.get(cargoId);
       if (cargo?.garrisonedInBuildingId === `transport:${candidate.id}`) {
-        addIfInside(cargo);
+        appendCombatAuraUnitIfInRange(
+          cargo,
+          x,
+          z,
+          radiusSquared,
+          output,
+          includedIdsScratch,
+        );
       }
     }
   }
@@ -446,9 +446,39 @@ export function queryCombatAuraUnits<
     if (!garrisonIds?.length) continue;
     for (const unitId of garrisonIds) {
       const garrisoned = unitById.get(unitId);
-      if (garrisoned?.garrisonedInBuildingId === host.id) addIfInside(garrisoned);
+      if (garrisoned?.garrisonedInBuildingId === host.id) {
+        appendCombatAuraUnitIfInRange(
+          garrisoned,
+          x,
+          z,
+          radiusSquared,
+          output,
+          includedIdsScratch,
+        );
+      }
     }
   }
 
   return output;
+}
+
+function appendCombatAuraUnitIfInRange<Unit extends CombatSpatialUnit>(
+  unit: Unit | undefined,
+  x: number,
+  z: number,
+  radiusSquared: number,
+  output: Unit[],
+  includedIds: Set<string>,
+): void {
+  if (
+    !unit ||
+    !(unit.hp > 0) ||
+    !Number.isFinite(unit.x) ||
+    !Number.isFinite(unit.z)
+  ) return;
+  const dx = unit.x - x;
+  const dz = unit.z - z;
+  if (dx * dx + dz * dz > radiusSquared || includedIds.has(unit.id)) return;
+  includedIds.add(unit.id);
+  output.push(unit);
 }
