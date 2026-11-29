@@ -44,8 +44,9 @@ test('unit combat modifier cache skips unchanged bands and refreshes only change
 
 test('unit combat modifier cache treats NaN inputs as stable until the input changes', () => {
   const cache = createUnitCombatModifierCache();
-  assert.equal(updateUnitCombatModifierCache(cache, Number.NaN, Number.NaN),
-    UNIT_COMBAT_MORALE_CACHE_DIRTY | UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY);
+  // An uninitialized cache already uses neutral x1 modifiers, which are also
+  // the authoritative fallback for NaN; therefore no GPU/gameplay value changes.
+  assert.equal(updateUnitCombatModifierCache(cache, Number.NaN, Number.NaN), 0);
   assert.equal(updateUnitCombatModifierCache(cache, Number.NaN, Number.NaN), 0);
   assert.equal(cache.moraleMovementSpeedMultiplier, 1);
   assert.equal(cache.suppressionMovementSpeedMultiplier, 1);
