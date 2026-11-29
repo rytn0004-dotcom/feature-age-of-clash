@@ -80,15 +80,15 @@ function updateDecorationSnapshot(
 ) {
   return updateUnitDecorationInstanceSnapshot(
     snapshot,
-    overrides.shadowX ?? 10,
-    overrides.shadowY ?? 0.05,
-    overrides.shadowZ ?? -4,
-    overrides.shadowScale ?? 1,
-    overrides.ringY ?? 0.12,
-    overrides.ringScale ?? 1.2,
-    overrides.colorR ?? 0.2,
-    overrides.colorG ?? 0.5,
-    overrides.colorB ?? 0.8,
+    overrides.shadowX ?? (Number.isFinite(snapshot.shadowX) ? snapshot.shadowX : 10),
+    overrides.shadowY ?? (Number.isFinite(snapshot.shadowY) ? snapshot.shadowY : 0.05),
+    overrides.shadowZ ?? (Number.isFinite(snapshot.shadowZ) ? snapshot.shadowZ : -4),
+    overrides.shadowScale ?? (Number.isFinite(snapshot.shadowScale) ? snapshot.shadowScale : 1),
+    overrides.ringY ?? (Number.isFinite(snapshot.ringY) ? snapshot.ringY : 0.12),
+    overrides.ringScale ?? (Number.isFinite(snapshot.ringScale) ? snapshot.ringScale : 1.2),
+    overrides.colorR ?? (Number.isFinite(snapshot.colorR) ? snapshot.colorR : 0.2),
+    overrides.colorG ?? (Number.isFinite(snapshot.colorG) ? snapshot.colorG : 0.5),
+    overrides.colorB ?? (Number.isFinite(snapshot.colorB) ? snapshot.colorB : 0.8),
   );
 }
 
