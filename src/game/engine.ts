@@ -351,8 +351,9 @@ import {
   getFormationMoveProgress,
   getFormationNarrowPassageTrafficScale,
   getFormationTacticalSlot,
-  groupStalledFormationUnits,
   measureFormationRegroup,
+  FORMATION_REGROUP_STALL_SECONDS,
+  FORMATION_REGROUP_ABANDON_STALL_SECONDS,
   shouldRefreshFormationTacticalSlot,
   shouldAiCavalryDisengage,
   type FormationMovementMember,
@@ -785,8 +786,16 @@ export class RtsEngine {
   private lastGroupKeyTime: Record<number, number> = {};
   private movementGroupSequence = 0;
   private formationRegroupByGroup = new Map<string, FormationRegroupRuntimeState>();
+  private formationMovementMembersByGroup = new Map<string, FormationMovementMember[]>();
   private formationTacticalMembersByGroup = new Map<string, FormationTacticalMember[]>();
+  private formationStalledUnitsByGroup = new Map<string, UnitEntity[]>();
   private formationTacticalShieldWallByGroup = new Map<string, boolean>();
+  /** Object/array pools keep the 6.7 Hz formation refresh from rebuilding group rosters. */
+  private formationMovementMemberPool: FormationMovementMember[] = [];
+  private formationTacticalMemberPool: FormationTacticalMember[] = [];
+  private formationMovementMemberArrayPool: FormationMovementMember[][] = [];
+  private formationTacticalMemberArrayPool: FormationTacticalMember[][] = [];
+  private formationStalledUnitArrayPool: UnitEntity[][] = [];
   /** Synchronous combat-step output; avoids one wrapper allocation per attacking unit per tick. */
   private formationTacticalSlotResultScratch: {
     x: number;
@@ -8018,39 +8027,105 @@ export class RtsEngine {
 
   private refreshFormationRegroupState(): void {
     this.formationRegroupByGroup.clear();
-    this.formationTacticalMembersByGroup.clear();
-    this.formationTacticalShieldWallByGroup.clear();
-    const membersByGroup = new Map<string, FormationMovementMember[]>();
-    const stalledUnitsByGroup = groupStalledFormationUnits(this.units);
 
+    // Recycle last refresh's group arrays and member records before rebuilding.
+    // Tactical/traffic consumers have finished with this snapshot before the
+    // next 150ms refresh, so caller-owned buffers can be safely reused.
+    for (const members of this.formationMovementMembersByGroup.values()) {
+      for (const member of members) this.formationMovementMemberPool.push(member);
+      members.length = 0;
+      this.formationMovementMemberArrayPool.push(members);
+    }
+    this.formationMovementMembersByGroup.clear();
+
+    for (const members of this.formationTacticalMembersByGroup.values()) {
+      for (const member of members) this.formationTacticalMemberPool.push(member);
+      members.length = 0;
+      this.formationTacticalMemberArrayPool.push(members);
+    }
+    this.formationTacticalMembersByGroup.clear();
+
+    for (const members of this.formationStalledUnitsByGroup.values()) {
+      members.length = 0;
+      this.formationStalledUnitArrayPool.push(members);
+    }
+    this.formationStalledUnitsByGroup.clear();
+    this.formationTacticalShieldWallByGroup.clear();
+
+    // Build movement, tactical and stalled rosters in one battlefield pass.
+    // Reuse group arrays and records; no per-unit wrapper objects are created
+    // once the pools have warmed to the largest observed formation.
     for (const unit of this.units) {
       const groupId = unit.formationGroupId;
+      if (!groupId || unit.hp <= 0) continue;
+
+      const stuckDuration = unit.stuckDuration || 0;
+      if (
+        stuckDuration >= FORMATION_REGROUP_STALL_SECONDS &&
+        stuckDuration < FORMATION_REGROUP_ABANDON_STALL_SECONDS
+      ) {
+        let stalledMembers = this.formationStalledUnitsByGroup.get(groupId);
+        if (!stalledMembers) {
+          stalledMembers = this.formationStalledUnitArrayPool.pop() || [];
+          this.formationStalledUnitsByGroup.set(groupId, stalledMembers);
+        }
+        stalledMembers.push(unit);
+      }
+
       const origin = unit.formationOrderOrigin;
       const goal = unit.formationOrderGoal;
       if (
-        unit.hp <= 0 ||
         unit.garrisonedInBuildingId ||
-        !groupId ||
         !origin ||
         !goal ||
         (unit.state !== 'moving' && unit.state !== 'attacking')
-      ) {
-        continue;
-      }
+      ) continue;
 
-      const members = membersByGroup.get(groupId) || [];
-      members.push({
-        id: unit.id,
-        x: unit.x,
-        z: unit.z,
-        stuckDuration: unit.stuckDuration,
-        formationOrderOrigin: origin,
-        formationOrderGoal: goal,
-      });
-      membersByGroup.set(groupId, members);
-      const tacticalMembers = this.formationTacticalMembersByGroup.get(groupId) || [];
-      tacticalMembers.push({ id: unit.id, category: unit.unitDef.category });
-      this.formationTacticalMembersByGroup.set(groupId, tacticalMembers);
+      let members = this.formationMovementMembersByGroup.get(groupId);
+      if (!members) {
+        members = this.formationMovementMemberArrayPool.pop() || [];
+        this.formationMovementMembersByGroup.set(groupId, members);
+      }
+      let member = this.formationMovementMemberPool.pop();
+      if (!member) {
+        member = {
+          id: unit.id,
+          x: unit.x,
+          z: unit.z,
+          stuckDuration: unit.stuckDuration,
+          formationOrderOrigin: origin,
+          formationOrderGoal: goal,
+        };
+      } else {
+        member.id = unit.id;
+        member.x = unit.x;
+        member.z = unit.z;
+        member.stuckDuration = unit.stuckDuration;
+        member.formationOrderOrigin = origin;
+        member.formationOrderGoal = goal;
+      }
+      members.push(member);
+
+      let tacticalMembers = this.formationTacticalMembersByGroup.get(groupId);
+      if (!tacticalMembers) {
+        tacticalMembers = this.formationTacticalMemberArrayPool.pop() || [];
+        this.formationTacticalMembersByGroup.set(groupId, tacticalMembers);
+      }
+      let tacticalMember = this.formationTacticalMemberPool.pop();
+      if (!tacticalMember) {
+        tacticalMember = { id: unit.id, category: unit.unitDef.category };
+      } else {
+        tacticalMember.id = unit.id;
+        tacticalMember.category = unit.unitDef.category;
+      }
+      tacticalMembers.push(tacticalMember);
+    }
+
+    for (const stalledMembers of this.formationStalledUnitsByGroup.values()) {
+      stalledMembers.sort((a, b) =>
+        (b.stuckDuration || 0) - (a.stuckDuration || 0) ||
+        a.id.localeCompare(b.id),
+      );
     }
 
     for (const [groupId, tacticalMembers] of this.formationTacticalMembersByGroup) {
@@ -8062,9 +8137,9 @@ export class RtsEngine {
       );
     }
 
-    for (const [groupId, members] of membersByGroup) {
+    for (const [groupId, members] of this.formationMovementMembersByGroup) {
       const measuredState = measureFormationRegroup(members);
-      const stalledUnits = stalledUnitsByGroup.get(groupId) || [];
+      const stalledUnits = this.formationStalledUnitsByGroup.get(groupId) || [];
       let cached = this.formationPassageCacheByGroup.get(groupId);
 
       if (stalledUnits.length > 0 || cached) {
@@ -8116,7 +8191,7 @@ export class RtsEngine {
       for (const member of members) {
         if (
           Number.isFinite(member.stuckDuration) &&
-          (member.stuckDuration as number) >= 4.5
+          (member.stuckDuration as number) >= FORMATION_REGROUP_ABANDON_STALL_SECONDS
         ) continue;
 
         activeMemberCount++;
@@ -8156,7 +8231,9 @@ export class RtsEngine {
     }
 
     for (const groupId of this.formationPassageCacheByGroup.keys()) {
-      if (!membersByGroup.has(groupId)) this.formationPassageCacheByGroup.delete(groupId);
+      if (!this.formationMovementMembersByGroup.has(groupId)) {
+        this.formationPassageCacheByGroup.delete(groupId);
+      }
     }
   }
 
