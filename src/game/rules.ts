@@ -181,6 +181,35 @@ export function countPendingGarrisonReservations(
   return count;
 }
 
+/**
+ * Aggregate live incoming shelter reservations in one pass rather than scanning
+ * the full faction roster once for every garrison-capable building.
+ * The caller owns and reuses the output map across sequential AI decisions.
+ */
+export function countPendingGarrisonReservationsByBuilding(
+  faction: string,
+  units: readonly GarrisonReservationUnit[],
+  output: Map<string, number>,
+): Map<string, number> {
+  output.clear();
+  if (!faction) return output;
+
+  for (const unit of units) {
+    const buildingId = unit.targetGarrisonBuildingId;
+    if (
+      !buildingId ||
+      !Number.isFinite(unit.hp) ||
+      unit.hp <= 0 ||
+      unit.faction !== faction ||
+      unit.state !== 'garrisoning' ||
+      unit.garrisonedInBuildingId
+    ) continue;
+
+    output.set(buildingId, (output.get(buildingId) || 0) + 1);
+  }
+  return output;
+}
+
 /** Remaining capacity after both occupants and live incoming reservations are accounted for. */
 export function getAvailableGarrisonSlots(
   maxCapacity: number,

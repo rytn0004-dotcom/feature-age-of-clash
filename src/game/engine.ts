@@ -185,6 +185,7 @@ import {
   shouldAiUnitSeekShelter,
   shouldAiUnitLeaveShelter,
   countPendingGarrisonReservations,
+  countPendingGarrisonReservationsByBuilding,
   getAvailableGarrisonSlots,
   selectNearestGarrisonShelter,
   resolveAiKnightUnitId,
@@ -574,6 +575,7 @@ export class RtsEngine {
   private aiWorkerRebalanceReadyAt = new Map<string, number>();
   /** Round-robin cursor prevents one unreachable gatherer from starving later candidates. */
   private aiWorkerRebalanceCursorByFaction = new Map<string, number>();
+  private aiPendingGarrisonReservationsScratch = new Map<string, number>();
   private aiNodeRelocationReadyAt = new Map<string, number>();
   private aiCampPlacementReadyAt = new Map<string, number>();
   /** Per-faction economic planning buffers reused between sequential AI decisions. */
@@ -14483,6 +14485,50 @@ export class RtsEngine {
 
       if (!aiTC && aiWorkers.length === 0 && aiArmy.length === 0) continue;
 
+      // Lazily build one shared shelter-capacity pool for every retreat policy
+      // in this AI decision. Pending garrison reservations are counted once
+      // across the faction roster, then each assignment decrements freeSlots.
+      const aiShelterCandidates: Array<{
+        id: string;
+        x: number;
+        z: number;
+        bldg: BuildingEntity;
+        freeSlots: number;
+      }> = [];
+      let aiShelterCandidatesReady = false;
+      const getAiShelterCandidates = () => {
+        if (aiShelterCandidatesReady) return aiShelterCandidates;
+        aiShelterCandidatesReady = true;
+        const pendingByBuilding = countPendingGarrisonReservationsByBuilding(
+          aiId,
+          aiUnits,
+          this.aiPendingGarrisonReservationsScratch,
+        );
+
+        for (const building of aiBuildings) {
+          if (
+            building.hp <= 0 ||
+            !building.isConstructed ||
+            getBuildingMaxGarrison(building) <= 0
+          ) continue;
+
+          const freeSlots = getAvailableGarrisonSlots(
+            getBuildingMaxGarrison(building),
+            building.garrisonedUnitIds?.length || 0,
+            pendingByBuilding.get(building.id) || 0,
+          );
+          if (freeSlots <= 0) continue;
+          aiShelterCandidates.push({
+            id: building.id,
+            x: building.x,
+            z: building.z,
+            bldg: building,
+            freeSlots,
+          });
+        }
+        return aiShelterCandidates;
+      };
+
       // Auto-assign idle AI fishing boats to deep/shore fish
       for (const boat of aiNavalBoats) {
         if (boat.state === 'idle') {
@@ -14601,23 +14647,7 @@ export class RtsEngine {
 
       // Use any surviving garrison-capable building; a destroyed Town Center must not disable retreats.
       if (underAttack === 1) {
-        const aiShelters = aiBuildings
-          .filter((b) => b.hp > 0 && b.isConstructed && getBuildingMaxGarrison(b) > 0)
-          .map((b) => {
-            const incoming = countPendingGarrisonReservations(b.id, b.faction, aiUnits);
-            return {
-              id: b.id,
-              x: b.x,
-              z: b.z,
-              bldg: b,
-              freeSlots: getAvailableGarrisonSlots(
-                getBuildingMaxGarrison(b),
-                b.garrisonedUnitIds?.length || 0,
-                incoming
-              ),
-            };
-          })
-          .filter((s) => s.freeSlots > 0);
+        const aiShelters = getAiShelterCandidates();
         if (aiShelters.length > 0) {
           const exposed = aiActiveWorkers.filter(
             (w) =>
@@ -14727,20 +14757,7 @@ export class RtsEngine {
         );
 
       if (disengagingCavalry.length > 0) {
-        const fieldShelters = aiBuildings
-          .filter((building) => building.hp > 0 && building.isConstructed && getBuildingMaxGarrison(building) > 0)
-          .map((building) => ({
-            id: building.id,
-            x: building.x,
-            z: building.z,
-            bldg: building,
-            freeSlots: getAvailableGarrisonSlots(
-              getBuildingMaxGarrison(building),
-              building.garrisonedUnitIds?.length || 0,
-              countPendingGarrisonReservations(building.id, building.faction, aiUnits)
-            ),
-          }))
-          .filter((shelter) => shelter.freeSlots > 0);
+        const fieldShelters = getAiShelterCandidates();
 
         for (const entry of disengagingCavalry) {
           const rider = entry.unit;
@@ -15070,24 +15087,7 @@ export class RtsEngine {
         // Use the same finite shelter capacity accounting as emergency retreats.
         // Rotated hunters stay garrisoned until the existing 72% AI recovery rule
         // releases them; without a shelter they remain on a safe homeward standby.
-        const huntRecoveryShelters = aiBuildings
-          .filter((building) =>
-            building.hp > 0 &&
-            building.isConstructed &&
-            getBuildingMaxGarrison(building) > 0
-          )
-          .map((building) => ({
-            id: building.id,
-            x: building.x,
-            z: building.z,
-            bldg: building,
-            freeSlots: getAvailableGarrisonSlots(
-              getBuildingMaxGarrison(building),
-              building.garrisonedUnitIds?.length || 0,
-              countPendingGarrisonReservations(building.id, building.faction, aiUnits),
-            ),
-          }))
-          .filter((shelter) => shelter.freeSlots > 0);
+        const huntRecoveryShelters = getAiShelterCandidates();
 
         for (const hunter of aiArmy) {
           if (

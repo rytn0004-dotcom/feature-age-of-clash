@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canAfford,
+  countPendingGarrisonReservations,
+  countPendingGarrisonReservationsByBuilding,
   computeGarrisonDefenseProfile,
   canAssembleFieldRam,
   canUnitGatherNode,
@@ -5221,5 +5223,24 @@ test('garrison defense: array fallback retains living-unit behavior for standalo
   const profile = computeGarrisonDefenseProfile(building, units);
   assert.equal(profile.volleyCount, 2);
   assert.equal(profile.damagePerBolt, 8);
+});
+
+test('pending garrison reservations aggregate by building and discard stale entries', () => {
+  const units = [
+    { id: 'a', faction: 'blue', hp: 10, state: 'garrisoning', targetGarrisonBuildingId: 'keep-a' },
+    { id: 'b', faction: 'blue', hp: 8, state: 'garrisoning', targetGarrisonBuildingId: 'keep-a' },
+    { id: 'c', faction: 'blue', hp: 7, state: 'garrisoning', targetGarrisonBuildingId: 'keep-b' },
+    { id: 'dead', faction: 'blue', hp: 0, state: 'garrisoning', targetGarrisonBuildingId: 'keep-a' },
+    { id: 'enemy', faction: 'red', hp: 9, state: 'garrisoning', targetGarrisonBuildingId: 'keep-a' },
+    { id: 'idle', faction: 'blue', hp: 9, state: 'idle', targetGarrisonBuildingId: 'keep-a' },
+    { id: 'already-inside', faction: 'blue', hp: 9, state: 'garrisoning', targetGarrisonBuildingId: 'keep-a', garrisonedInBuildingId: 'keep-a' },
+  ];
+  const counts = new Map<string, number>([['stale-building', 99]]);
+
+  const result = countPendingGarrisonReservationsByBuilding('blue', units, counts);
+  assert.equal(result, counts);
+  assert.deepEqual([...counts.entries()], [['keep-a', 2], ['keep-b', 1]]);
+  assert.equal(countPendingGarrisonReservations('keep-a', 'blue', units), 2);
+  assert.equal(countPendingGarrisonReservations('keep-b', 'blue', units), 1);
 });
 
