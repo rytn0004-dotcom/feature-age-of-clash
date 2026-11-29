@@ -25,6 +25,32 @@ export interface WildlifeHuntPartyCandidate {
 }
 
 /** Minimal live-unit state needed to audit an active wildlife hunting party. */
+/** Minimum living melee/cavalry screen required for an AI hunt to remain committed. */
+export const AI_WILDLIFE_HUNT_MIN_FRONTLINE_COUNT = 2;
+
+export interface AiWildlifeHuntWithdrawalState {
+  activeFrontlineCount: number;
+  availableFrontlineCount: number;
+  targetAlive: boolean;
+  locationSafe: boolean;
+}
+
+/**
+ * Withdraw an AI hunt if its prey is gone, the area has become dangerous,
+ * or fewer than the minimum protected frontline can be fielded.
+ */
+export function shouldAiWildlifeHuntWithdraw(state: AiWildlifeHuntWithdrawalState): boolean {
+  const active = Number.isFinite(state.activeFrontlineCount)
+    ? Math.max(0, Math.floor(state.activeFrontlineCount))
+    : 0;
+  const available = Number.isFinite(state.availableFrontlineCount)
+    ? Math.max(0, Math.floor(state.availableFrontlineCount))
+    : 0;
+  return !state.targetAlive ||
+    !state.locationSafe ||
+    active + available < AI_WILDLIFE_HUNT_MIN_FRONTLINE_COUNT;
+}
+
 export interface WildlifeHuntPartyMemberStatus {
   hp: number;
   state: string;

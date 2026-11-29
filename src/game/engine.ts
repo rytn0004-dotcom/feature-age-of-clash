@@ -53,6 +53,7 @@ import {
   selectNearestWildlifeHuntParty,
   isWildlifeHuntLocationSafe,
   countActiveWildlifeHuntFrontliners,
+  shouldAiWildlifeHuntWithdraw,
   writeWildlifeCarcassWaitingPoint,
   type WildlifeCarcassHarvestSelectionScratch,
   type WildlifeHuntPartySelectionScratch,
@@ -9916,6 +9917,10 @@ export class RtsEngine {
     ) {
       unit.targetResourceNodeId = undefined;
       unit.targetEntityId = undefined;
+      unit.targetBuildingId = undefined;
+      unit.targetX = undefined;
+      unit.targetZ = undefined;
+      unit.attackMoveGoal = null;
       unit.wildlifeHuntApproachAngle = undefined;
       unit.wildlifeHuntApproachTargetNodeId = undefined;
       unit.wildlifeHuntApproachGoal = undefined;
@@ -14731,64 +14736,96 @@ export class RtsEngine {
           }
         }
       }
-      // Rebuild the melee/cavalry screen after a casualty or other party disruption.
-      // Only recruit idle frontliners while the same live animal remains in a safe area.
-      if (
-        activeHuntTarget &&
-        activeHuntTarget.amount > 0 &&
-        activeHuntTarget.animalAlive !== false &&
-        (activeHuntTarget.animalHp === undefined || activeHuntTarget.animalHp > 0) &&
-        isWildlifeHuntLocationSafe(
-          activeHuntTarget.x,
-          activeHuntTarget.z,
-          aiHostileUnits,
-          aiHostileBuildings,
-        )
-      ) {
+      // Rebuild the melee/cavalry screen after a casualty or party disruption.
+      // If the prey dies, the hunting ground becomes unsafe, or two frontliners
+      // cannot be maintained, order the remaining party to regroup at its anchor.
+      if (activeHuntTarget) {
         const activeFrontlineCount = countActiveWildlifeHuntFrontliners(
           aiArmy,
           activeHuntTarget.id,
         );
-        const frontlineShortfall = Math.max(0, 2 - activeFrontlineCount);
-        if (frontlineShortfall > 0 && availableFrontlineHunters > 0) {
-          const frontlineReinforcements = selectNearestWildlifeHuntParty(
-            availableHuntUnits,
-            activeHuntTarget.x,
-            activeHuntTarget.z,
-            frontlineShortfall,
-            this.aiWildlifeHuntPartyScratch,
-            frontlineShortfall,
-            0,
-          );
-          let replacementFrontlineCount = 0;
-          for (const hunter of frontlineReinforcements) {
-            if (hunter.unitDef.category === 'melee' || hunter.unitDef.category === 'cavalry') {
-              replacementFrontlineCount++;
-            }
-          }
-          let replacementIndex = activeFrontlineCount;
-          const totalFrontlineCount = activeFrontlineCount + replacementFrontlineCount;
-          const huntRingPhase = getWildlifeHuntFallbackAngle(activeHuntTarget.id);
-          for (const hunter of frontlineReinforcements) {
-            if (hunter.unitDef.category !== 'melee' && hunter.unitDef.category !== 'cavalry') continue;
-            hunter.wildlifeHuntApproachAngle = getWildlifeHuntPartySlotAngle(
-              replacementIndex,
-              Math.max(2, totalFrontlineCount),
-              huntRingPhase,
-            );
-            hunter.wildlifeHuntApproachTargetNodeId = activeHuntTarget.id;
-            hunter.targetResourceNodeId = activeHuntTarget.id;
+        const targetAlive =
+          activeHuntTarget.amount > 0 &&
+          activeHuntTarget.animalAlive !== false &&
+          (activeHuntTarget.animalHp === undefined || activeHuntTarget.animalHp > 0);
+        const locationSafe = targetAlive && isWildlifeHuntLocationSafe(
+          activeHuntTarget.x,
+          activeHuntTarget.z,
+          aiHostileUnits,
+          aiHostileBuildings,
+        );
+
+        if (shouldAiWildlifeHuntWithdraw({
+          activeFrontlineCount,
+          availableFrontlineCount: availableFrontlineHunters,
+          targetAlive,
+          locationSafe,
+        })) {
+          for (const hunter of aiArmy) {
+            if (
+              hunter.targetResourceNodeId !== activeHuntTarget.id ||
+              (hunter.state !== 'gathering' && hunter.state !== 'returning_resource')
+            ) continue;
+            hunter.targetResourceNodeId = undefined;
             hunter.targetEntityId = undefined;
             hunter.targetBuildingId = undefined;
-            hunter.targetX = undefined;
-            hunter.targetZ = undefined;
+            hunter.targetX = anchorX;
+            hunter.targetZ = anchorZ;
             hunter.attackMoveGoal = null;
+            hunter.wildlifeHuntApproachAngle = undefined;
+            hunter.wildlifeHuntApproachTargetNodeId = undefined;
+            hunter.wildlifeHuntApproachGoal = undefined;
             hunter.waypoints = undefined;
             hunter.pathGoal = undefined;
             hunter.pathCooldown = 0;
-            hunter.state = 'gathering';
-            hunter.currentActionText = '🛡️ 補位保護圍獵隊';
-            replacementIndex++;
+            hunter.velocity = { x: 0, z: 0 };
+            (hunter as any)._huntHitCd = undefined;
+            (hunter as any)._huntAttackSwing = 0;
+            hunter.state = 'moving';
+            hunter.currentActionText = '🛡️ 狩獵中止 · 返回基地';
+          }
+        } else {
+          const frontlineShortfall = Math.max(0, 2 - activeFrontlineCount);
+          if (frontlineShortfall > 0 && availableFrontlineHunters > 0) {
+            const frontlineReinforcements = selectNearestWildlifeHuntParty(
+              availableHuntUnits,
+              activeHuntTarget.x,
+              activeHuntTarget.z,
+              frontlineShortfall,
+              this.aiWildlifeHuntPartyScratch,
+              frontlineShortfall,
+              0,
+            );
+            let replacementFrontlineCount = 0;
+            for (const hunter of frontlineReinforcements) {
+              if (hunter.unitDef.category === 'melee' || hunter.unitDef.category === 'cavalry') {
+                replacementFrontlineCount++;
+              }
+            }
+            let replacementIndex = activeFrontlineCount;
+            const totalFrontlineCount = activeFrontlineCount + replacementFrontlineCount;
+            const huntRingPhase = getWildlifeHuntFallbackAngle(activeHuntTarget.id);
+            for (const hunter of frontlineReinforcements) {
+              if (hunter.unitDef.category !== 'melee' && hunter.unitDef.category !== 'cavalry') continue;
+              hunter.wildlifeHuntApproachAngle = getWildlifeHuntPartySlotAngle(
+                replacementIndex,
+                Math.max(2, totalFrontlineCount),
+                huntRingPhase,
+              );
+              hunter.wildlifeHuntApproachTargetNodeId = activeHuntTarget.id;
+              hunter.targetResourceNodeId = activeHuntTarget.id;
+              hunter.targetEntityId = undefined;
+              hunter.targetBuildingId = undefined;
+              hunter.targetX = undefined;
+              hunter.targetZ = undefined;
+              hunter.attackMoveGoal = null;
+              hunter.waypoints = undefined;
+              hunter.pathGoal = undefined;
+              hunter.pathCooldown = 0;
+              hunter.state = 'gathering';
+              hunter.currentActionText = '🛡️ 補位保護圍獵隊';
+              replacementIndex++;
+            }
           }
         }
       }

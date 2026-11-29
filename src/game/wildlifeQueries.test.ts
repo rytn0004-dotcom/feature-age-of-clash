@@ -10,6 +10,7 @@ import {
   isWildlifeCarcassNode,
   isWildlifeHuntLocationSafe,
   countActiveWildlifeHuntFrontliners,
+  shouldAiWildlifeHuntWithdraw,
   selectNearestWildlifeCarcassHarvesters,
   selectNearestWildlifeHuntParty,
   tryConsumeWildlifeHunterAttack,
@@ -865,4 +866,21 @@ test('AI wildlife hunt frontline audit counts only living committed melee and ca
   assert.equal(countActiveWildlifeHuntFrontliners(party, 'aurochs-1'), 2);
   assert.equal(countActiveWildlifeHuntFrontliners(party, 'boar-1'), 1);
   assert.equal(countActiveWildlifeHuntFrontliners(party, ''), 0);
+});
+
+
+test('AI wildlife hunts withdraw when the prey or safe two-unit frontline is lost', () => {
+  const safeParty = {
+    activeFrontlineCount: 1,
+    availableFrontlineCount: 1,
+    targetAlive: true,
+    locationSafe: true,
+  };
+  assert.equal(shouldAiWildlifeHuntWithdraw(safeParty), false, 'one active screen plus one reinforcement can preserve the hunt');
+  assert.equal(shouldAiWildlifeHuntWithdraw({ ...safeParty, activeFrontlineCount: 2, availableFrontlineCount: 0 }), false);
+  assert.equal(shouldAiWildlifeHuntWithdraw({ ...safeParty, activeFrontlineCount: 0, availableFrontlineCount: 1 }), true, 'one isolated frontliner is insufficient');
+  assert.equal(shouldAiWildlifeHuntWithdraw({ ...safeParty, activeFrontlineCount: 0, availableFrontlineCount: 0 }), true, 'a party with no frontline must withdraw');
+  assert.equal(shouldAiWildlifeHuntWithdraw({ ...safeParty, targetAlive: false }), true, 'a dead prey must end the military hunt');
+  assert.equal(shouldAiWildlifeHuntWithdraw({ ...safeParty, locationSafe: false }), true, 'hostile forces entering the safety radius must end the hunt');
+  assert.equal(shouldAiWildlifeHuntWithdraw({ ...safeParty, activeFrontlineCount: Number.NaN }), true, 'malformed frontline counts fail closed');
 });

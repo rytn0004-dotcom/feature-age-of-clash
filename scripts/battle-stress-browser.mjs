@@ -1303,6 +1303,36 @@ async function main() {
         assert.equal(slotStability.uniqueSlots, slotStability.afterCount, "Two workers shared the same carcass sector.");
         report.wildlifeCarcassStress.push({ kind: "stable-approach-sector-refresh", ...slotStability });
 
+        const wildlifeMilitaryHuntCleanup = await evaluate([
+          "(() => {",
+          "  const e = window.__rtsEngine;",
+          "  const nodeId = " + JSON.stringify("browser-stress-wildlife-boar") + ";",
+          "  const node = e.resourceNodes.find((entry) => entry.id === nodeId);",
+          "  const unit = e.units.find((entry) => entry.id === " + JSON.stringify("stress-unit-1") + ") || e.units.find((entry) => entry.id === " + JSON.stringify("stress-unit-0") + ");",
+          "  node.subtype = 'boar'; node.amount = 1200; node.animalAlive = false; node.animalHp = 0;",
+          "  unit.hp = Math.max(1, unit.maxHp || 100); unit.state = 'gathering'; unit.targetResourceNodeId = nodeId;",
+          "  unit.unitDef = { ...unit.unitDef, category: 'melee', isNaval: false };",
+          "  unit.targetEntityId = undefined; unit.targetBuildingId = 'stale-building'; unit.targetX = 12; unit.targetZ = -8;",
+          "  unit.attackMoveGoal = { x: 12, z: -8 }; unit.commandQueue = undefined; unit.queuedGatherStopAfterDeposit = false;",
+          "  unit.wildlifeHuntApproachAngle = 0.7; unit.wildlifeHuntApproachTargetNodeId = nodeId; unit.wildlifeHuntApproachGoal = { x: 1, z: 1 };",
+          "  unit._huntHitCd = 0.8; unit._huntAttackSwing = 0.2;",
+          "  e.stepUnitGathering(unit, 0.05);",
+          "  return { state: unit.state, target: unit.targetResourceNodeId ?? null, targetBuilding: unit.targetBuildingId ?? null, targetX: unit.targetX ?? null, targetZ: unit.targetZ ?? null, attackMove: unit.attackMoveGoal ?? null, approachTarget: unit.wildlifeHuntApproachTargetNodeId ?? null, approachGoal: unit.wildlifeHuntApproachGoal ?? null, hitCooldown: unit._huntHitCd ?? null, attackSwing: unit._huntAttackSwing, carcassSlot: unit.wildlifeCarcassHarvestNodeId ?? null, action: unit.currentActionText };",
+          "})()",
+        ].join("\n"));
+        assert.equal(wildlifeMilitaryHuntCleanup.state, "idle", "Military hunters must stop after the prey dies instead of joining carcass work.");
+        assert.equal(wildlifeMilitaryHuntCleanup.target, null, "Military hunt target was not cleared after the kill.");
+        assert.equal(wildlifeMilitaryHuntCleanup.targetBuilding, null, "Stale building target survived wildlife hunt completion.");
+        assert.equal(wildlifeMilitaryHuntCleanup.targetX, null, "Stale movement coordinates survived wildlife hunt completion.");
+        assert.equal(wildlifeMilitaryHuntCleanup.targetZ, null, "Stale movement coordinates survived wildlife hunt completion.");
+        assert.equal(wildlifeMilitaryHuntCleanup.attackMove, null, "Stale attack-move goal survived wildlife hunt completion.");
+        assert.equal(wildlifeMilitaryHuntCleanup.approachTarget, null, "Hunt approach ownership survived the kill.");
+        assert.equal(wildlifeMilitaryHuntCleanup.approachGoal, null, "Hunt approach goal survived the kill.");
+        assert.equal(wildlifeMilitaryHuntCleanup.hitCooldown, null, "Hunt attack cooldown survived the kill.");
+        assert.equal(wildlifeMilitaryHuntCleanup.attackSwing, 0, "Hunt attack swing survived the kill.");
+        assert.equal(wildlifeMilitaryHuntCleanup.carcassSlot, null, "Military hunter was incorrectly assigned a carcass harvesting slot.");
+        report.wildlifeCarcassStress.push({ kind: "military-hunt-completion-cleanup", ...wildlifeMilitaryHuntCleanup });
+
         // Profile the actual engine assignment routine with the full 200-worker
         // roster contending across three carcasses. This measures allocation cost
         // independently from frame-rate and renderer variance.
