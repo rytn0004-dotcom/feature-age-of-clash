@@ -23,6 +23,8 @@ const report = {
   constructionStressNote: "Live RtsEngine construction runs in an isolated open corridor with resources/terrain disabled; pathfinding still uses the live navigation grid and wall/building collision data. Headless Chromium uses SwiftShader, not player GPU hardware.",
   wildlifeCarcassStress: [],
   wildlifeCarcassStressNote: "Live RtsEngine checks cover per-animal harvest caps, deterministic overflow queues, worker handoff, AI food-source fallback, and concurrent carcass rosters. Timings are headless Chromium measurements.",
+  highSpeedStress: [],
+  highSpeedStressNote: "The first selected deterministic battle is accelerated at 10x and 20x for two real seconds each. This smoke check verifies live simulation-clock and AI-heartbeat progress; it is not a sustained 3-minute or 10-minute soak test.",
 };
 
 async function waitFor(operation, timeoutMs, label) {
@@ -515,6 +517,56 @@ async function main() {
       assert.ok(telemetry.aiAliveUnits <= telemetry.aliveUnits, "AI living-unit count exceeds total living units.");
       assert.ok(telemetry.pixelRatio > 0, "Renderer pixel ratio must be positive.");
       assert.equal(exceptions.length, 0, "Uncaught browser exceptions: " + exceptions.join("; "));
+
+      // Exercise the actual engine loop at both supported extreme speeds. Keep
+      // this to the first deterministic roster so the three size tiers remain
+      // independently comparable and the CI duration stays bounded.
+      if (count === counts[0]) {
+        const highSpeed = await evaluate(`
+          (async () => {
+            const e = window.__rtsEngine;
+            if (!e || e.gameState !== "playing") return { error: "No live battle for high-speed smoke test." };
+            const previousSpeed = e.gameSpeed;
+            const results = [];
+            try {
+              for (const speed of [10, 20]) {
+                if (e.gameState !== "playing") break;
+                const beforeDuration = e.stats.gameDuration;
+                const beforeHeartbeat = e.aiDecisionCount;
+                const startedAt = performance.now();
+                e.gameSpeed = speed;
+                await new Promise((resolve) => setTimeout(resolve, 2000));
+                results.push({
+                  speed,
+                  observedSpeed: e.gameSpeed,
+                  elapsedMs: performance.now() - startedAt,
+                  simulatedSeconds: e.stats.gameDuration - beforeDuration,
+                  aiHeartbeatDelta: e.aiDecisionCount - beforeHeartbeat,
+                  state: e.gameState,
+                });
+              }
+              return { results };
+            } finally {
+              e.gameSpeed = previousSpeed;
+            }
+          })()
+        `);
+        assert.ok(Array.isArray(highSpeed?.results) && highSpeed.results.length === 2, highSpeed?.error || "10x/20x runtime smoke did not complete both speeds.");
+        for (const result of highSpeed.results) {
+          assert.equal(result.observedSpeed, result.speed, "Engine did not retain the requested high-speed multiplier.");
+          assert.equal(result.state, "playing", "High-speed simulation left the playing state.");
+          assert.ok(result.elapsedMs >= 1500, "High-speed observation window ended unexpectedly early.");
+          assert.ok(Number.isFinite(result.simulatedSeconds) && result.simulatedSeconds > 0.5, "Simulation clock did not advance at " + result.speed + "x.");
+          assert.ok(result.aiHeartbeatDelta > 0, "AI decision heartbeat stalled at " + result.speed + "x.");
+        }
+        report.highSpeedStress.push({
+          unitCount: count,
+          seed,
+          map,
+          results: highSpeed.results,
+        });
+        assert.equal(exceptions.length, 0, "Uncaught browser exceptions during 10x/20x stress: " + exceptions.join("; "));
+      }
 
       const wallPlacement = await evaluate(`
         (() => {
