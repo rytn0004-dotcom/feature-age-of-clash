@@ -20,6 +20,10 @@ import {
   getBombardCannonSplashDamage,
 } from './artilleryBalance';
 import { hasAmbientBuildingAnimation } from './ambientBuildingAnimation';
+import {
+  buildWallPatrolRoutes,
+  findNearestWallPatrolRoute,
+} from './wallPatrol';
 import { removeBuildingScaffoldFromRoot } from './buildingScaffoldLifecycle';
 import {
   applyBuildingDamage,
@@ -2820,40 +2824,14 @@ export class RtsEngine {
     }
 
     const townCenter = this.buildings.find((building) => building.faction === this.humanPlayerId && building.buildingType === 'town_center' && building.hp > 0);
+    const patrolRoutes = buildWallPatrolRoutes(
+      availableWalls,
+      townCenter ? { x: townCenter.x, z: townCenter.z } : null,
+    );
     let assigned = 0;
     for (const unit of selected) {
-      const nearestWall = [...availableWalls].sort((a, b) => getDistance(unit.x, unit.z, a.x, a.z) - getDistance(unit.x, unit.z, b.x, b.z))[0];
-      const chainId = nearestWall.wallChainId;
-      const chain = availableWalls.filter((wall) => chainId ? wall.wallChainId === chainId : wall.id === nearestWall.id).sort((a, b) => (a.wallChainIndex ?? 0) - (b.wallChainIndex ?? 0));
-      const route: Array<{ x: number; z: number }> = [];
-      for (const wall of chain) {
-        const yaw = wall.rotationY || 0;
-        const dirX = Math.cos(yaw);
-        const dirZ = -Math.sin(yaw);
-        const normalX = -dirZ;
-        const normalZ = dirX;
-        const plus = { x: wall.x + normalX * 2.25, z: wall.z + normalZ * 2.25 };
-        const minus = { x: wall.x - normalX * 2.25, z: wall.z - normalZ * 2.25 };
-        const usePlus = !townCenter || getDistance(plus.x, plus.z, townCenter.x, townCenter.z) <= getDistance(minus.x, minus.z, townCenter.x, townCenter.z);
-        const side = usePlus ? 1 : -1;
-        route.push({ x: wall.x + normalX * 2.25 * side, z: wall.z + normalZ * 2.25 * side });
-      }
-      if (chain.length === 1) {
-        const wall = chain[0];
-        const yaw = wall.rotationY || 0;
-        const dirX = Math.cos(yaw);
-        const dirZ = -Math.sin(yaw);
-        const centerPoint = route[0];
-        route.unshift({ x: centerPoint.x - dirX * 1.15, z: centerPoint.z - dirZ * 1.15 });
-        route.push({ x: centerPoint.x + dirX * 1.15, z: centerPoint.z + dirZ * 1.15 });
-      } else if (chain.length > 1) {
-        const firstYaw = chain[0].rotationY || 0;
-        const lastYaw = chain[chain.length - 1].rotationY || 0;
-        route.unshift({ x: route[0].x - Math.cos(firstYaw) * 1.15, z: route[0].z + Math.sin(firstYaw) * 1.15 });
-        const last = route[route.length - 1];
-        route.push({ x: last.x + Math.cos(lastYaw) * 1.15, z: last.z - Math.sin(lastYaw) * 1.15 });
-      }
-      if (route.length < 2) continue;
+      const route = findNearestWallPatrolRoute(unit.x, unit.z, availableWalls, patrolRoutes);
+      if (!route || route.length < 2) continue;
       let nearestIndex = 0;
       let nearestDistance = Infinity;
       route.forEach((point, index) => {
