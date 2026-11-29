@@ -1431,20 +1431,23 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
   // Cluster-focus regressions share these local entity fixtures so this test does
   // not depend on helper functions scoped to another test callback.
   const anchorSquad = [mkUnit('anchor-squad', 'ai1', 1, 'melee', 0, 0)];
-  const nearbyAnchorEnemy = mkUnit('near-enemy', 'ai2', 2, 'ranged', 1, 0, 65, 65, 14, 3.4);
-  const boundaryAnchorEnemy = mkUnit('boundary-enemy', 'ai2', 2, 'ranged', 5, 0, 65, 65, 14, 3.4);
+  // A ranged threat just outside the defend radius has a higher base role score
+  // than the melee threat exactly on the boundary. Only the boundary bonus
+  // should let the melee threat win.
+  const outsideAnchorEnemy = mkUnit('outside-enemy', 'ai2', 2, 'ranged', 5.1, 0, 65, 65, 14, 3.4);
+  const boundaryAnchorEnemy = mkUnit('boundary-enemy', 'ai2', 2, 'melee', 5, 0, 110, 110, 1.5, 3.8);
   assert.equal(
-    selectClusterFocusTarget(anchorSquad, [nearbyAnchorEnemy, boundaryAnchorEnemy], undefined, {
+    selectClusterFocusTarget(anchorSquad, [outsideAnchorEnemy, boundaryAnchorEnemy], undefined, {
       defendAnchor: { x: 0, z: 0, radius: 5 },
     })?.id,
     'boundary-enemy',
     'the defend bonus includes a target exactly on the configured radius',
   );
   assert.equal(
-    selectClusterFocusTarget(anchorSquad, [nearbyAnchorEnemy, boundaryAnchorEnemy], undefined, {
+    selectClusterFocusTarget(anchorSquad, [outsideAnchorEnemy, boundaryAnchorEnemy], undefined, {
       defendAnchor: { x: 0, z: 0, radius: -5 },
     })?.id,
-    'near-enemy',
+    'outside-enemy',
     'negative radii must never grant a defend bonus',
   );
 
