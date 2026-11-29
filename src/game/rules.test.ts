@@ -3044,6 +3044,20 @@ test('resource-module-upgrade: rich vein tiers, effective gather multipliers, te
     x: 10,
     z: 0,
   };
+  const indexedNodeTelemetry = computeFactionResourceTelemetry(
+    'player',
+    [deliveryWorker],
+    [],
+    shrines,
+    [],
+    false,
+    (_worker, node) => node.id === 'n_food' ? 24 : null,
+    new Map([['n_food', nodes[0]]]),
+  );
+  assert.equal(indexedNodeTelemetry.workersByResource.food, 1,
+    'a supplied resource-node map must resolve targets without rebuilding from the array argument');
+  assert.ok(indexedNodeTelemetry.deliveredIncomePerMin.food < indexedNodeTelemetry.incomePerMin.food);
+
   const routeAwareTelemetry = computeFactionResourceTelemetry(
     'player',
     [deliveryWorker],

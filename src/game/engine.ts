@@ -3214,6 +3214,9 @@ export class RtsEngine {
   public getFactionResourceTelemetry(faction?: FactionId): FactionResourceTelemetry {
     const f = faction || this.humanPlayerId;
     const hasOath = (this.starOathUntil[f] || 0) > this.simTime;
+    // Reuse the engine-owned resource-node index; telemetry is queried by HUD
+    // renders and should not rebuild an ID map across the full node roster.
+    this.rebuildResourceNodeLookup();
     return computeFactionResourceTelemetry(
       f,
       this.units,
@@ -3221,7 +3224,8 @@ export class RtsEngine {
       this.contestedPoints,
       this.getResearchedTechs(f),
       hasOath,
-      (worker, node) => this.estimateResourceDeliveryTravelDistance(f, worker, node)
+      (worker, node) => this.estimateResourceDeliveryTravelDistance(f, worker, node),
+      this.resourceNodeLookupById,
     );
   }
 

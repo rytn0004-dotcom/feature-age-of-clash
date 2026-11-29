@@ -4582,11 +4582,16 @@ export function computeFactionResourceTelemetry(
   contestedPoints: Array<Pick<ContestedPoint, 'ownerFaction' | 'shrineType' | 'siegeSupplyActive'>>,
   researchedTechs: string[],
   hasStarOath = false,
-  estimateDeliveryTravel?: EstimateResourceDeliveryTravel
+  estimateDeliveryTravel?: EstimateResourceDeliveryTravel,
+  resourceNodeById?: ReadonlyMap<string, ResourceDeliveryNode>,
 ): FactionResourceTelemetry {
-  const nodeById = new Map<string, ResourceDeliveryNode>();
-  for (const n of resourceNodes) {
-    nodeById.set(n.id, n);
+  let nodeById = resourceNodeById;
+  if (!nodeById) {
+    const fallbackNodeById = new Map<string, ResourceDeliveryNode>();
+    for (const node of resourceNodes) {
+      fallbackNodeById.set(node.id, node);
+    }
+    nodeById = fallbackNodeById;
   }
 
   const workersByResource = {
