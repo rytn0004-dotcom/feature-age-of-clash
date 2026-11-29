@@ -1344,6 +1344,28 @@ test('AI worker production counts queued villagers and protects the next-age lan
   );
 });
 
+test('cluster focus: defend-anchor radius uses inclusive boundary and rejects negative radius', async () => {
+  const { selectClusterFocusTarget } = await import('./rules');
+  const squad = [mkUnit('anchor-squad', 'ai1', 1, 'melee', 0, 0)];
+  const nearbyEnemy = mkUnit('near-enemy', 'ai2', 2, 'ranged', 1, 0, 65, 65, 14, 3.4);
+  const boundaryEnemy = mkUnit('boundary-enemy', 'ai2', 2, 'ranged', 5, 0, 65, 65, 14, 3.4);
+
+  assert.equal(
+    selectClusterFocusTarget(squad, [nearbyEnemy, boundaryEnemy], undefined, {
+      defendAnchor: { x: 0, z: 0, radius: 5 },
+    })?.id,
+    'boundary-enemy',
+    'the defend bonus includes a target exactly on the configured radius',
+  );
+  assert.equal(
+    selectClusterFocusTarget(squad, [nearbyEnemy, boundaryEnemy], undefined, {
+      defendAnchor: { x: 0, z: 0, radius: -5 },
+    })?.id,
+    'near-enemy',
+    'negative radii must never grant a defend bonus',
+  );
+});
+
 test('cluster focus: one-pass scan preserves dead-member centroid and living-siege priority', async () => {
   const { selectClusterFocusTarget } = await import('./rules');
   const deadSiege = mkUnit('dead-siege-first', 'ai1', 1, 'siege', 0, 0, 160, 160, 18, 2.2);

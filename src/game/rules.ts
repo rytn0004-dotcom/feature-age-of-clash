@@ -3340,6 +3340,12 @@ export function selectClusterFocusTarget(
   const cx = sumX / squadUnits.length;
   const cz = sumZ / squadUnits.length;
   const requestedRange = options?.maxEnemyRangeFromCentroid;
+  const defendAnchor = options?.defendAnchor;
+  const defendAnchorRadius = defendAnchor?.radius ?? 22;
+  const defendAnchorRadiusSquared = defendAnchorRadius * defendAnchorRadius;
+  const defendAnchorRadiusSquaredSlack = Number.isFinite(defendAnchorRadiusSquared)
+    ? Math.max(1, defendAnchorRadiusSquared) * Number.EPSILON * 4
+    : 0;
   const maxRange =
     requestedRange === Infinity
       ? Infinity
@@ -3378,13 +3384,13 @@ export function selectClusterFocusTarget(
     // Finish wounded high-value threats and protect the area around a defended anchor.
     const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)));
     unitScore += (1 - hpRatio) * 35;
-    const defendAnchor = options?.defendAnchor;
-    if (
-      defendAnchor &&
-      getDistance(unit.x, unit.z, defendAnchor.x, defendAnchor.z) <=
-        (defendAnchor.radius ?? 22)
-    ) {
-      unitScore += 40;
+    if (defendAnchor && defendAnchorRadius >= 0) {
+      const anchorDx = unit.x - defendAnchor.x;
+      const anchorDz = unit.z - defendAnchor.z;
+      const anchorDistanceSquared = anchorDx * anchorDx + anchorDz * anchorDz;
+      if (anchorDistanceSquared <= defendAnchorRadiusSquared + defendAnchorRadiusSquaredSlack) {
+        unitScore += 40;
+      }
     }
     unitScore -= distance * 1.4;
 
