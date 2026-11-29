@@ -179,6 +179,7 @@ import {
   shouldUnitRout,
 } from './combatMorale';
 import { applySuppressionImpact, decaySuppression, getSuppressionCombatModifiers, getSuppressionImpact } from './combatSuppression';
+import { createUnitCombatModifierCache, updateUnitCombatModifierCache, type UnitCombatModifierCache } from './combatModifierCache';
 import {
   AGE_ADVANCE_HOTKEY,
   FIELD_ENGINEERING_HOTKEY,
@@ -9131,14 +9132,18 @@ export class RtsEngine {
       // Cooldowns, timers & passive regeneration
       this.refreshUnitMorale(unit, dt);
       this.refreshUnitSuppression(unit, dt);
-      const moraleModifiers = getMoraleCombatModifiers(unit.morale ?? 100);
-      const suppressionModifiers = getSuppressionCombatModifiers(unit.suppression ?? 0);
+      const modifierRuntime = unit as UnitEntity & { _combatModifierCache?: UnitCombatModifierCache };
+      const combatModifierCache =
+        modifierRuntime._combatModifierCache ??
+        (modifierRuntime._combatModifierCache = createUnitCombatModifierCache());
+      updateUnitCombatModifierCache(combatModifierCache, unit.morale ?? 100, unit.suppression ?? 0);
       const attackRateBuff = unit.buffAttackRateUntil && unit.buffAttackRateUntil > this.simTime ? 1.3 : 1;
       const attackRateSlow = unit.slowUntil && unit.slowUntil > this.simTime
         ? Math.max(0.35, Math.min(1, unit.slowFactor ?? 0.65))
         : 1;
       if (unit.attackCooldown > 0) {
-        unit.attackCooldown -= dt * attackRateBuff * attackRateSlow * moraleModifiers.attackRateMultiplier * suppressionModifiers.attackRateMultiplier;
+        unit.attackCooldown -= dt * attackRateBuff * attackRateSlow *
+          combatModifierCache.moraleAttackRateMultiplier * combatModifierCache.suppressionAttackRateMultiplier;
       }
       if (unit.attackRecoveryRemaining !== undefined) {
         const recoveryRemaining = advanceUnitAttackRecovery(unit.attackRecoveryRemaining, dt);
@@ -9540,12 +9545,13 @@ export class RtsEngine {
     const mongolSlow = unit.slowUntil && unit.slowUntil > this.simTime
       ? Math.max(0.35, Math.min(1, unit.slowFactor ?? 0.65))
       : 1;
-    const moraleSpeed = unit.moraleRoutGoal
-      ? 1
-      : getMoraleCombatModifiers(unit.morale ?? 100).movementSpeedMultiplier;
-    const suppressionSpeed = unit.moraleRoutGoal
-      ? 1
-      : getSuppressionCombatModifiers(unit.suppression ?? 0).movementSpeedMultiplier;
+    const modifierRuntime = unit as UnitEntity & { _combatModifierCache?: UnitCombatModifierCache };
+    const combatModifierCache =
+      modifierRuntime._combatModifierCache ??
+      (modifierRuntime._combatModifierCache = createUnitCombatModifierCache());
+    updateUnitCombatModifierCache(combatModifierCache, unit.morale ?? 100, unit.suppression ?? 0);
+    const moraleSpeed = unit.moraleRoutGoal ? 1 : combatModifierCache.moraleMovementSpeedMultiplier;
+    const suppressionSpeed = unit.moraleRoutGoal ? 1 : combatModifierCache.suppressionMovementSpeedMultiplier;
     const routSpeed = unit.moraleRoutGoal ? 1.12 : 1;
     let speed = unit.unitDef.stats.speed * hasteMult * rootSlow * relicSlow * mongolSlow * moraleSpeed * suppressionSpeed * routSpeed;
     const regroupState = unit.formationGroupId
