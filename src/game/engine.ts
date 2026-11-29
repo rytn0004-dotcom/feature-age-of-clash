@@ -965,6 +965,12 @@ export class RtsEngine {
   private unitBuffRingTransformSnapshots: Float64Array[] = [];
   private unitBuffRingMatrixDirty = false;
   private buildingMeshes = new Map<string, THREE.Group>();
+  /** Camera-dependent building detail/shadow work is processed only while a refresh is pending. */
+  private buildingVisualLodQueue = new RoundRobinBatch<BuildingEntity>((building) => building.id);
+  private buildingVisualLodPendingCount = 0;
+  private readonly buildingVisualLodCameraSnapshot = createResourceVisualLodCameraSnapshot();
+  private buildingVisualLodSelectedBuildingId: string | null = null;
+  private buildingVisualLodInspectedBuildingId: string | null = null;
   /** Building meshes with animated flags/crystals only; static buildings are omitted from the per-tick animation pass. */
   private animatedBuildingMeshes = new Set<THREE.Group>();
   /** Only buildings currently revealing a new era ornament are visited for transition easing. */
@@ -1978,6 +1984,10 @@ export class RtsEngine {
     this.unitBuffRingTransformSnapshots.length = 0;
     this.unitBuffRingMatrixDirty = false;
     this.buildingMeshes.clear();
+    this.buildingVisualLodQueue.clear();
+    this.buildingVisualLodPendingCount = 0;
+    this.buildingVisualLodSelectedBuildingId = null;
+    this.buildingVisualLodInspectedBuildingId = null;
     this.animatedBuildingMeshes.clear();
     this.ageEvolutionTransitionMeshes.clear();
     this.nodeMeshes.clear();
@@ -3198,6 +3208,8 @@ export class RtsEngine {
     );
     this.scene.add(mesh);
     this.buildingMeshes.set(id, mesh);
+    this.buildingVisualLodQueue.add(building);
+    this.markBuildingVisualLodsDirty();
     if (hasAmbientBuildingAnimation(mesh.userData)) this.animatedBuildingMeshes.add(mesh);
     if (refreshEnvironment) {
       this.refreshSettlementEnvironment();
@@ -5989,6 +6001,8 @@ export class RtsEngine {
     if (mesh) {
       this.scene.remove(mesh);
       this.buildingMeshes.delete(building.id);
+      this.buildingVisualLodQueue.remove(building.id);
+      this.markBuildingVisualLodsDirty();
       this.animatedBuildingMeshes.delete(mesh);
       this.ageEvolutionTransitionMeshes.delete(mesh);
     }
@@ -8307,6 +8321,11 @@ export class RtsEngine {
     this.camera.lookAt(this.cameraTarget.x, 0, this.cameraTarget.z);
   }
 
+  /** Mark building LOD/shadow state dirty after camera, selection, or lifecycle changes. */
+  private markBuildingVisualLodsDirty(): void {
+    this.buildingVisualLodPendingCount = this.buildingVisualLodQueue.size;
+  }
+
   /** Mark static resource-node LOD/shadow state dirty after membership or model changes. */
   private markResourceVisualLodsDirty(): void {
     this.resourceVisualLodPendingCount = this.resourceVisualLodQueue.size;
@@ -8320,11 +8339,10 @@ export class RtsEngine {
   private updateUnitVisualLods(dt: number): void {
     const elapsed = Math.min(dt, 0.25);
     this.unitLodAccumulator += elapsed;
-    this.buildingLodAccumulator += elapsed;
+    this.buildingLodAccumulator = Math.min(0.1, this.buildingLodAccumulator + elapsed);
     this.resourceLodAccumulator = Math.min(0.1, this.resourceLodAccumulator + elapsed);
 
     const updateUnits = this.unitLodAccumulator >= 0.22;
-    const updateBuildings = this.buildingLodAccumulator >= 0.44;
     const viewportHeight = Math.max(
       1,
       this.renderer.domElement.height || this.renderer.domElement.clientHeight || 720
@@ -8337,8 +8355,33 @@ export class RtsEngine {
       this.camera.getEffectiveFOV(),
       viewportHeight,
     );
-    if (cameraChanged) this.markResourceVisualLodsDirty();
+    if (cameraChanged) {
+      this.markResourceVisualLodsDirty();
+      this.markBuildingVisualLodsDirty();
+    }
 
+    const inspectedBuildingId =
+      this.inspectedEntity?.type === 'building' ? this.inspectedEntity.id : null;
+    const buildingSelectionChanged =
+      this.buildingVisualLodSelectedBuildingId !== this.selectedBuildingId ||
+      this.buildingVisualLodInspectedBuildingId !== inspectedBuildingId;
+    if (buildingSelectionChanged) {
+      this.buildingVisualLodSelectedBuildingId = this.selectedBuildingId;
+      this.buildingVisualLodInspectedBuildingId = inspectedBuildingId;
+      this.markBuildingVisualLodsDirty();
+      // A newly selected building gets its high-detail representation immediately.
+      const selectedMesh = this.selectedBuildingId
+        ? this.buildingMeshes.get(this.selectedBuildingId)
+        : undefined;
+      if (selectedMesh?.visible) {
+        updateBuildingVisualLod(selectedMesh, this.camera, viewportHeight, true);
+        updateDistanceShadowLod(selectedMesh, this.camera, viewportHeight, true);
+      }
+    }
+
+    const updateBuildings =
+      this.buildingVisualLodPendingCount > 0 &&
+      this.buildingLodAccumulator >= 0.1;
     const updateResources =
       this.resourceVisualLodPendingCount > 0 &&
       this.resourceLodAccumulator >= 0.1;
@@ -8368,18 +8411,22 @@ export class RtsEngine {
       this.rebuildUnitRoleMarkerInstances();
     }
 
-    // Buildings are fewer and mostly stationary; halve their full-list refresh rate.
+    // Buildings are static between camera/selection/lifecycle changes; process a small budget only while dirty.
     if (updateBuildings) {
-      for (const building of this.buildings) {
-        if (!building.isConstructed || building.hp <= 0) continue;
+      const processed = this.buildingVisualLodQueue.process(32, (building) => {
+        if (!building.isConstructed || building.hp <= 0) return;
         const mesh = this.buildingMeshes.get(building.id);
-        if (!mesh || !mesh.visible) continue;
+        if (!mesh || !mesh.visible || !mesh.parent) return;
         const forceHighDetail =
           this.selectedBuildingId === building.id ||
-          (this.inspectedEntity?.type === 'building' && this.inspectedEntity.id === building.id);
+          this.inspectedEntity?.type === 'building' && this.inspectedEntity.id === building.id;
         updateBuildingVisualLod(mesh, this.camera, viewportHeight, forceHighDetail);
         updateDistanceShadowLod(mesh, this.camera, viewportHeight, forceHighDetail);
-      }
+      });
+      this.buildingVisualLodPendingCount = Math.max(
+        0,
+        this.buildingVisualLodPendingCount - processed,
+      );
     }
 
     // Process a bounded slice only while a camera/roster/model change is pending.
@@ -8402,14 +8449,7 @@ export class RtsEngine {
       );
     }
 
-    // Selected static objects bypass the normal cadence/batch wait for immediate detail.
-    if (updateUnits && this.selectedBuildingId) {
-      const mesh = this.buildingMeshes.get(this.selectedBuildingId);
-      if (mesh?.visible) {
-        updateBuildingVisualLod(mesh, this.camera, viewportHeight, true);
-        updateDistanceShadowLod(mesh, this.camera, viewportHeight, true);
-      }
-    }
+    // Selected resource nodes bypass the normal cadence/batch wait for immediate detail.
     if (updateUnits && this.selectedNodeId) {
       const mesh = this.nodeMeshes.get(this.selectedNodeId);
       if (mesh) {
@@ -12283,6 +12323,7 @@ export class RtsEngine {
 
       if (!repairingWall && !repairingStructure && bldg.buildProgress >= 1) {
         bldg.isConstructed = true;
+        this.markBuildingVisualLodsDirty();
         this.returnDropOffReadyKeys.clear();
     this.economyDeliveryNearestDropOffByKey.clear();
         this.constructionApproachFailedWorkersByBuilding.delete(bldg.id);
@@ -13474,6 +13515,8 @@ export class RtsEngine {
         const mesh = this.buildingMeshes.get(bldg.id);
         if (mesh) {
           this.buildingMeshes.delete(bldg.id);
+          this.buildingVisualLodQueue.remove(bldg.id);
+          this.markBuildingVisualLodsDirty();
           this.animatedBuildingMeshes.delete(mesh);
           this.ageEvolutionTransitionMeshes.delete(mesh);
           const badge = mesh.userData.bldgBadge as THREE.Object3D | undefined;
