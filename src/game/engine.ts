@@ -730,6 +730,8 @@ export class RtsEngine {
     units: [],
     buildings: [],
   };
+  /** Shared read-only empty list for unit-only target scans. */
+  private emptyCombatBuildingCandidates: BuildingEntity[] = [];
   /** Reused candidate/pressure buffers for frequent nearby combat target scans. */
   private combatTargetSelectionScratch: CombatTargetSelectionScratch = {
     nearbyAllies: [],
@@ -8777,7 +8779,7 @@ export class RtsEngine {
     return selectOptimalCombatTarget(
       attacker,
       candidates.units,
-      includeBuildings ? candidates.buildings : [],
+      includeBuildings ? candidates.buildings : this.emptyCombatBuildingCandidates,
       candidates.units,
       scoreContext,
       this.combatTargetSelectionScratch,

@@ -2883,6 +2883,10 @@ export function selectOptimalCombatTarget(
   scratch?: CombatTargetSelectionScratch,
 ): UnitEntity | BuildingEntity | null {
   const maxRange = context.maxSearchRange ?? Infinity;
+  const maxRangeSquared = maxRange * maxRange;
+  const rangeSquaredSlack = Number.isFinite(maxRangeSquared)
+    ? Math.max(1, maxRangeSquared) * Number.EPSILON * 4
+    : 0;
 
   const nearbyAllies = scratch?.nearbyAllies ?? [];
   nearbyAllies.length = 0;
@@ -2907,6 +2911,10 @@ export function selectOptimalCombatTarget(
 
   for (const u of hostileUnits) {
     if (u.hp <= 0 || u.garrisonedInBuildingId || !areHostile(attacker, u)) continue;
+    const dx = u.x - attacker.x;
+    const dz = u.z - attacker.z;
+    const distanceSquared = dx * dx + dz * dz;
+    if (maxRange < 0 || distanceSquared > maxRangeSquared + rangeSquaredSlack) continue;
     const d = getDistance(attacker.x, attacker.z, u.x, u.z);
     if (d > maxRange) continue;
     const s = scoreUnitMatchupTargetInternal(attacker, u, nearbyAllies, context, true, alliesOnTargetCounts, d);
@@ -2918,6 +2926,10 @@ export function selectOptimalCombatTarget(
 
   for (const b of hostileBuildings) {
     if (b.hp <= 0 || !areHostile(attacker, b)) continue;
+    const dx = b.x - attacker.x;
+    const dz = b.z - attacker.z;
+    const distanceSquared = dx * dx + dz * dz;
+    if (maxRange < 0 || distanceSquared > maxRangeSquared + rangeSquaredSlack) continue;
     const d = getDistance(attacker.x, attacker.z, b.x, b.z);
     if (d > maxRange) continue;
     const s = scoreUnitMatchupTargetInternal(attacker, b, nearbyAllies, context, true, alliesOnTargetCounts, d);
@@ -3320,6 +3332,10 @@ export function selectClusterFocusTarget(
       : typeof requestedRange === 'number' && Number.isFinite(requestedRange)
         ? Math.max(0, requestedRange)
         : 26;
+  const maxRangeSquared = maxRange * maxRange;
+  const rangeSquaredSlack = Number.isFinite(maxRangeSquared)
+    ? Math.max(1, maxRangeSquared) * Number.EPSILON * 4
+    : 0;
   const representative = squadUnits.find((unit) => unit.hp > 0) || squadUnits[0];
   const hasSiegeUnit = squadUnits.some(
     (unit) => unit.hp > 0 && (unit.unitDef.category === 'siege' || unit.unitDefId === 'fantasy_treant')
@@ -3344,6 +3360,10 @@ export function selectClusterFocusTarget(
 
   for (const unit of hostileUnits) {
     if (unit.hp <= 0 || unit.garrisonedInBuildingId || !areFactionTeamsHostile(representative.faction, representative.team, unit.faction, unit.team)) continue;
+    const dx = unit.x - cx;
+    const dz = unit.z - cz;
+    const distanceSquared = dx * dx + dz * dz;
+    if (distanceSquared > maxRangeSquared + rangeSquaredSlack) continue;
     const distance = getDistance(cx, cz, unit.x, unit.z);
     if (distance > maxRange) continue;
 
@@ -3367,6 +3387,10 @@ export function selectClusterFocusTarget(
 
   for (const building of hostileBuildings) {
     if (building.hp <= 0 || !areFactionTeamsHostile(representative.faction, representative.team, building.faction, building.team)) continue;
+    const dx = building.x - cx;
+    const dz = building.z - cz;
+    const distanceSquared = dx * dx + dz * dz;
+    if (distanceSquared > maxRangeSquared + rangeSquaredSlack) continue;
     const distance = getDistance(cx, cz, building.x, building.z);
     // Cluster focus is a local tactical choice. Distant defenses must not pull the
     // whole army across the map; the strategic stronghold remains the fallback.
