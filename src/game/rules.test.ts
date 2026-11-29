@@ -5356,3 +5356,58 @@ test('AI worker fallback order reuses and clears a caller-owned output buffer', 
   assert.deepEqual(second, []);
 });
 
+
+
+test('Town Bell recall collection: one pass returns all friendly shelters with live workers', async () => {
+  const { collectFriendlyGarrisonedWorkerShelters } = await import('./rules');
+  const buildings = [
+    { id: 'active-tower', faction: 'blue', hp: 100, isConstructed: true, garrisonedUnitIds: ['worker-a', 'dead-worker'] },
+    { id: 'damaged-keep', faction: 'blue', hp: 0, isConstructed: true, garrisonedUnitIds: ['worker-b'] },
+    { id: 'unfinished-house', faction: 'blue', hp: 10, isConstructed: false, garrisonedUnitIds: ['worker-c'] },
+    { id: 'enemy-tower', faction: 'red', hp: 100, isConstructed: true, garrisonedUnitIds: ['enemy-worker'] },
+    { id: 'dead-only', faction: 'blue', hp: 100, isConstructed: true, garrisonedUnitIds: ['dead-worker'] },
+    { id: 'soldier-only', faction: 'blue', hp: 100, isConstructed: true, garrisonedUnitIds: ['soldier'] },
+  ];
+  const unitById = new Map([
+    ['worker-a', { hp: 50, unitDef: { category: 'worker' } }],
+    ['worker-b', { hp: 35, unitDef: { category: 'worker' } }],
+    ['worker-c', { hp: 20, unitDef: { category: 'worker' } }],
+    ['enemy-worker', { hp: 80, unitDef: { category: 'worker' } }],
+    ['dead-worker', { hp: 0, unitDef: { category: 'worker' } }],
+    ['soldier', { hp: 80, unitDef: { category: 'melee' } }],
+  ]);
+  const output = [{ id: 'stale' }];
+  const hasActiveWorker = collectFriendlyGarrisonedWorkerShelters(
+    buildings,
+    'blue',
+    unitById,
+    output,
+  );
+
+  assert.equal(hasActiveWorker, true);
+  assert.deepEqual(output.map((building) => building.id), [
+    'active-tower',
+    'damaged-keep',
+    'unfinished-house',
+  ]);
+
+  // Without an active shelter the helper still reports invalid/unfinished
+  // containers for an already-dispatched recall, then clears stale output.
+  const hasActiveSecondPass = collectFriendlyGarrisonedWorkerShelters(
+    buildings.slice(1, 3),
+    'blue',
+    unitById,
+    output,
+  );
+  assert.equal(hasActiveSecondPass, false);
+  assert.deepEqual(output.map((building) => building.id), ['damaged-keep', 'unfinished-house']);
+
+  const none = collectFriendlyGarrisonedWorkerShelters(
+    buildings.slice(3),
+    'blue',
+    unitById,
+    output,
+  );
+  assert.equal(none, false);
+  assert.deepEqual(output, []);
+});

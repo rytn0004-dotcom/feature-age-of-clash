@@ -203,6 +203,7 @@ import {
   countPendingGarrisonReservations,
   countPendingGarrisonReservationsByBuilding,
   getAvailableGarrisonSlots,
+  collectFriendlyGarrisonedWorkerShelters,
   selectNearestGarrisonShelter,
   selectAiTrainingBuilding,
   resolveAiKnightUnitId,
@@ -614,6 +615,8 @@ export class RtsEngine {
   /** Only workers ordered by the Town Bell are recalled when the bell is toggled off. */
   private townBellEvacuationWorkerIdsByFaction = new Map<string, Set<string>>();
   private townBellWorkerScratch: UnitEntity[] = [];
+  /** Shelter buildings containing living workers, reused by Town Bell recall. */
+  private townBellShelteredBuildingScratch: BuildingEntity[] = [];
   private aiFactionUnitRosterScratch = createAiFactionUnitRosterScratch<UnitEntity>();
   private aiFactionBuildingRosterScratch = createAiFactionBuildingRosterScratch<BuildingEntity>();
   private aiNodeRelocationReadyAt = new Map<string, number>();
@@ -1772,6 +1775,7 @@ export class RtsEngine {
     this.garrisonShelterCandidatePool.length = 0;
     this.townBellEvacuationWorkerIdsByFaction.clear();
     this.townBellWorkerScratch.length = 0;
+    this.townBellShelteredBuildingScratch.length = 0;
     this.cancelPlacement();
     if (mapPreset) this.mapPreset = mapPreset;
     if (resourceRichness) this.resourceRichness = resourceRichness;
@@ -5373,42 +5377,28 @@ export class RtsEngine {
     if (!tc || !tc.isConstructed || tc.hp <= 0) return 'none';
     const faction = tc.faction;
 
-    // Treat both sheltered workers and workers dispatched by the previous bell
-    // click as an active evacuation, so a quick second click reliably recalls them.
-    let hasShelteredWorkers = false;
-    for (const building of this.buildings) {
-      if (building.faction !== faction || building.hp <= 0 || !building.isConstructed) continue;
-      const occupants = building.garrisonedUnitIds;
-      if (!occupants?.length) continue;
-      for (const unitId of occupants) {
-        const unit = this.getUnitById(unitId);
-        if (unit && unit.hp > 0 && unit.unitDef.category === 'worker') {
-          hasShelteredWorkers = true;
-          break;
-        }
-      }
-      if (hasShelteredWorkers) break;
-    }
+    // One pass determines whether a live worker is already sheltered and
+    // remembers every worker-containing shelter for the recall branch.
+    // Damaged/unfinished shelters remain in the output to preserve recall behavior.
+    const shelteredBuildings = this.townBellShelteredBuildingScratch;
+    const hasShelteredWorkers = collectFriendlyGarrisonedWorkerShelters(
+      this.buildings,
+      faction,
+      this.combatUnitLookupById,
+      shelteredBuildings,
+    );
 
     const evacuationWorkerIds = this.townBellEvacuationWorkerIdsByFaction.get(faction);
     if (evacuationWorkerIds || hasShelteredWorkers) {
       this.townBellEvacuationWorkerIdsByFaction.delete(faction);
       let totalReleased = 0;
 
-      // Preserve the established behavior: recall all occupants from friendly
-      // shelters that currently contain workers, not only the Town Bell's workers.
-      for (const building of this.buildings) {
-        if (building.faction !== faction || !building.garrisonedUnitIds?.length) continue;
-        let containsWorker = false;
-        for (const unitId of building.garrisonedUnitIds) {
-          const unit = this.getUnitById(unitId);
-          if (unit && unit.hp > 0 && unit.unitDef.category === 'worker') {
-            containsWorker = true;
-            break;
-          }
-        }
-        if (containsWorker) totalReleased += this.ungarrisonAll(building.id);
+      // Release every friendly shelter found in the single detection pass,
+      // including damaged/unfinished buildings containing living workers.
+      for (const building of shelteredBuildings) {
+        totalReleased += this.ungarrisonAll(building.id);
       }
+      shelteredBuildings.length = 0;
 
       // Cancel only the still-travelling workers that this Town Bell ordered.
       let recalledInTransit = 0;
@@ -5473,6 +5463,9 @@ export class RtsEngine {
       }
       return totalRecalled > 0 ? 'ungarrisoned' : 'none';
     }
+
+    // No recall was needed; discard any non-active shelters from the scan above.
+    shelteredBuildings.length = 0;
 
     // Count incoming orders as occupied capacity. This prevents rapid repeated
     // orders from overbooking a tower before the first villagers arrive.
@@ -17365,6 +17358,7 @@ export class RtsEngine {
     this.moraleRoutQueryScratch.length = 0;
     this.townBellEvacuationWorkerIdsByFaction.clear();
     this.townBellWorkerScratch.length = 0;
+    this.townBellShelteredBuildingScratch.length = 0;
     this.unitDecorationInstanceSnapshots.length = 0;
     this.unitDecorationMatrixDirty = false;
     this.unitFactionRingColorDirty = false;

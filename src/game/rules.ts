@@ -236,6 +236,58 @@ export interface GarrisonShelterCandidate {
   order?: number;
 }
 
+export interface GarrisonedWorkerShelterBuildingCandidate {
+  faction: string;
+  hp: number;
+  isConstructed: boolean;
+  garrisonedUnitIds?: readonly string[];
+}
+
+export interface GarrisonedWorkerShelterUnitCandidate {
+  hp: number;
+  unitDef: { category: string };
+}
+
+/**
+ * Collects buildings containing living workers in one roster pass.
+ * The output also retains workers in damaged/unfinished buildings so a bell
+ * recall preserves the legacy release behavior; the return value only counts
+ * living workers in active (constructed, non-destroyed) shelters.
+ */
+export function collectFriendlyGarrisonedWorkerShelters<
+  Building extends GarrisonedWorkerShelterBuildingCandidate,
+  Unit extends GarrisonedWorkerShelterUnitCandidate,
+>(
+  buildings: readonly Building[],
+  faction: string,
+  unitById: ReadonlyMap<string, Unit>,
+  output: Building[],
+): boolean {
+  output.length = 0;
+  let hasActiveShelteredWorker = false;
+
+  for (const building of buildings) {
+    if (building.faction !== faction || !building.garrisonedUnitIds?.length) continue;
+
+    let containsLivingWorker = false;
+    for (const unitId of building.garrisonedUnitIds) {
+      const unit = unitById.get(unitId);
+      if (!unit || unit.hp <= 0 || unit.unitDef.category !== 'worker') continue;
+      containsLivingWorker = true;
+      break;
+    }
+    if (!containsLivingWorker) continue;
+
+    output.push(building);
+    // Preserve the original comparison behavior, including the NaN edge case.
+    if (!(building.hp <= 0) && building.isConstructed) {
+      hasActiveShelteredWorker = true;
+    }
+  }
+
+  return hasActiveShelteredWorker;
+}
+
 /** Select the nearest available shelter in linear time, with stable ID tie-breaking. */
 export function selectNearestGarrisonShelter<T extends GarrisonShelterCandidate>(
   x: number,
