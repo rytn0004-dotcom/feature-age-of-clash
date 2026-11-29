@@ -90,5 +90,8 @@ test('animation movement threshold: squared-distance path preserves the strict 0
       assert.equal(fastResult, oldResult, `dt=${dt} distance=${distance}`);
     }
   }
-  assert.equal(0.0001 > 0.0001, false);
+  const tinyDt = 0.0001;
+  const oldTinyDtResult = (tinyDt > 0.0001 ? Math.hypot(1, 0) / tinyDt : 0) > 0.18;
+  const fastTinyDtResult = tinyDt > 0.0001 && isBeyondRadius2D(1, 0, 0, 0, tinyDt * 0.18);
+  assert.equal(fastTinyDtResult, oldTinyDtResult);
 });

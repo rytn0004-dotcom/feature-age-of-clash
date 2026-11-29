@@ -14673,18 +14673,19 @@ export class RtsEngine {
     // only an active gait needs the real traveled distance for stride/wheel phase.
     const displacementX = unit.x - anim.prevX;
     const displacementZ = unit.z - anim.prevZ;
-    const displacementSquared = displacementX * displacementX + displacementZ * displacementZ;
     const movementThreshold = dt * 0.18;
     const activelyTranslating =
       hasVelocityIntent &&
       dt > 0.0001 &&
-      displacementSquared > movementThreshold * movementThreshold;
+      isBeyondRadius2D(unit.x, unit.z, anim.prevX, anim.prevZ, movementThreshold);
     anim.prevX = unit.x;
     anim.prevZ = unit.z;
     anim.moveBlend = dampScalar(anim.moveBlend, activelyTranslating ? 1 : 0, activelyTranslating ? 15 : 12, dt);
+    // Only an active gait needs exact traveled distance; settled/idle units avoid
+    // Math.hypot while moving blends keep the original stride and wheel phase.
     const distMoved =
-      anim.moveBlend > 0.04 && displacementSquared > 0
-        ? Math.sqrt(displacementSquared)
+      anim.moveBlend > 0.04 && (displacementX !== 0 || displacementZ !== 0)
+        ? Math.hypot(displacementX, displacementZ)
         : 0;
 
     // 0.5 Emissive Hit-Flash + Exclusive Saiyan Veteran Rank Halo + Buff Aura Ring
