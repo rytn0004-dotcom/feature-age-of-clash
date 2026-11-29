@@ -17,6 +17,21 @@ export function getCachedUnitBadge<T>(
   return badge;
 }
 
+/**
+ * Resolves a named child without allocating a lookup callback on every unit update.
+ * Missing children are retried so late-attached badges preserve existing behavior.
+ */
+export function getCachedUnitBadgeByName<T>(
+  cache: UnitBadgeLookupCache<T>,
+  root: { getObjectByName(name: string): unknown },
+  name = 'unitBadge',
+): T | null {
+  if (cache.unitBadge) return cache.unitBadge;
+  const badge = root.getObjectByName(name) as T | undefined;
+  if (badge) cache.unitBadge = badge;
+  return badge ?? null;
+}
+
 const UNIT_ROLE_BADGE_ICONS: Readonly<Record<string, string>> = Object.freeze({
   villager: '⛏️',
   boat: '⛵',

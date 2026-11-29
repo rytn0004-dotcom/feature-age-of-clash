@@ -68,7 +68,7 @@ import {
 import { isFishAnimationSubtype } from './fishAnimationRegistry';
 import { getWildlifeBadgePresentation } from './wildlifeBadge';
 import {
-  getCachedUnitBadge,
+  getCachedUnitBadgeByName,
   getUnitRoleBadgeIcon,
   type UnitBadgeLookupCache,
 } from './unitBadgeCache';
@@ -9350,9 +9350,9 @@ export class RtsEngine {
         const mesh = this.unitMeshes.get(unit.id);
         if (mesh) {
           this.unitMeshes.delete(unit.id);
-          const badge = getCachedUnitBadge(
+          const badge = getCachedUnitBadgeByName(
             mesh.userData as UnitBadgeLookupCache<THREE.Sprite>,
-            () => (mesh.getObjectByName('unitBadge') as THREE.Sprite | undefined) ?? null,
+            mesh,
           );
           if (badge) badge.visible = false;
           mesh.userData.baseScale = unit.unitDef.visual.scale || 1;
@@ -9596,9 +9596,9 @@ export class RtsEngine {
       // Overhead Badge Visibility, Exclusive Saiyan Level badge, Action Status, and HP sync
       const mesh = this.unitMeshes.get(unit.id);
       if (mesh) {
-        const badge = getCachedUnitBadge(
+        const badge = getCachedUnitBadgeByName(
           mesh.userData as UnitBadgeLookupCache<THREE.Sprite>,
-          () => (mesh.getObjectByName('unitBadge') as THREE.Sprite | undefined) ?? null,
+          mesh,
         );
         if (badge) {
           const badgesEnabled = this.showOverheadBadges;
