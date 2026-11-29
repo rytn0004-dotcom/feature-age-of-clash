@@ -8441,10 +8441,7 @@ export class RtsEngine {
           continue;
         }
 
-        const forceHighDetail =
-          highDetailUnitIds.has(unit.id) ||
-          unit.state === 'building' ||
-          unit.state === 'assembling';
+        const forceHighDetail = highDetailUnitIds.has(unit.id);
         if (!snapshot) {
           snapshot = createUnitVisualLodSnapshot();
           mesh.userData.unitVisualLodSnapshot = snapshot;
