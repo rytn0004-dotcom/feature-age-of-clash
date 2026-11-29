@@ -34,77 +34,85 @@ export interface AiFactionUnitRoster<Unit extends AiRosterUnitLike> {
 }
 
 /** Classifies one faction's living units without rescanning the roster for each role. */
+/** Creates reusable caller-owned storage for sequential faction evaluations. */
+export function createAiFactionUnitRosterScratch<Unit extends AiRosterUnitLike>(): AiFactionUnitRoster<Unit> {
+  return {
+    units: [],
+    navalBoats: [],
+    workers: [],
+    activeWorkers: [],
+    army: [],
+    nonSiegeArmy: [],
+    siegeArmy: [],
+    meleeArmyCount: 0,
+    hasBatteringRam: false,
+    meleeCount: 0,
+    rangedSupportCount: 0,
+    cavalryCount: 0,
+    siegeCount: 0,
+    specialCount: 0,
+    militaryCount: 0,
+    mongolMountedArcherCount: 0,
+  };
+}
+
+/** Classifies one faction's living units without rescanning the roster for each role. */
 export function classifyAiFactionUnits<Unit extends AiRosterUnitLike>(
   roster: readonly Unit[],
   isMilitaryArmyUnit: (unitDefId: string, category: string) => boolean,
   isMongolRangedSupport: (unit: Unit) => boolean = (unit) => unit.unitDef.category === 'ranged',
+  reusableOutput?: AiFactionUnitRoster<Unit>,
 ): AiFactionUnitRoster<Unit> {
-  const units: Unit[] = [];
-  const navalBoats: Unit[] = [];
-  const workers: Unit[] = [];
-  const activeWorkers: Unit[] = [];
-  const army: Unit[] = [];
-  const nonSiegeArmy: Unit[] = [];
-  const siegeArmy: Unit[] = [];
-  let meleeArmyCount = 0;
-  let hasBatteringRam = false;
-  let meleeCount = 0;
-  let rangedSupportCount = 0;
-  let cavalryCount = 0;
-  let siegeCount = 0;
-  let specialCount = 0;
-  let militaryCount = 0;
-  let mongolMountedArcherCount = 0;
+  const output = reusableOutput ?? createAiFactionUnitRosterScratch<Unit>();
+  output.units.length = 0;
+  output.navalBoats.length = 0;
+  output.workers.length = 0;
+  output.activeWorkers.length = 0;
+  output.army.length = 0;
+  output.nonSiegeArmy.length = 0;
+  output.siegeArmy.length = 0;
+  output.meleeArmyCount = 0;
+  output.hasBatteringRam = false;
+  output.meleeCount = 0;
+  output.rangedSupportCount = 0;
+  output.cavalryCount = 0;
+  output.siegeCount = 0;
+  output.specialCount = 0;
+  output.militaryCount = 0;
+  output.mongolMountedArcherCount = 0;
 
   for (const unit of roster) {
     if (unit.hp <= 0) continue;
-    units.push(unit);
+    output.units.push(unit);
 
     if (unit.unitDef.category === 'worker') {
       if (unit.unitDef.isNaval || unit.unitDefId === 'fishing_boat') {
-        navalBoats.push(unit);
+        output.navalBoats.push(unit);
       } else {
-        workers.push(unit);
-        if (!unit.garrisonedInBuildingId) activeWorkers.push(unit);
+        output.workers.push(unit);
+        if (!unit.garrisonedInBuildingId) output.activeWorkers.push(unit);
       }
     }
 
     const isMilitaryUnit = isMilitaryArmyUnit(unit.unitDefId, unit.unitDef.category);
-    if (isMilitaryUnit) militaryCount++;
-    if (unit.unitDef.category === 'melee') meleeCount++;
-    if (unit.unitDef.category === 'cavalry') cavalryCount++;
-    if (unit.unitDefId === 'battering_ram') hasBatteringRam = true;
-    if (unit.unitDef.category === 'siege') siegeCount++;
-    if (unit.unitDefId === 'mongol_mangudai') mongolMountedArcherCount++;
-    if (isMongolRangedSupport(unit)) rangedSupportCount++;
+    if (isMilitaryUnit) output.militaryCount++;
+    if (unit.unitDef.category === 'melee') output.meleeCount++;
+    if (unit.unitDef.category === 'cavalry') output.cavalryCount++;
+    if (unit.unitDefId === 'battering_ram') output.hasBatteringRam = true;
+    if (unit.unitDef.category === 'siege') output.siegeCount++;
+    if (unit.unitDefId === 'mongol_mangudai') output.mongolMountedArcherCount++;
+    if (isMongolRangedSupport(unit)) output.rangedSupportCount++;
 
     if (isMilitaryUnit && !unit.garrisonedInBuildingId) {
-      army.push(unit);
-      if (unit.unitDef.category === 'special') specialCount++;
-      if (unit.unitDef.category === 'melee') meleeArmyCount++;
-      if (unit.unitDef.category === 'siege') siegeArmy.push(unit);
-      else nonSiegeArmy.push(unit);
+      output.army.push(unit);
+      if (unit.unitDef.category === 'special') output.specialCount++;
+      if (unit.unitDef.category === 'melee') output.meleeArmyCount++;
+      if (unit.unitDef.category === 'siege') output.siegeArmy.push(unit);
+      else output.nonSiegeArmy.push(unit);
     }
   }
 
-  return {
-    units,
-    navalBoats,
-    workers,
-    activeWorkers,
-    army,
-    nonSiegeArmy,
-    siegeArmy,
-    meleeArmyCount,
-    hasBatteringRam,
-    meleeCount,
-    rangedSupportCount,
-    cavalryCount,
-    siegeCount,
-    specialCount,
-    militaryCount,
-    mongolMountedArcherCount,
-  };
+  return output;
 }
 
 export interface AiFactionBuildingRoster<Building extends AiRosterBuildingLike> {
@@ -125,88 +133,99 @@ export interface AiFactionBuildingRoster<Building extends AiRosterBuildingLike> 
 }
 
 /** Classifies production and unique buildings in the source roster's stable order. */
+/** Creates reusable caller-owned storage for sequential faction evaluations. */
+export function createAiFactionBuildingRosterScratch<Building extends AiRosterBuildingLike>(): AiFactionBuildingRoster<Building> {
+  return {
+    buildings: [],
+    farmCount: 0,
+    towerCount: 0,
+    castleCount: 0,
+    lumberCampCount: 0,
+    miningCampCount: 0,
+    townCenter: undefined,
+    barracks: [],
+    archeryRanges: [],
+    stables: [],
+    siegeWorkshops: [],
+    docks: [],
+    ovooBuildings: [],
+    uniqueBuilding: undefined,
+  };
+}
+
+/** Classifies production and unique buildings in the source roster's stable order. */
 export function classifyAiFactionBuildings<Building extends AiRosterBuildingLike>(
   roster: readonly Building[],
   uniqueBuildingType: string,
+  reusableOutput?: AiFactionBuildingRoster<Building>,
 ): AiFactionBuildingRoster<Building> {
-  const buildings: Building[] = [];
-  const barracks: Building[] = [];
-  const archeryRanges: Building[] = [];
-  const stables: Building[] = [];
-  const siegeWorkshops: Building[] = [];
-  const docks: Building[] = [];
-  const ovooBuildings: Building[] = [];
-  let farmCount = 0;
-  let towerCount = 0;
-  let castleCount = 0;
-  let lumberCampCount = 0;
-  let miningCampCount = 0;
-  let townCenter: Building | undefined;
-  let uniqueBuilding: Building | undefined;
+  const output = reusableOutput ?? createAiFactionBuildingRosterScratch<Building>();
+  output.buildings.length = 0;
+  output.barracks.length = 0;
+  output.archeryRanges.length = 0;
+  output.stables.length = 0;
+  output.siegeWorkshops.length = 0;
+  output.docks.length = 0;
+  output.ovooBuildings.length = 0;
+  output.farmCount = 0;
+  output.towerCount = 0;
+  output.castleCount = 0;
+  output.lumberCampCount = 0;
+  output.miningCampCount = 0;
+  output.townCenter = undefined;
+  output.uniqueBuilding = undefined;
 
   for (const building of roster) {
     if (building.hp <= 0) continue;
-    buildings.push(building);
+    output.buildings.push(building);
 
-    if (!townCenter && building.buildingType === 'town_center') townCenter = building;
-    if (!uniqueBuilding && building.buildingType === uniqueBuildingType) {
-      uniqueBuilding = building;
+    if (!output.townCenter && building.buildingType === 'town_center') {
+      output.townCenter = building;
+    }
+    if (!output.uniqueBuilding && building.buildingType === uniqueBuildingType) {
+      output.uniqueBuilding = building;
     }
 
     switch (building.buildingType) {
       case 'farm':
-        farmCount++;
+        output.farmCount++;
         break;
       case 'tower':
-        towerCount++;
+        output.towerCount++;
         break;
       case 'castle':
-        castleCount++;
+        output.castleCount++;
         break;
       case 'lumber_camp':
-        lumberCampCount++;
+        output.lumberCampCount++;
         break;
       case 'mining_camp':
-        miningCampCount++;
+        output.miningCampCount++;
         break;
       case 'barracks':
-        barracks.push(building);
+        output.barracks.push(building);
         break;
       case 'archery_range':
-        archeryRanges.push(building);
+        output.archeryRanges.push(building);
         break;
       case 'stable':
-        stables.push(building);
+        output.stables.push(building);
         break;
       case 'siege_workshop':
-        siegeWorkshops.push(building);
+        output.siegeWorkshops.push(building);
         break;
       case 'dock':
-        docks.push(building);
+        output.docks.push(building);
         break;
       case 'ovoo_relay':
-        if (building.isConstructed) ovooBuildings.push(building);
+        if (building.isConstructed) output.ovooBuildings.push(building);
         break;
     }
   }
 
-  return {
-    buildings,
-    farmCount,
-    towerCount,
-    castleCount,
-    lumberCampCount,
-    miningCampCount,
-    townCenter,
-    barracks,
-    archeryRanges,
-    stables,
-    siegeWorkshops,
-    docks,
-    ovooBuildings,
-    uniqueBuilding,
-  };
+  return output;
 }
+
 
 
 export interface AiFactionIdentity {

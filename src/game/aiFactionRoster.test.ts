@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   classifyAiFactionBuildings,
   classifyAiFactionUnits,
+  createAiFactionBuildingRosterScratch,
+  createAiFactionUnitRosterScratch,
 } from './aiFactionRoster';
 
 test('AI faction unit classification preserves alive rosters and worker/military eligibility', () => {
@@ -196,3 +198,69 @@ test('AI hostile roster collection matches team/faction hostility and reuses sta
   assert.equal(second, output);
   assert.deepEqual(second.map((entity) => entity.id), [], 'the reused output must not leak a previous enemy roster');
 });
+
+test('AI faction unit classification reuses and clears caller-owned roster storage', () => {
+  const scratch = createAiFactionUnitRosterScratch();
+  const first = classifyAiFactionUnits(
+    [
+      { id: 'worker', hp: 20, unitDefId: 'villager', unitDef: { category: 'worker' } },
+      { id: 'melee', hp: 30, unitDefId: 'swordsman', unitDef: { category: 'melee' } },
+      { id: 'dead', hp: 0, unitDefId: 'archer', unitDef: { category: 'ranged' } },
+    ],
+    (_id, category) => category !== 'worker',
+    undefined,
+    scratch,
+  );
+  const unitArray = first.units;
+  const armyArray = first.army;
+  assert.equal(first, scratch);
+  assert.deepEqual(first.units.map((unit) => unit.id), ['worker', 'melee']);
+  assert.equal(first.army.length, 1);
+
+  const second = classifyAiFactionUnits(
+    [{ id: 'only-worker', hp: 10, unitDefId: 'villager', unitDef: { category: 'worker' } }],
+    () => false,
+    undefined,
+    scratch,
+  );
+  assert.equal(second, first);
+  assert.equal(second.units, unitArray);
+  assert.equal(second.army, armyArray);
+  assert.deepEqual(second.units.map((unit) => unit.id), ['only-worker']);
+  assert.equal(second.army.length, 0);
+  assert.equal(second.meleeCount, 0);
+  assert.equal(second.militaryCount, 0);
+});
+
+test('AI faction building classification reuses and clears caller-owned roster storage', () => {
+  const scratch = createAiFactionBuildingRosterScratch();
+  const first = classifyAiFactionBuildings(
+    [
+      { id: 'tc', hp: 100, buildingType: 'town_center' },
+      { id: 'barracks', hp: 100, buildingType: 'barracks' },
+      { id: 'farm', hp: 100, buildingType: 'farm' },
+    ],
+    'unique',
+    scratch,
+  );
+  const buildings = first.buildings;
+  const barracks = first.barracks;
+  assert.equal(first, scratch);
+  assert.equal(first.farmCount, 1);
+  assert.equal(first.townCenter?.id, 'tc');
+
+  const second = classifyAiFactionBuildings(
+    [{ id: 'unique', hp: 100, buildingType: 'unique' }],
+    'unique',
+    scratch,
+  );
+  assert.equal(second, first);
+  assert.equal(second.buildings, buildings);
+  assert.equal(second.barracks, barracks);
+  assert.deepEqual(second.buildings.map((building) => building.id), ['unique']);
+  assert.equal(second.barracks.length, 0);
+  assert.equal(second.farmCount, 0);
+  assert.equal(second.townCenter, undefined);
+  assert.equal(second.uniqueBuilding?.id, 'unique');
+});
+

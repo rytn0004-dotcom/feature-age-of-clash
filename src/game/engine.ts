@@ -147,6 +147,8 @@ import {
   classifyAiFactionBuildings,
   classifyAiFactionUnits,
   collectAiHostileEntitiesInOrder,
+  createAiFactionBuildingRosterScratch,
+  createAiFactionUnitRosterScratch,
 } from './aiFactionRoster';
 import { getMongolKitingRetreatGoal } from './mongolCombatTactics';
 import {
@@ -580,6 +582,8 @@ export class RtsEngine {
   /** Round-robin cursor prevents one unreachable gatherer from starving later candidates. */
   private aiWorkerRebalanceCursorByFaction = new Map<string, number>();
   private aiPendingGarrisonReservationsScratch = new Map<string, number>();
+  private aiFactionUnitRosterScratch = createAiFactionUnitRosterScratch<UnitEntity>();
+  private aiFactionBuildingRosterScratch = createAiFactionBuildingRosterScratch<BuildingEntity>();
   private aiNodeRelocationReadyAt = new Map<string, number>();
   private aiCampPlacementReadyAt = new Map<string, number>();
   /** Per-faction economic planning buffers reused between sequential AI decisions. */
@@ -14566,6 +14570,7 @@ export class RtsEngine {
         unitsByFaction.get(aiId) || [],
         isAiMilitaryArmyUnit,
         (unit) => isMongolRangedSupportUnit(unit.unitDefId, unit.unitDef.category),
+        this.aiFactionUnitRosterScratch,
       );
       const {
         buildings: aiBuildings,
@@ -14585,6 +14590,7 @@ export class RtsEngine {
       } = classifyAiFactionBuildings(
         buildingsByFaction.get(aiId) || [],
         aiCiv.uniqueBuildingType,
+        this.aiFactionBuildingRosterScratch,
       );
 
       if (!aiTC && aiWorkers.length === 0 && aiArmy.length === 0) continue;
