@@ -1312,6 +1312,7 @@ async function main() {
           "  node.subtype = 'boar'; node.amount = 1200; node.animalAlive = false; node.animalHp = 0;",
           "  unit.hp = Math.max(1, unit.maxHp || 100); unit.state = 'gathering'; unit.targetResourceNodeId = nodeId;",
           "  unit.unitDef = { ...unit.unitDef, category: 'melee', isNaval: false };",
+          "  unit.carryingResource = undefined; unit.wildlifeCarcassHarvestNodeId = undefined; unit.wildlifeCarcassHarvestActive = undefined; unit.wildlifeCarcassHarvestSlotIndex = undefined; unit.wildlifeCarcassWaitNodeId = undefined; unit.wildlifeCarcassWaitSlotIndex = undefined;",
           "  unit.targetEntityId = undefined; unit.targetBuildingId = 'stale-building'; unit.targetX = 12; unit.targetZ = -8;",
           "  unit.attackMoveGoal = { x: 12, z: -8 }; unit.commandQueue = undefined; unit.queuedGatherStopAfterDeposit = false;",
           "  unit.wildlifeHuntApproachAngle = 0.7; unit.wildlifeHuntApproachTargetNodeId = nodeId; unit.wildlifeHuntApproachGoal = { x: 1, z: 1 };",
