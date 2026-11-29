@@ -200,7 +200,13 @@ test('AI hostile roster collection matches team/faction hostility and reuses sta
 });
 
 test('AI faction unit classification reuses and clears caller-owned roster storage', () => {
-  const scratch = createAiFactionUnitRosterScratch();
+  const scratch = createAiFactionUnitRosterScratch<{
+    id: string;
+    hp: number;
+    unitDefId: string;
+    unitDef: { category: string; isNaval?: boolean };
+    garrisonedInBuildingId?: string | null;
+  }>();
   const first = classifyAiFactionUnits(
     [
       { id: 'worker', hp: 20, unitDefId: 'villager', unitDef: { category: 'worker' } },
@@ -233,7 +239,12 @@ test('AI faction unit classification reuses and clears caller-owned roster stora
 });
 
 test('AI faction building classification reuses and clears caller-owned roster storage', () => {
-  const scratch = createAiFactionBuildingRosterScratch();
+  const scratch = createAiFactionBuildingRosterScratch<{
+    id: string;
+    hp: number;
+    buildingType: string;
+    isConstructed?: boolean;
+  }>();
   const first = classifyAiFactionBuildings(
     [
       { id: 'tc', hp: 100, buildingType: 'town_center' },
