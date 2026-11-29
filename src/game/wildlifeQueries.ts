@@ -124,6 +124,8 @@ export function isWildlifeHuntNodeReservedByOtherFaction(
 export const AI_WILDLIFE_HUNT_MIN_FRONTLINE_COUNT = 2;
 /** A frontliner at or below this health ratio must fall back for recovery. */
 export const AI_WILDLIFE_HUNT_FRONTLINE_RETREAT_HEALTH_RATIO = 0.35;
+/** A rotated hunter must reach this ratio before the AI may redeploy it. */
+export const AI_WILDLIFE_HUNT_REDEPLOY_HEALTH_RATIO = 0.72;
 
 export interface AiWildlifeHuntWithdrawalState {
   activeFrontlineCount: number;
@@ -154,6 +156,19 @@ export interface WildlifeHuntPartyMemberStatus {
   state: string;
   targetResourceNodeId?: string;
   unitDef: { category: string };
+}
+
+/** Prevent wounded hunters from being sent straight back out before they recover. */
+export function isAiWildlifeHuntHunterReadyForDeployment(
+  unit: Pick<WildlifeHuntPartyMemberStatus, 'hp' | 'maxHp'>,
+): boolean {
+  if (
+    !Number.isFinite(unit.hp) ||
+    unit.hp <= 0 ||
+    !Number.isFinite(unit.maxHp) ||
+    (unit.maxHp ?? 0) <= 0
+  ) return false;
+  return unit.hp / unit.maxHp! >= AI_WILDLIFE_HUNT_REDEPLOY_HEALTH_RATIO;
 }
 
 /** Identify a living melee/cavalry hunter that should rotate out before being killed. */

@@ -55,6 +55,7 @@ import {
   isWildlifeHuntLocationSafe,
   countActiveWildlifeHuntFrontliners,
   isAiWildlifeHuntFrontlinerCriticallyWounded,
+  isAiWildlifeHuntHunterReadyForDeployment,
   shouldAiWildlifeHuntWithdraw,
   rebuildWildlifeHuntReservationIndex,
   recordWildlifeHuntNodeReservation,
@@ -14739,6 +14740,7 @@ export class RtsEngine {
           !unit.fieldAssemblyProjectId &&
           !unit.garrisonedInBuildingId &&
           !unit.commandQueue?.length &&
+          isAiWildlifeHuntHunterReadyForDeployment(unit) &&
           (!unit.lastDamagedTime || performance.now() - unit.lastDamagedTime > 12_000)
         ) {
           availableHuntUnits.push(unit);
@@ -14751,18 +14753,51 @@ export class RtsEngine {
       // can still maintain its protected two-unit screen. This prevents a nearly
       // defeated melee unit from remaining the party's only effective tank.
       if (activeHuntTarget) {
+        // Use the same finite shelter capacity accounting as emergency retreats.
+        // Rotated hunters stay garrisoned until the existing 72% AI recovery rule
+        // releases them; without a shelter they remain on a safe homeward standby.
+        const huntRecoveryShelters = aiBuildings
+          .filter((building) =>
+            building.hp > 0 &&
+            building.isConstructed &&
+            getBuildingMaxGarrison(building) > 0
+          )
+          .map((building) => ({
+            id: building.id,
+            x: building.x,
+            z: building.z,
+            bldg: building,
+            freeSlots: getAvailableGarrisonSlots(
+              getBuildingMaxGarrison(building),
+              building.garrisonedUnitIds?.length || 0,
+              countPendingGarrisonReservations(building.id, building.faction, aiUnits),
+            ),
+          }))
+          .filter((shelter) => shelter.freeSlots > 0);
+
         for (const hunter of aiArmy) {
           if (
             hunter.targetResourceNodeId !== activeHuntTarget.id ||
             (hunter.state !== 'gathering' && hunter.state !== 'returning_resource') ||
             !isAiWildlifeHuntFrontlinerCriticallyWounded(hunter)
           ) continue;
+
+          const shelter = selectNearestGarrisonShelter(
+            hunter.x,
+            hunter.z,
+            huntRecoveryShelters,
+          );
+          if (shelter) shelter.freeSlots--;
+          this.clearFormationMovement(hunter);
           hunter.targetResourceNodeId = undefined;
           hunter.targetEntityId = undefined;
           hunter.targetBuildingId = undefined;
-          hunter.targetX = anchorX;
-          hunter.targetZ = anchorZ;
+          hunter.targetGarrisonBuildingId = shelter?.bldg.id;
+          hunter.targetX = shelter ? undefined : anchorX;
+          hunter.targetZ = shelter ? undefined : anchorZ;
           hunter.attackMoveGoal = null;
+          hunter.wallPatrolRoute = undefined;
+          hunter.wallPatrolIndex = undefined;
           hunter.wildlifeHuntApproachAngle = undefined;
           hunter.wildlifeHuntApproachTargetNodeId = undefined;
           hunter.wildlifeHuntApproachGoal = undefined;
@@ -14770,13 +14805,17 @@ export class RtsEngine {
           hunter.pathGoal = undefined;
           hunter.pathCooldown = 0;
           hunter.velocity = { x: 0, z: 0 };
+          hunter.commandQueue = undefined;
+          hunter.queuedGatherStopAfterDeposit = false;
           hunter.attackWindupRemaining = undefined;
           hunter.attackWindupTargetId = undefined;
           hunter.attackRecoveryRemaining = undefined;
           (hunter as any)._huntHitCd = undefined;
           (hunter as any)._huntAttackSwing = 0;
-          hunter.state = 'moving';
-          hunter.currentActionText = '🩹 前線輪替 · 返回基地休整';
+          hunter.state = shelter ? 'garrisoning' : 'moving';
+          hunter.currentActionText = shelter
+            ? '🩹 前線輪替 · 進入基地治療'
+            : '🩹 前線輪替 · 返回基地休整';
         }
         const activeFrontlineCount = countActiveWildlifeHuntFrontliners(
           aiArmy,

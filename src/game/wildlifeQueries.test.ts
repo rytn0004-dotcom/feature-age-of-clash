@@ -15,7 +15,9 @@ import {
   recordWildlifeHuntNodeReservation,
   countActiveWildlifeHuntFrontliners,
   isAiWildlifeHuntFrontlinerCriticallyWounded,
+  isAiWildlifeHuntHunterReadyForDeployment,
   AI_WILDLIFE_HUNT_FRONTLINE_RETREAT_HEALTH_RATIO,
+  AI_WILDLIFE_HUNT_REDEPLOY_HEALTH_RATIO,
   shouldAiWildlifeHuntWithdraw,
   selectNearestWildlifeCarcassHarvesters,
   selectNearestWildlifeHuntParty,
@@ -901,6 +903,20 @@ test('AI hunt frontliners rotate out at the critical health threshold', () => {
     1,
     'critical-health melee units must not count as a healthy frontline screen',
   );
+});
+
+
+test('AI will not redeploy a rotated hunter until it has recovered to the shelter release ratio', () => {
+  const makeHunter = (hp: number, maxHp = 100) => ({ hp, maxHp });
+  assert.equal(AI_WILDLIFE_HUNT_REDEPLOY_HEALTH_RATIO, 0.72);
+  assert.equal(isAiWildlifeHuntHunterReadyForDeployment(makeHunter(72)), true);
+  assert.equal(isAiWildlifeHuntHunterReadyForDeployment(makeHunter(85)), true);
+  assert.equal(isAiWildlifeHuntHunterReadyForDeployment(makeHunter(71.99)), false);
+  assert.equal(isAiWildlifeHuntHunterReadyForDeployment(makeHunter(35)), false);
+  assert.equal(isAiWildlifeHuntHunterReadyForDeployment(makeHunter(0)), false);
+  assert.equal(isAiWildlifeHuntHunterReadyForDeployment(makeHunter(Number.NaN)), false);
+  assert.equal(isAiWildlifeHuntHunterReadyForDeployment(makeHunter(80, 0)), false);
+  assert.equal(isAiWildlifeHuntHunterReadyForDeployment(makeHunter(80, Number.POSITIVE_INFINITY)), false);
 });
 
 
