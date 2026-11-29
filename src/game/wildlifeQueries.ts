@@ -24,6 +24,33 @@ export interface WildlifeHuntPartyCandidate {
   unitDef: { category: string };
 }
 
+/** Minimal live-unit state needed to audit an active wildlife hunting party. */
+export interface WildlifeHuntPartyMemberStatus {
+  hp: number;
+  state: string;
+  targetResourceNodeId?: string;
+  unitDef: { category: string };
+}
+
+/** Count living melee/cavalry screen units that are still committed to one hunt. */
+export function countActiveWildlifeHuntFrontliners(
+  units: readonly WildlifeHuntPartyMemberStatus[],
+  targetNodeId: string,
+): number {
+  if (!targetNodeId) return 0;
+  let count = 0;
+  for (const unit of units) {
+    if (
+      !Number.isFinite(unit.hp) ||
+      unit.hp <= 0 ||
+      unit.targetResourceNodeId !== targetNodeId ||
+      (unit.state !== 'gathering' && unit.state !== 'returning_resource')
+    ) continue;
+    if (unit.unitDef.category === 'melee' || unit.unitDef.category === 'cavalry') count++;
+  }
+  return count;
+}
+
 export interface WildlifeHuntPartySelectionScratch<
   Unit extends WildlifeHuntPartyCandidate = WildlifeHuntPartyCandidate,
 > {
@@ -76,9 +103,9 @@ export interface WildlifeHuntThreatBuildingCandidate {
 
 /**
  * Returns false when a hostile force/building is too close to a hunting target.
- * Dead and garrisoned units are ignored; invalid live-threat coordinates fail
- * closed so malformed state cannot silently make a dangerous hunting location
- * appear safe. Exact clearance boundaries remain admissible.
+ * Finite non-positive-HP and garrisoned units are ignored; malformed live-threat
+ * HP/coordinates fail closed so corrupt state cannot silently make a dangerous
+ * hunting location appear safe. Exact clearance boundaries remain admissible.
  */
 export function isWildlifeHuntLocationSafe(
   targetX: number,
@@ -99,8 +126,9 @@ export function isWildlifeHuntLocationSafe(
 
   const unitClearanceSquared = unitClearance * unitClearance;
   for (const enemy of hostileUnits) {
-    if (!Number.isFinite(enemy.hp) || enemy.hp <= 0 || enemy.garrisonedInBuildingId) continue;
-    if (!Number.isFinite(enemy.x) || !Number.isFinite(enemy.z)) return false;
+    if (enemy.garrisonedInBuildingId) continue;
+    if (Number.isFinite(enemy.hp) && enemy.hp <= 0) continue;
+    if (!Number.isFinite(enemy.hp) || !Number.isFinite(enemy.x) || !Number.isFinite(enemy.z)) return false;
     const dx = enemy.x - targetX;
     const dz = enemy.z - targetZ;
     if (dx * dx + dz * dz < unitClearanceSquared) return false;
@@ -108,8 +136,8 @@ export function isWildlifeHuntLocationSafe(
 
   const buildingClearanceSquared = buildingClearance * buildingClearance;
   for (const building of hostileBuildings) {
-    if (!Number.isFinite(building.hp) || building.hp <= 0) continue;
-    if (!Number.isFinite(building.x) || !Number.isFinite(building.z)) return false;
+    if (Number.isFinite(building.hp) && building.hp <= 0) continue;
+    if (!Number.isFinite(building.hp) || !Number.isFinite(building.x) || !Number.isFinite(building.z)) return false;
     const dx = building.x - targetX;
     const dz = building.z - targetZ;
     if (dx * dx + dz * dz < buildingClearanceSquared) return false;

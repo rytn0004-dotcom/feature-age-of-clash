@@ -9,6 +9,7 @@ import {
   getWildlifeInteractionQueryRadius,
   isWildlifeCarcassNode,
   isWildlifeHuntLocationSafe,
+  countActiveWildlifeHuntFrontliners,
   selectNearestWildlifeCarcassHarvesters,
   selectNearestWildlifeHuntParty,
   tryConsumeWildlifeHunterAttack,
@@ -839,5 +840,29 @@ test('AI wildlife hunt safety ignores dead/garrisoned enemies but fails closed o
     [],
     [{ x: 0, z: Number.POSITIVE_INFINITY, hp: 100 }],
   ), false);
+  assert.equal(isWildlifeHuntLocationSafe(
+    0, 0,
+    [{ x: 100, z: 100, hp: Number.NaN }],
+    [],
+  ), false, 'malformed live hostile HP must not be ignored');
+  assert.equal(isWildlifeHuntLocationSafe(
+    0, 0,
+    [],
+    [{ x: 100, z: 100, hp: Number.POSITIVE_INFINITY }],
+  ), false, 'malformed live building HP must not be ignored');
   assert.equal(isWildlifeHuntLocationSafe(0, 0, [], [], -1, 24), false);
+});
+
+test('AI wildlife hunt frontline audit counts only living committed melee and cavalry', () => {
+  const party = [
+    { hp: 100, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
+    { hp: 100, state: 'returning_resource', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'cavalry' } },
+    { hp: 100, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'ranged' } },
+    { hp: 0, state: 'gathering', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
+    { hp: 100, state: 'idle', targetResourceNodeId: 'aurochs-1', unitDef: { category: 'melee' } },
+    { hp: 100, state: 'gathering', targetResourceNodeId: 'boar-1', unitDef: { category: 'melee' } },
+  ];
+  assert.equal(countActiveWildlifeHuntFrontliners(party, 'aurochs-1'), 2);
+  assert.equal(countActiveWildlifeHuntFrontliners(party, 'boar-1'), 1);
+  assert.equal(countActiveWildlifeHuntFrontliners(party, ''), 0);
 });

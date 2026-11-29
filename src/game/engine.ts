@@ -52,6 +52,7 @@ import {
   selectNearestWildlifeCarcassHarvesters,
   selectNearestWildlifeHuntParty,
   isWildlifeHuntLocationSafe,
+  countActiveWildlifeHuntFrontliners,
   writeWildlifeCarcassWaitingPoint,
   type WildlifeCarcassHarvestSelectionScratch,
   type WildlifeHuntPartySelectionScratch,
@@ -14682,14 +14683,25 @@ export class RtsEngine {
       // Aurochs and boars are explicit hunting objectives, never automatic
       // villager assignments. When the front is quiet and food is scarce, the
       // AI can commit a four-unit ground party while retaining a home reserve.
-      const hasActiveHuntParty = aiArmy.some((unit) => {
-        const targetNode = unit.targetResourceNodeId
-          ? this.getResourceNodeById(unit.targetResourceNodeId)
-          : undefined;
-        return !!targetNode &&
-          isDangerousWildlifeSubtype(targetNode.subtype) &&
-          (unit.state === 'gathering' || unit.state === 'returning_resource');
-      });
+      let activeHuntTarget: ResourceNode | null = null;
+      for (const unit of aiArmy) {
+        if (
+          !unit.targetResourceNodeId ||
+          (unit.state !== 'gathering' && unit.state !== 'returning_resource')
+        ) continue;
+        const targetNode = this.getResourceNodeById(unit.targetResourceNodeId);
+        if (!targetNode || !isDangerousWildlifeSubtype(targetNode.subtype)) continue;
+        if (!activeHuntTarget) activeHuntTarget = targetNode;
+        if (
+          targetNode.amount > 0 &&
+          targetNode.animalAlive !== false &&
+          (targetNode.animalHp === undefined || targetNode.animalHp > 0)
+        ) {
+          activeHuntTarget = targetNode;
+          break;
+        }
+      }
+      const hasActiveHuntParty = activeHuntTarget !== null;
       const availableHuntUnits = this.aiWildlifeHuntCandidatesScratch;
       availableHuntUnits.length = 0;
       let availableFrontlineHunters = 0;
@@ -14719,6 +14731,68 @@ export class RtsEngine {
           }
         }
       }
+      // Rebuild the melee/cavalry screen after a casualty or other party disruption.
+      // Only recruit idle frontliners while the same live animal remains in a safe area.
+      if (
+        activeHuntTarget &&
+        activeHuntTarget.amount > 0 &&
+        activeHuntTarget.animalAlive !== false &&
+        (activeHuntTarget.animalHp === undefined || activeHuntTarget.animalHp > 0) &&
+        isWildlifeHuntLocationSafe(
+          activeHuntTarget.x,
+          activeHuntTarget.z,
+          aiHostileUnits,
+          aiHostileBuildings,
+        )
+      ) {
+        const activeFrontlineCount = countActiveWildlifeHuntFrontliners(
+          aiArmy,
+          activeHuntTarget.id,
+        );
+        const frontlineShortfall = Math.max(0, 2 - activeFrontlineCount);
+        if (frontlineShortfall > 0 && availableFrontlineHunters > 0) {
+          const frontlineReinforcements = selectNearestWildlifeHuntParty(
+            availableHuntUnits,
+            activeHuntTarget.x,
+            activeHuntTarget.z,
+            frontlineShortfall,
+            this.aiWildlifeHuntPartyScratch,
+            frontlineShortfall,
+            0,
+          );
+          let replacementFrontlineCount = 0;
+          for (const hunter of frontlineReinforcements) {
+            if (hunter.unitDef.category === 'melee' || hunter.unitDef.category === 'cavalry') {
+              replacementFrontlineCount++;
+            }
+          }
+          let replacementIndex = activeFrontlineCount;
+          const totalFrontlineCount = activeFrontlineCount + replacementFrontlineCount;
+          const huntRingPhase = getWildlifeHuntFallbackAngle(activeHuntTarget.id);
+          for (const hunter of frontlineReinforcements) {
+            if (hunter.unitDef.category !== 'melee' && hunter.unitDef.category !== 'cavalry') continue;
+            hunter.wildlifeHuntApproachAngle = getWildlifeHuntPartySlotAngle(
+              replacementIndex,
+              Math.max(2, totalFrontlineCount),
+              huntRingPhase,
+            );
+            hunter.wildlifeHuntApproachTargetNodeId = activeHuntTarget.id;
+            hunter.targetResourceNodeId = activeHuntTarget.id;
+            hunter.targetEntityId = undefined;
+            hunter.targetBuildingId = undefined;
+            hunter.targetX = undefined;
+            hunter.targetZ = undefined;
+            hunter.attackMoveGoal = null;
+            hunter.waypoints = undefined;
+            hunter.pathGoal = undefined;
+            hunter.pathCooldown = 0;
+            hunter.state = 'gathering';
+            hunter.currentActionText = '🛡️ 補位保護圍獵隊';
+            replacementIndex++;
+          }
+        }
+      }
+
       if (shouldAiOrganizeWildlifeHunt({
         gameTime: this.stats.gameDuration,
         food: aiRes.food,
