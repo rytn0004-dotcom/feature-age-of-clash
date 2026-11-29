@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initializeWildlifeSimulationState, type WildlifeSimulationState } from './wildlifeInitialization';
+import {
+  initializeWildlifeSimulationState,
+  initializeWildlifeSimulationStateOnce,
+  type WildlifeSimulationState,
+} from './wildlifeInitialization';
 
 test('wildlife initialization: preserves spawned HP/alive state while initializing motion', () => {
   const node: WildlifeSimulationState = {
