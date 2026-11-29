@@ -2642,9 +2642,8 @@ export function findClosestEnemy<T extends EntityCommon>(
   let closest: T | null = null;
   let minDistance = maxRange;
 
-  const selfRef = { faction: myFaction, team: myTeam };
   for (const ent of entities) {
-    if (!areHostile(selfRef, ent)) continue;
+    if (!areFactionTeamsHostile(myFaction, myTeam, ent.faction, ent.team)) continue;
     if (ent.hp <= 0) continue;
     if ((ent as unknown as Partial<UnitEntity>).garrisonedInBuildingId) continue;
     const dist = getDistance(x, z, ent.x, ent.z);
@@ -3270,7 +3269,6 @@ export function selectClusterFocusTarget(
         ? Math.max(0, requestedRange)
         : 26;
   const representative = squadUnits.find((unit) => unit.hp > 0) || squadUnits[0];
-  const selfRef = { faction: representative.faction, team: representative.team };
   const hasSiegeUnit = squadUnits.some(
     (unit) => unit.hp > 0 && (unit.unitDef.category === 'siege' || unit.unitDefId === 'fantasy_treant')
   );
@@ -3293,7 +3291,7 @@ export function selectClusterFocusTarget(
   };
 
   for (const unit of hostileUnits) {
-    if (unit.hp <= 0 || unit.garrisonedInBuildingId || !areHostile(selfRef, unit)) continue;
+    if (unit.hp <= 0 || unit.garrisonedInBuildingId || !areFactionTeamsHostile(representative.faction, representative.team, unit.faction, unit.team)) continue;
     const distance = getDistance(cx, cz, unit.x, unit.z);
     if (distance > maxRange) continue;
 
@@ -3316,7 +3314,7 @@ export function selectClusterFocusTarget(
   }
 
   for (const building of hostileBuildings) {
-    if (building.hp <= 0 || !areHostile(selfRef, building)) continue;
+    if (building.hp <= 0 || !areFactionTeamsHostile(representative.faction, representative.team, building.faction, building.team)) continue;
     const distance = getDistance(cx, cz, building.x, building.z);
     // Cluster focus is a local tactical choice. Distant defenses must not pull the
     // whole army across the map; the strategic stronghold remains the fallback.
