@@ -24,7 +24,83 @@ export interface WildlifeHuntPartyCandidate {
   unitDef: { category: string };
 }
 
-/** Minimal live-unit state needed to audit an active wildlife hunting party. */
+export interface WildlifeHuntReservationCandidate {
+  faction: string;
+  hp: number;
+  state: string;
+  targetResourceNodeId?: string;
+  garrisonedInBuildingId?: string;
+  unitDef: { category: string; isNaval?: boolean };
+}
+
+/** Register one faction against a live wildlife node without allocating per-node records. */
+export function recordWildlifeHuntNodeReservation(
+  nodeId: string,
+  faction: string,
+  firstFactionByNode: Map<string, string>,
+  contestedNodeIds: Set<string>,
+): void {
+  if (!nodeId || !faction) return;
+  const firstFaction = firstFactionByNode.get(nodeId);
+  if (!firstFaction) {
+    firstFactionByNode.set(nodeId, faction);
+  } else if (firstFaction !== faction) {
+    contestedNodeIds.add(nodeId);
+  }
+}
+
+/**
+ * Rebuild a small node-to-faction index from active, living ground hunters.
+ * The caller owns and reuses both collections to avoid per-decision allocations.
+ */
+export function rebuildWildlifeHuntReservationIndex(
+  candidates: readonly WildlifeHuntReservationCandidate[],
+  firstFactionByNode: Map<string, string>,
+  contestedNodeIds: Set<string>,
+): void {
+  firstFactionByNode.clear();
+  contestedNodeIds.clear();
+
+  for (const unit of candidates) {
+    const category = unit.unitDef.category;
+    if (
+      !unit.faction ||
+      !unit.targetResourceNodeId ||
+      !Number.isFinite(unit.hp) ||
+      unit.hp <= 0 ||
+      unit.state !== 'gathering' ||
+      unit.garrisonedInBuildingId ||
+      unit.unitDef.isNaval ||
+      (category !== 'worker' &&
+        category !== 'melee' &&
+        category !== 'ranged' &&
+        category !== 'cavalry' &&
+        category !== 'special')
+    ) continue;
+
+    recordWildlifeHuntNodeReservation(
+      unit.targetResourceNodeId,
+      unit.faction,
+      firstFactionByNode,
+      contestedNodeIds,
+    );
+  }
+}
+
+/** Other factions may not auto-claim a node already reserved by a hunting party. */
+export function isWildlifeHuntNodeReservedByOtherFaction(
+  nodeId: string,
+  faction: string,
+  firstFactionByNode: ReadonlyMap<string, string>,
+  contestedNodeIds: ReadonlySet<string>,
+): boolean {
+  if (!nodeId || !faction) return false;
+  const firstFaction = firstFactionByNode.get(nodeId);
+  return !!firstFaction && (firstFaction !== faction || contestedNodeIds.has(nodeId));
+}
+
+
+
 /** Minimum living melee/cavalry screen required for an AI hunt to remain committed. */
 export const AI_WILDLIFE_HUNT_MIN_FRONTLINE_COUNT = 2;
 

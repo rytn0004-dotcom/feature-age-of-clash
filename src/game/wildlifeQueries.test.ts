@@ -9,6 +9,9 @@ import {
   getWildlifeInteractionQueryRadius,
   isWildlifeCarcassNode,
   isWildlifeHuntLocationSafe,
+  isWildlifeHuntNodeReservedByOtherFaction,
+  rebuildWildlifeHuntReservationIndex,
+  recordWildlifeHuntNodeReservation,
   countActiveWildlifeHuntFrontliners,
   shouldAiWildlifeHuntWithdraw,
   selectNearestWildlifeCarcassHarvesters,
@@ -883,4 +886,64 @@ test('AI wildlife hunts withdraw when the prey or safe two-unit frontline is los
   assert.equal(shouldAiWildlifeHuntWithdraw({ ...safeParty, targetAlive: false }), true, 'a dead prey must end the military hunt');
   assert.equal(shouldAiWildlifeHuntWithdraw({ ...safeParty, locationSafe: false }), true, 'hostile forces entering the safety radius must end the hunt');
   assert.equal(shouldAiWildlifeHuntWithdraw({ ...safeParty, activeFrontlineCount: Number.NaN }), true, 'malformed frontline counts fail closed');
+});
+
+
+test('cross-faction wildlife hunt reservations prevent duplicate AI parties and clear stale claims', () => {
+  const firstFactionByNode = new Map<string, string>();
+  const contestedNodeIds = new Set<string>();
+  const makeHunter = (
+    faction: string,
+    nodeId: string,
+    options: {
+      hp?: number;
+      state?: string;
+      category?: string;
+      isNaval?: boolean;
+      garrisonedInBuildingId?: string;
+    } = {},
+  ) => ({
+    faction,
+    hp: options.hp ?? 100,
+    state: options.state ?? 'gathering',
+    targetResourceNodeId: nodeId,
+    garrisonedInBuildingId: options.garrisonedInBuildingId,
+    unitDef: { category: options.category ?? 'melee', isNaval: options.isNaval ?? false },
+  });
+
+  rebuildWildlifeHuntReservationIndex([
+    makeHunter('ai-a', 'boar-1'),
+    makeHunter('ai-a', 'boar-1', { category: 'ranged' }),
+    makeHunter('ai-b', 'aurochs-1'),
+    makeHunter('ai-c', 'dead-claim', { hp: 0 }),
+    makeHunter('ai-c', 'idle-claim', { state: 'idle' }),
+    makeHunter('ai-c', 'garrisoned-claim', { garrisonedInBuildingId: 'tower-1' }),
+    makeHunter('ai-c', 'naval-claim', { isNaval: true }),
+    makeHunter('ai-c', 'siege-claim', { category: 'siege' }),
+    makeHunter('ai-c', 'malformed-claim', { hp: Number.NaN }),
+  ], firstFactionByNode, contestedNodeIds);
+
+  assert.equal(firstFactionByNode.get('boar-1'), 'ai-a');
+  assert.equal(firstFactionByNode.get('aurochs-1'), 'ai-b');
+  assert.equal(firstFactionByNode.has('dead-claim'), false);
+  assert.equal(firstFactionByNode.has('idle-claim'), false);
+  assert.equal(firstFactionByNode.has('garrisoned-claim'), false);
+  assert.equal(firstFactionByNode.has('naval-claim'), false);
+  assert.equal(firstFactionByNode.has('siege-claim'), false);
+  assert.equal(firstFactionByNode.has('malformed-claim'), false);
+  assert.equal(isWildlifeHuntNodeReservedByOtherFaction('boar-1', 'ai-a', firstFactionByNode, contestedNodeIds), false);
+  assert.equal(isWildlifeHuntNodeReservedByOtherFaction('boar-1', 'ai-b', firstFactionByNode, contestedNodeIds), true);
+  assert.equal(isWildlifeHuntNodeReservedByOtherFaction('aurochs-1', 'ai-a', firstFactionByNode, contestedNodeIds), true);
+  assert.equal(isWildlifeHuntNodeReservedByOtherFaction('unclaimed', 'ai-b', firstFactionByNode, contestedNodeIds), false);
+
+  recordWildlifeHuntNodeReservation('boar-1', 'ai-b', firstFactionByNode, contestedNodeIds);
+  assert.equal(contestedNodeIds.has('boar-1'), true);
+  assert.equal(isWildlifeHuntNodeReservedByOtherFaction('boar-1', 'ai-a', firstFactionByNode, contestedNodeIds), true);
+  assert.equal(isWildlifeHuntNodeReservedByOtherFaction('boar-1', 'ai-b', firstFactionByNode, contestedNodeIds), true);
+
+  rebuildWildlifeHuntReservationIndex([
+    makeHunter('ai-a', 'boar-1'),
+  ], firstFactionByNode, contestedNodeIds);
+  assert.equal(contestedNodeIds.size, 0, 'stale cross-faction contest flags must clear after orders are removed');
+  assert.equal(isWildlifeHuntNodeReservedByOtherFaction('boar-1', 'ai-b', firstFactionByNode, contestedNodeIds), true);
 });

@@ -54,6 +54,9 @@ import {
   isWildlifeHuntLocationSafe,
   countActiveWildlifeHuntFrontliners,
   shouldAiWildlifeHuntWithdraw,
+  rebuildWildlifeHuntReservationIndex,
+  recordWildlifeHuntNodeReservation,
+  isWildlifeHuntNodeReservedByOtherFaction,
   writeWildlifeCarcassWaitingPoint,
   type WildlifeCarcassHarvestSelectionScratch,
   type WildlifeHuntPartySelectionScratch,
@@ -560,6 +563,9 @@ export class RtsEngine {
   private aiEconomicWorkerScratch: UnitEntity[] = [];
   /** Reused AI hunter candidates and nearest-party selection output. */
   private aiWildlifeHuntCandidatesScratch: UnitEntity[] = [];
+  /** Cross-faction hunt reservations are rebuilt once per AI decision and reused. */
+  private aiWildlifeHuntReservationFactionScratch = new Map<string, string>();
+  private aiWildlifeHuntContestedNodeScratch = new Set<string>();
   private aiWildlifeHuntPartyScratch: WildlifeHuntPartySelectionScratch<UnitEntity> = {
     units: [],
     distances: [],
@@ -14085,6 +14091,11 @@ export class RtsEngine {
     const unitsByFaction = this.getAiUnitGroupsByFaction();
     const buildingsByFaction = this.getAiBuildingGroupsByFaction();
     this.rebuildResourceNodeLookup();
+    rebuildWildlifeHuntReservationIndex(
+      this.units,
+      this.aiWildlifeHuntReservationFactionScratch,
+      this.aiWildlifeHuntContestedNodeScratch,
+    );
     const modRules = this.activeMods.flatMap((m) => (m.enabled ? m.aiRules : []));
     const standardRules = modRules.length > 0 ? modRules : DEFAULT_AI_RULES;
     const teamByFaction = this.aiFactionTeamByIdScratch;
@@ -14850,6 +14861,13 @@ export class RtsEngine {
             (node.animalHp !== undefined && node.animalHp <= 0)
           ) continue;
 
+          if (isWildlifeHuntNodeReservedByOtherFaction(
+            node.id,
+            aiId,
+            this.aiWildlifeHuntReservationFactionScratch,
+            this.aiWildlifeHuntContestedNodeScratch,
+          )) continue;
+
           const distance = getDistance(anchorX, anchorZ, node.x, node.z);
           if (distance > 48) continue;
           if (!isWildlifeHuntLocationSafe(node.x, node.z, aiHostileUnits, aiHostileBuildings)) continue;
@@ -14905,6 +14923,12 @@ export class RtsEngine {
             hunter.state = 'gathering';
             hunter.currentActionText = `🐾 組隊圍獵${animalName}`;
           }
+          recordWildlifeHuntNodeReservation(
+            targetWildlife.id,
+            aiId,
+            this.aiWildlifeHuntReservationFactionScratch,
+            this.aiWildlifeHuntContestedNodeScratch,
+          );
         }
       }
 
