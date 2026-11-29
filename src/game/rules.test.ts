@@ -1344,50 +1344,6 @@ test('AI worker production counts queued villagers and protects the next-age lan
   );
 });
 
-test('cluster focus: defend-anchor radius uses inclusive boundary and rejects negative radius', async () => {
-  const { selectClusterFocusTarget } = await import('./rules');
-  const squad = [mkUnit('anchor-squad', 'ai1', 1, 'melee', 0, 0)];
-  const nearbyEnemy = mkUnit('near-enemy', 'ai2', 2, 'ranged', 1, 0, 65, 65, 14, 3.4);
-  const boundaryEnemy = mkUnit('boundary-enemy', 'ai2', 2, 'ranged', 5, 0, 65, 65, 14, 3.4);
-
-  assert.equal(
-    selectClusterFocusTarget(squad, [nearbyEnemy, boundaryEnemy], undefined, {
-      defendAnchor: { x: 0, z: 0, radius: 5 },
-    })?.id,
-    'boundary-enemy',
-    'the defend bonus includes a target exactly on the configured radius',
-  );
-  assert.equal(
-    selectClusterFocusTarget(squad, [nearbyEnemy, boundaryEnemy], undefined, {
-      defendAnchor: { x: 0, z: 0, radius: -5 },
-    })?.id,
-    'near-enemy',
-    'negative radii must never grant a defend bonus',
-  );
-});
-
-test('cluster focus: one-pass scan preserves dead-member centroid and living-siege priority', async () => {
-  const { selectClusterFocusTarget } = await import('./rules');
-  const deadSiege = mkUnit('dead-siege-first', 'ai1', 1, 'siege', 0, 0, 160, 160, 18, 2.2);
-  deadSiege.hp = 0;
-  const livingMelee = mkUnit('living-melee', 'ai1', 1, 'melee', 20, 0);
-  const enemyRanged = mkUnit('enemy-ranged', 'ai2', 2, 'ranged', 10, 0, 65, 65, 14, 3.4);
-  const enemyTower = mkBldg('enemy-tower', 'ai2', 2, 'tower', 10, 0);
-
-  // The defeated roster member remains part of the legacy centroid, placing it at x=10.
-  // But a defeated siege unit must not grant the live squad the siege building bonus.
-  const selected = selectClusterFocusTarget(
-    [deadSiege, livingMelee],
-    [enemyRanged],
-    [enemyTower],
-    { maxEnemyRangeFromCentroid: 1 },
-  );
-  assert.equal(selected?.id, 'enemy-ranged');
-
-  // Omitted buildings and options must preserve the default range and selection behavior.
-  assert.equal(selectClusterFocusTarget([livingMelee], [enemyRanged])?.id, 'enemy-ranged');
-});
-
 test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire select optimal targets', async () => {
   const {
     selectOptimalCombatTarget,
@@ -1471,6 +1427,48 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
     queueProgress: 0,
     attackCooldown: 0,
   });
+
+  // Cluster-focus regressions share these local entity fixtures so this test does
+  // not depend on helper functions scoped to another test callback.
+  const anchorSquad = [mkUnit('anchor-squad', 'ai1', 1, 'melee', 0, 0)];
+  const nearbyAnchorEnemy = mkUnit('near-enemy', 'ai2', 2, 'ranged', 1, 0, 65, 65, 14, 3.4);
+  const boundaryAnchorEnemy = mkUnit('boundary-enemy', 'ai2', 2, 'ranged', 5, 0, 65, 65, 14, 3.4);
+  assert.equal(
+    selectClusterFocusTarget(anchorSquad, [nearbyAnchorEnemy, boundaryAnchorEnemy], undefined, {
+      defendAnchor: { x: 0, z: 0, radius: 5 },
+    })?.id,
+    'boundary-enemy',
+    'the defend bonus includes a target exactly on the configured radius',
+  );
+  assert.equal(
+    selectClusterFocusTarget(anchorSquad, [nearbyAnchorEnemy, boundaryAnchorEnemy], undefined, {
+      defendAnchor: { x: 0, z: 0, radius: -5 },
+    })?.id,
+    'near-enemy',
+    'negative radii must never grant a defend bonus',
+  );
+
+  const deadSiege = mkUnit('dead-siege-first', 'ai1', 1, 'siege', 0, 0, 160, 160, 18, 2.2);
+  deadSiege.hp = 0;
+  const livingMelee = mkUnit('living-melee', 'ai1', 1, 'melee', 20, 0);
+  const clusterEnemyRanged = mkUnit('enemy-ranged', 'ai2', 2, 'ranged', 10, 0, 65, 65, 14, 3.4);
+  const clusterEnemyTower = mkBldg('enemy-tower', 'ai2', 2, 'tower', 10, 0);
+  const clusterSelected = selectClusterFocusTarget(
+    [deadSiege, livingMelee],
+    [clusterEnemyRanged],
+    [clusterEnemyTower],
+    { maxEnemyRangeFromCentroid: 1 },
+  );
+  assert.equal(
+    clusterSelected?.id,
+    'enemy-ranged',
+    'dead squad entries remain in the centroid but do not enable the siege building bonus',
+  );
+  assert.equal(
+    selectClusterFocusTarget([livingMelee], [clusterEnemyRanged])?.id,
+    'enemy-ranged',
+    'omitted buildings and options retain the default range behavior',
+  );
 
   // 1. Cavalry should flank enemy archer even when enemy swordsman is slightly closer
   const knight = mkUnit('k1', 'ai1', 1, 'cavalry', 0, 0, 210, 210, 1.8, 5.6);
