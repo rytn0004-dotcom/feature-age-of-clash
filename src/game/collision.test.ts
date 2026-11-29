@@ -407,6 +407,70 @@ test('collision priority: two stationary builders and ordinary units still share
 });
 
 
+test('collision index: stable rosters refresh moved entities without rebuilding bucket storage', () => {
+  const scratch = createCollisionResolutionScratch();
+  const unit = makeUnit('moving', 1, 1);
+  const units = [unit];
+
+  resolveUnitUnitCollisions(units, 0.52, scratch);
+  const entries = scratch.unitIndex.entries;
+  const buckets = scratch.unitIndex.buckets;
+  const entry = scratch.unitIndex.entries[0]!;
+  const previousKey = entry.key;
+
+  unit.x = 97;
+  unit.z = 81;
+  resolveUnitUnitCollisions(units, 0.52, scratch);
+
+  assert.equal(scratch.unitIndex.entries, entries);
+  assert.equal(scratch.unitIndex.buckets, buckets);
+  assert.equal(scratch.unitIndex.entries[0], entry);
+  assert.notEqual(entry.key, previousKey);
+  assert.equal(buckets.has(previousKey), false);
+  assert.equal(buckets.get(entry.key)?.[entry.bucketIndex], entry);
+  assert.equal(scratch.unitIndex.entryCount, 1);
+});
+
+test('collision index: active-state changes remove and restore entries without stale buckets', () => {
+  const scratch = createCollisionResolutionScratch();
+  const unit = makeUnit('toggle', 1, 1);
+  const units = [unit];
+
+  resolveUnitUnitCollisions(units, 0.52, scratch);
+  const entry = scratch.unitIndex.entries[0]!;
+  unit.hp = 0;
+  resolveUnitUnitCollisions(units, 0.52, scratch);
+  assert.equal(scratch.unitIndex.entries[0], undefined);
+  assert.equal(scratch.unitIndex.entryCount, 0);
+  assert.equal(scratch.unitIndex.buckets.size, 0);
+
+  unit.hp = 100;
+  resolveUnitUnitCollisions(units, 0.52, scratch);
+  assert.equal(scratch.unitIndex.entries[0], entry, 'inactive entries should be recycled on reactivation');
+  assert.equal(scratch.unitIndex.entryCount, 1);
+});
+
+test('collision index: building radius changes remove and restore the same cached entry', () => {
+  const scratch = createCollisionResolutionScratch();
+  const unit = makeUnit('observer', 40, 40);
+  const gate = makeBuilding('gate', 0, 0, 'gate', 2);
+  const buildings = [gate];
+
+  resolveUnitBuildingCollisions([unit], buildings, scratch);
+  const entry = scratch.buildingIndex.entries[0]!;
+  assert.ok(entry.radius > 0);
+
+  gate.gateOpen = true;
+  resolveUnitBuildingCollisions([unit], buildings, scratch);
+  assert.equal(scratch.buildingIndex.entries[0], undefined);
+  assert.equal(scratch.buildingIndex.maxRadius, 0);
+
+  gate.gateOpen = false;
+  resolveUnitBuildingCollisions([unit], buildings, scratch);
+  assert.equal(scratch.buildingIndex.entries[0], entry);
+  assert.ok(scratch.buildingIndex.maxRadius > 0);
+});
+
 test('collision scratch: reuses collision maps, entries, buckets and candidate buffers across steps', () => {
   const scratch = createCollisionResolutionScratch();
   const firstUnits = [

@@ -163,6 +163,8 @@ function compareCollisionEntriesByIndex<T>(
 export interface CollisionIndex<T> {
   buckets: Map<CollisionBucketKey, CollisionEntry<T>[]>;
   entries: Array<CollisionEntry<T> | undefined>;
+  /** Snapshot of roster identity/order; stable rosters can refresh in place without clearing every bucket. */
+  rosterItems: T[];
   entryCount: number;
   maxRadius: number;
   reusableBuckets: CollisionEntry<T>[][];
@@ -230,6 +232,7 @@ function createEmptyCollisionIndex<T>(): CollisionIndex<T> {
   return {
     buckets: new Map<CollisionBucketKey, CollisionEntry<T>[]>(),
     entries: [],
+    rosterItems: [],
     entryCount: 0,
     maxRadius: 0,
     reusableBuckets: [],
@@ -244,6 +247,69 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
   radiusOf: (item: T) => number,
   include: (item: T) => boolean = () => true,
 ): CollisionIndex<T> {
+  // Most simulation steps keep exactly the same entity objects in the same
+  // roster order. Refresh their live positions/radii in place so buckets are
+  // not cleared and repopulated on every collision pass.
+  if (index.rosterItems.length === items.length) {
+    let rosterMatches = true;
+    index.entryCount = 0;
+    index.maxRadius = 0;
+
+    for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+      const item = items[itemIndex];
+      if (index.rosterItems[itemIndex] !== item) {
+        rosterMatches = false;
+        break;
+      }
+
+      const existing = index.entries[itemIndex];
+      const radius = include(item) && Number.isFinite(item.x) && Number.isFinite(item.z)
+        ? radiusOf(item)
+        : 0;
+      if (!Number.isFinite(radius) || radius <= 0) {
+        if (existing) {
+          removeCollisionEntry(index, existing);
+          index.entries[itemIndex] = undefined;
+        }
+        continue;
+      }
+
+      let entry = existing;
+      if (entry && entry.item !== item) {
+        removeCollisionEntry(index, entry);
+        entry = undefined;
+      }
+      const key = collisionKey(item.x, item.z);
+      if (!entry) {
+        entry = index.reusableEntries.pop() ?? {
+          item,
+          index: itemIndex,
+          radius,
+          key,
+          bucketIndex: 0,
+        };
+        entry.item = item;
+        entry.index = itemIndex;
+        entry.radius = radius;
+        entry.key = key;
+        insertCollisionEntry(index, entry);
+      } else {
+        entry.index = itemIndex;
+        entry.radius = radius;
+        if (entry.key !== key) moveCollisionEntry(index, entry);
+      }
+      index.entries[itemIndex] = entry;
+      index.entryCount++;
+      index.maxRadius = Math.max(index.maxRadius, radius);
+    }
+
+    if (rosterMatches) return index;
+    // A roster mutation was found after some live entries were refreshed.
+    // Rebuild below before this index can be observed by a collision query.
+  }
+
+  // Roster membership/order changed (or this is the first build): rebuild the
+  // index once, then use the incremental path on subsequent stable steps.
   for (const bucket of index.buckets.values()) {
     bucket.length = 0;
     index.reusableBuckets.push(bucket);
@@ -290,6 +356,10 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
     index.maxRadius = Math.max(index.maxRadius, radius);
   }
 
+  index.rosterItems.length = items.length;
+  for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+    index.rosterItems[itemIndex] = items[itemIndex];
+  }
   return index;
 }
 
@@ -314,53 +384,65 @@ export function createCollisionResolutionScratch(): CollisionResolutionScratch {
 }
 
 
+function removeCollisionEntry<T extends { x: number; z: number }>(
+  index: CollisionIndex<T>,
+  entry: CollisionEntry<T>,
+): void {
+  const oldBucket = index.buckets.get(entry.key);
+  if (!oldBucket) {
+    entry.bucketIndex = -1;
+    return;
+  }
+
+  // Bucket order is not externally observable: candidate lists are sorted by
+  // stable roster index before collision pairs are processed. Swap-remove
+  // avoids indexOf + splice for entries leaving a spatial cell.
+  const at = entry.bucketIndex;
+  const lastIndex = oldBucket.length - 1;
+  if (at >= 0 && at <= lastIndex && oldBucket[at] === entry) {
+    const lastEntry = oldBucket[lastIndex];
+    oldBucket.pop();
+    if (at < lastIndex) {
+      oldBucket[at] = lastEntry;
+      lastEntry.bucketIndex = at;
+    }
+  } else {
+    // Defensive recovery for a stale external index; should not occur when
+    // rebuild and move maintain the bucketIndex invariant.
+    const fallbackIndex = oldBucket.indexOf(entry);
+    if (fallbackIndex >= 0) oldBucket.splice(fallbackIndex, 1);
+  }
+  entry.bucketIndex = -1;
+  if (oldBucket.length === 0) {
+    index.buckets.delete(entry.key);
+    oldBucket.length = 0;
+    index.reusableBuckets.push(oldBucket);
+  }
+}
+
+function insertCollisionEntry<T extends { x: number; z: number }>(
+  index: CollisionIndex<T>,
+  entry: CollisionEntry<T>,
+): void {
+  let bucket = index.buckets.get(entry.key);
+  if (!bucket) {
+    bucket = index.reusableBuckets.pop() ?? [];
+    bucket.length = 0;
+    index.buckets.set(entry.key, bucket);
+  }
+  entry.bucketIndex = bucket.length;
+  bucket.push(entry);
+}
+
 function moveCollisionEntry<T extends { x: number; z: number }>(
   index: CollisionIndex<T>,
   entry: CollisionEntry<T>
 ): boolean {
   const nextKey = collisionKey(entry.item.x, entry.item.z);
   if (nextKey === entry.key) return false;
-  const oldBucket = index.buckets.get(entry.key);
-  if (oldBucket) {
-    // Bucket order is not externally observable: candidate lists are sorted by
-    // stable roster index before collision pairs are processed. Swap-remove
-    // avoids indexOf + splice for every unit that crosses a spatial cell.
-    const at = entry.bucketIndex;
-    const lastIndex = oldBucket.length - 1;
-    if (at >= 0 && at <= lastIndex && oldBucket[at] === entry) {
-      const lastEntry = oldBucket[lastIndex];
-      oldBucket.pop();
-      if (at < lastIndex) {
-        oldBucket[at] = lastEntry;
-        lastEntry.bucketIndex = at;
-      }
-    } else {
-      // Defensive recovery for a stale external index; should not occur when
-      // rebuild and move maintain the bucketIndex invariant.
-      const fallbackIndex = oldBucket.indexOf(entry);
-      if (fallbackIndex >= 0) oldBucket.splice(fallbackIndex, 1);
-    }
-    entry.bucketIndex = -1;
-    if (oldBucket.length === 0) {
-      index.buckets.delete(entry.key);
-      // A moving entry can empty its previous cell. Recycle that bucket array
-      // so a later move into a vacant cell does not allocate a replacement.
-      oldBucket.length = 0;
-      index.reusableBuckets.push(oldBucket);
-    }
-  }
+  removeCollisionEntry(index, entry);
   entry.key = nextKey;
-  const nextBucket = index.buckets.get(nextKey);
-  if (nextBucket) {
-    entry.bucketIndex = nextBucket.length;
-    nextBucket.push(entry);
-  } else {
-    const recycledBucket = index.reusableBuckets.pop() ?? [];
-    recycledBucket.length = 0;
-    entry.bucketIndex = 0;
-    recycledBucket.push(entry);
-    index.buckets.set(nextKey, recycledBucket);
-  }
+  insertCollisionEntry(index, entry);
   return true;
 }
 
