@@ -106,31 +106,72 @@ export function updateUnitRoleMarkerTransformSnapshot(
   marker: UnitRoleMarkerTransformSource,
 ): boolean {
   let changed = false;
-  let index = 0;
-  const write = (value: number) => {
-    if (snapshot[index] !== value) changed = true;
-    snapshot[index++] = value;
-  };
 
-  write(root.position.x);
-  write(root.position.y);
-  write(root.position.z);
-  write(root.quaternion.x);
-  write(root.quaternion.y);
-  write(root.quaternion.z);
-  write(root.quaternion.w);
-  write(root.scale.x);
-  write(root.scale.y);
-  write(root.scale.z);
-  write(marker.position.x);
-  write(marker.position.y);
-  write(marker.position.z);
-  write(marker.quaternion.x);
-  write(marker.quaternion.y);
-  write(marker.quaternion.z);
-  write(marker.quaternion.w);
-  write(marker.scale.x);
-  write(marker.scale.y);
-  write(marker.scale.z);
+  const rootPositionX = root.position.x;
+  if (snapshot[0] !== rootPositionX) changed = true;
+  snapshot[0] = rootPositionX;
+  const rootPositionY = root.position.y;
+  if (snapshot[1] !== rootPositionY) changed = true;
+  snapshot[1] = rootPositionY;
+  const rootPositionZ = root.position.z;
+  if (snapshot[2] !== rootPositionZ) changed = true;
+  snapshot[2] = rootPositionZ;
+
+  const rootQuaternionX = root.quaternion.x;
+  if (snapshot[3] !== rootQuaternionX) changed = true;
+  snapshot[3] = rootQuaternionX;
+  const rootQuaternionY = root.quaternion.y;
+  if (snapshot[4] !== rootQuaternionY) changed = true;
+  snapshot[4] = rootQuaternionY;
+  const rootQuaternionZ = root.quaternion.z;
+  if (snapshot[5] !== rootQuaternionZ) changed = true;
+  snapshot[5] = rootQuaternionZ;
+  const rootQuaternionW = root.quaternion.w;
+  if (snapshot[6] !== rootQuaternionW) changed = true;
+  snapshot[6] = rootQuaternionW;
+
+  const rootScaleX = root.scale.x;
+  if (snapshot[7] !== rootScaleX) changed = true;
+  snapshot[7] = rootScaleX;
+  const rootScaleY = root.scale.y;
+  if (snapshot[8] !== rootScaleY) changed = true;
+  snapshot[8] = rootScaleY;
+  const rootScaleZ = root.scale.z;
+  if (snapshot[9] !== rootScaleZ) changed = true;
+  snapshot[9] = rootScaleZ;
+
+  const markerPositionX = marker.position.x;
+  if (snapshot[10] !== markerPositionX) changed = true;
+  snapshot[10] = markerPositionX;
+  const markerPositionY = marker.position.y;
+  if (snapshot[11] !== markerPositionY) changed = true;
+  snapshot[11] = markerPositionY;
+  const markerPositionZ = marker.position.z;
+  if (snapshot[12] !== markerPositionZ) changed = true;
+  snapshot[12] = markerPositionZ;
+
+  const markerQuaternionX = marker.quaternion.x;
+  if (snapshot[13] !== markerQuaternionX) changed = true;
+  snapshot[13] = markerQuaternionX;
+  const markerQuaternionY = marker.quaternion.y;
+  if (snapshot[14] !== markerQuaternionY) changed = true;
+  snapshot[14] = markerQuaternionY;
+  const markerQuaternionZ = marker.quaternion.z;
+  if (snapshot[15] !== markerQuaternionZ) changed = true;
+  snapshot[15] = markerQuaternionZ;
+  const markerQuaternionW = marker.quaternion.w;
+  if (snapshot[16] !== markerQuaternionW) changed = true;
+  snapshot[16] = markerQuaternionW;
+
+  const markerScaleX = marker.scale.x;
+  if (snapshot[17] !== markerScaleX) changed = true;
+  snapshot[17] = markerScaleX;
+  const markerScaleY = marker.scale.y;
+  if (snapshot[18] !== markerScaleY) changed = true;
+  snapshot[18] = markerScaleY;
+  const markerScaleZ = marker.scale.z;
+  if (snapshot[19] !== markerScaleZ) changed = true;
+  snapshot[19] = markerScaleZ;
+
   return changed;
 }
