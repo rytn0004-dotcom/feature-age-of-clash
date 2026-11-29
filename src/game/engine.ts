@@ -8,6 +8,14 @@ import {
   getUnitAnimationPhaseOffsetSeconds,
 } from './unitLodSelection';
 import {
+  createUnitDecorationInstanceSnapshot,
+  updateUnitDecorationInstanceSnapshot,
+  UNIT_DECORATION_SHADOW_MATRIX_DIRTY,
+  UNIT_DECORATION_RING_MATRIX_DIRTY,
+  UNIT_DECORATION_RING_COLOR_DIRTY,
+  type UnitDecorationInstanceSnapshot,
+} from './unitDecorationBatch';
+import {
   advanceUnitAttackWindup,
   advanceUnitAttackRecovery,
   getUnitAttackTiming,
@@ -854,6 +862,10 @@ export class RtsEngine {
   private unitBuffRingBatch: THREE.InstancedMesh | null = null;
   private unitDecorationDummy = new THREE.Object3D();
   private unitDecorationInstanceCursor = 0;
+  /** Per-slot primitive snapshots avoid rewriting unchanged shadow/ring instance data. */
+  private unitDecorationInstanceSnapshots: UnitDecorationInstanceSnapshot[] = [];
+  private unitDecorationMatrixDirty = false;
+  private unitFactionRingColorDirty = false;
   private unitRoleCrestInstanceCursor = 0;
   private unitRoleSiegeInstanceCursor = 0;
   private unitBuffRingInstanceCursor = 0;
@@ -1819,6 +1831,9 @@ export class RtsEngine {
       this.rallyLineMesh = null;
     }
     this.unitMeshes.clear();
+    this.unitDecorationInstanceSnapshots.length = 0;
+    this.unitDecorationMatrixDirty = false;
+    this.unitFactionRingColorDirty = false;
     this.buildingMeshes.clear();
     this.animatedBuildingMeshes.clear();
     this.ageEvolutionTransitionMeshes.clear();
@@ -2710,24 +2725,51 @@ export class RtsEngine {
     shadow.visible = false;
     factionRing.visible = false;
     const rootScale = mesh.scale.x;
-    this.unitDecorationDummy.position.set(
-      mesh.position.x,
-      mesh.position.y + shadow.position.y * mesh.scale.y,
-      mesh.position.z,
-    );
+    const shadowX = mesh.position.x;
+    const shadowY = mesh.position.y + shadow.position.y * mesh.scale.y;
+    const shadowZ = mesh.position.z;
     const shadowScale = Math.abs(shadow.scale.x * rootScale);
-    this.unitDecorationDummy.scale.set(shadowScale, shadowScale, shadowScale);
-    this.unitDecorationDummy.updateMatrix();
-    shadowBatch.setMatrixAt(instanceIndex, this.unitDecorationDummy.matrix);
-
-    this.unitDecorationDummy.position.y = mesh.position.y + factionRing.position.y * mesh.scale.y;
+    const ringY = mesh.position.y + factionRing.position.y * mesh.scale.y;
     const ringScale = Math.abs(factionRing.scale.x * rootScale);
-    this.unitDecorationDummy.scale.set(ringScale, ringScale, ringScale);
-    this.unitDecorationDummy.updateMatrix();
-    ringBatch.setMatrixAt(instanceIndex, this.unitDecorationDummy.matrix);
-
     const ringMaterial = factionRing.material as THREE.MeshBasicMaterial;
-    ringBatch.setColorAt(instanceIndex, ringMaterial.color);
+    let snapshot = this.unitDecorationInstanceSnapshots[instanceIndex];
+    if (!snapshot) {
+      snapshot = createUnitDecorationInstanceSnapshot();
+      this.unitDecorationInstanceSnapshots[instanceIndex] = snapshot;
+    }
+    const dirty = updateUnitDecorationInstanceSnapshot(
+      snapshot,
+      shadowX,
+      shadowY,
+      shadowZ,
+      shadowScale,
+      ringY,
+      ringScale,
+      ringMaterial.color.r,
+      ringMaterial.color.g,
+      ringMaterial.color.b,
+    );
+
+    if (dirty & UNIT_DECORATION_SHADOW_MATRIX_DIRTY) {
+      this.unitDecorationDummy.position.set(shadowX, shadowY, shadowZ);
+      this.unitDecorationDummy.scale.set(shadowScale, shadowScale, shadowScale);
+      this.unitDecorationDummy.updateMatrix();
+      shadowBatch.setMatrixAt(instanceIndex, this.unitDecorationDummy.matrix);
+      this.unitDecorationMatrixDirty = true;
+    }
+
+    if (dirty & UNIT_DECORATION_RING_MATRIX_DIRTY) {
+      this.unitDecorationDummy.position.set(shadowX, ringY, shadowZ);
+      this.unitDecorationDummy.scale.set(ringScale, ringScale, ringScale);
+      this.unitDecorationDummy.updateMatrix();
+      ringBatch.setMatrixAt(instanceIndex, this.unitDecorationDummy.matrix);
+      this.unitDecorationMatrixDirty = true;
+    }
+
+    if (dirty & UNIT_DECORATION_RING_COLOR_DIRTY) {
+      ringBatch.setColorAt(instanceIndex, ringMaterial.color);
+      this.unitFactionRingColorDirty = true;
+    }
     this.unitDecorationInstanceCursor++;
   }
 
@@ -2735,15 +2777,21 @@ export class RtsEngine {
     const count = this.unitDecorationInstanceCursor;
     if (this.unitContactShadowBatch) {
       this.unitContactShadowBatch.count = count;
-      if (count > 0) this.unitContactShadowBatch.instanceMatrix.needsUpdate = true;
+      if (count > 0 && this.unitDecorationMatrixDirty) {
+        this.unitContactShadowBatch.instanceMatrix.needsUpdate = true;
+      }
     }
     if (this.unitFactionRingBatch) {
       this.unitFactionRingBatch.count = count;
       if (count > 0) {
-        this.unitFactionRingBatch.instanceMatrix.needsUpdate = true;
-        if (this.unitFactionRingBatch.instanceColor) this.unitFactionRingBatch.instanceColor.needsUpdate = true;
+        if (this.unitDecorationMatrixDirty) this.unitFactionRingBatch.instanceMatrix.needsUpdate = true;
+        if (this.unitFactionRingColorDirty && this.unitFactionRingBatch.instanceColor) {
+          this.unitFactionRingBatch.instanceColor.needsUpdate = true;
+        }
       }
     }
+    this.unitDecorationMatrixDirty = false;
+    this.unitFactionRingColorDirty = false;
     this.finalizeUnitRoleMarkerInstances();
     if (this.unitBuffRingBatch) {
       this.unitBuffRingBatch.count = this.unitBuffRingInstanceCursor;
@@ -17247,6 +17295,9 @@ export class RtsEngine {
     this.moraleRoutQueryScratch.length = 0;
     this.townBellEvacuationWorkerIdsByFaction.clear();
     this.townBellWorkerScratch.length = 0;
+    this.unitDecorationInstanceSnapshots.length = 0;
+    this.unitDecorationMatrixDirty = false;
+    this.unitFactionRingColorDirty = false;
     this.garrisonShelterCandidatesScratch.length = 0;
     this.garrisonShelterCandidatePool.length = 0;
     this.aiPendingGarrisonReservationsScratch.clear();

@@ -56,3 +56,74 @@ test('role and buff batches respect the requested fixed instance capacity', () =
   assert.equal(crest.instanceMatrix.count, 7);
   assert.equal(buff.instanceMatrix.count, 9);
 });
+
+
+import {
+  createUnitDecorationInstanceSnapshot,
+  updateUnitDecorationInstanceSnapshot,
+  UNIT_DECORATION_SHADOW_MATRIX_DIRTY,
+  UNIT_DECORATION_RING_MATRIX_DIRTY,
+  UNIT_DECORATION_RING_COLOR_DIRTY,
+} from './unitDecorationBatch';
+
+const allDecorationFlags =
+  UNIT_DECORATION_SHADOW_MATRIX_DIRTY |
+  UNIT_DECORATION_RING_MATRIX_DIRTY |
+  UNIT_DECORATION_RING_COLOR_DIRTY;
+
+function updateDecorationSnapshot(
+  snapshot: ReturnType<typeof createUnitDecorationInstanceSnapshot>,
+  overrides: Partial<{
+    shadowX: number; shadowY: number; shadowZ: number; shadowScale: number;
+    ringY: number; ringScale: number; colorR: number; colorG: number; colorB: number;
+  }> = {},
+) {
+  return updateUnitDecorationInstanceSnapshot(
+    snapshot,
+    overrides.shadowX ?? 10,
+    overrides.shadowY ?? 0.05,
+    overrides.shadowZ ?? -4,
+    overrides.shadowScale ?? 1,
+    overrides.ringY ?? 0.12,
+    overrides.ringScale ?? 1.2,
+    overrides.colorR ?? 0.2,
+    overrides.colorG ?? 0.5,
+    overrides.colorB ?? 0.8,
+  );
+}
+
+test('unit decoration cache: first write uploads both matrices and ring color', () => {
+  const snapshot = createUnitDecorationInstanceSnapshot();
+  assert.equal(updateDecorationSnapshot(snapshot), allDecorationFlags);
+});
+
+test('unit decoration cache: stationary units skip duplicate matrix and color uploads', () => {
+  const snapshot = createUnitDecorationInstanceSnapshot();
+  updateDecorationSnapshot(snapshot);
+  assert.equal(updateDecorationSnapshot(snapshot), 0);
+});
+
+test('unit decoration cache: movement updates shadow and ring matrices but not faction color', () => {
+  const snapshot = createUnitDecorationInstanceSnapshot();
+  updateDecorationSnapshot(snapshot);
+  assert.equal(
+    updateDecorationSnapshot(snapshot, { shadowX: 11 }),
+    UNIT_DECORATION_SHADOW_MATRIX_DIRTY | UNIT_DECORATION_RING_MATRIX_DIRTY,
+  );
+});
+
+test('unit decoration cache: shadow height/scale and ring height/scale invalidate only their matrix', () => {
+  const snapshot = createUnitDecorationInstanceSnapshot();
+  updateDecorationSnapshot(snapshot);
+
+  assert.equal(updateDecorationSnapshot(snapshot, { shadowY: 0.08 }), UNIT_DECORATION_SHADOW_MATRIX_DIRTY);
+  assert.equal(updateDecorationSnapshot(snapshot, { ringY: 0.16 }), UNIT_DECORATION_RING_MATRIX_DIRTY);
+  assert.equal(updateDecorationSnapshot(snapshot, { shadowScale: 0.9 }), UNIT_DECORATION_SHADOW_MATRIX_DIRTY);
+  assert.equal(updateDecorationSnapshot(snapshot, { ringScale: 1.3 }), UNIT_DECORATION_RING_MATRIX_DIRTY);
+});
+
+test('unit decoration cache: faction ring color changes without rewriting matrices', () => {
+  const snapshot = createUnitDecorationInstanceSnapshot();
+  updateDecorationSnapshot(snapshot);
+  assert.equal(updateDecorationSnapshot(snapshot, { colorR: 0.9 }), UNIT_DECORATION_RING_COLOR_DIRTY);
+});
