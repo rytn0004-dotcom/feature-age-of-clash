@@ -761,6 +761,13 @@ export class RtsEngine {
   private formationRegroupByGroup = new Map<string, FormationRegroupRuntimeState>();
   private formationTacticalMembersByGroup = new Map<string, FormationTacticalMember[]>();
   private formationTacticalShieldWallByGroup = new Map<string, boolean>();
+  /** Synchronous combat-step output; avoids one wrapper allocation per attacking unit per tick. */
+  private formationTacticalSlotResultScratch: {
+    x: number;
+    z: number;
+    role: FormationTacticalRole;
+    shieldWall: boolean;
+  } = { x: 0, z: 0, role: 'frontline', shieldWall: false };
   private formationPassageCacheByGroup = new Map<
     string,
     { grid: NavGrid; scannedAt: number; passage: FormationNarrowPassage | null }
@@ -7971,7 +7978,8 @@ export class RtsEngine {
     }
 
     for (const [groupId, tacticalMembers] of this.formationTacticalMembersByGroup) {
-      tacticalMembers.sort((a, b) => a.id.localeCompare(b.id));
+      // Shield-wall composition is order independent. Tactical slot rank is
+      // computed by ID in one pass when requested, so sorting here was unused work.
       this.formationTacticalShieldWallByGroup.set(
         groupId,
         hasFormationShieldWallComposition(tacticalMembers),
@@ -8023,36 +8031,43 @@ export class RtsEngine {
       }
 
       const passage = cached?.passage || undefined;
-      const activeMembers = members.filter(
-        (member) =>
-          !Number.isFinite(member.stuckDuration) ||
-          (member.stuckDuration as number) < 4.5,
-      );
-      const hasMembersNearPassage = !!passage && activeMembers.some((member) => {
-        const dx = member.x - passage.x;
-        const dz = member.z - passage.z;
-        const along = dx * passage.directionX + dz * passage.directionZ;
-        const lateral = dx * -passage.directionZ + dz * passage.directionX;
-        return (
-          Math.abs(along) <= passage.halfLength + 8.5 &&
-          Math.abs(lateral) <= passage.width * 0.5 + 8.5
-        );
-      });
+      let activeMemberCount = 0;
+      let slowestProgress = Number.POSITIVE_INFINITY;
+      let hasMembersNearPassage = false;
+      // One pass replaces filter + some + map + Math.min spread allocations.
+      for (const member of members) {
+        if (
+          Number.isFinite(member.stuckDuration) &&
+          (member.stuckDuration as number) >= 4.5
+        ) continue;
 
-      if (measuredState || hasMembersNearPassage) {
-        const progressValues = activeMembers.map((member) =>
-          getFormationMoveProgress(
+        activeMemberCount++;
+        if (passage && !hasMembersNearPassage) {
+          const dx = member.x - passage.x;
+          const dz = member.z - passage.z;
+          const along = dx * passage.directionX + dz * passage.directionZ;
+          const lateral = dx * -passage.directionZ + dz * passage.directionX;
+          hasMembersNearPassage =
+            Math.abs(along) <= passage.halfLength + 8.5 &&
+            Math.abs(lateral) <= passage.width * 0.5 + 8.5;
+        }
+        if (!measuredState) {
+          const progress = getFormationMoveProgress(
             member.x,
             member.z,
             member.formationOrderOrigin,
             member.formationOrderGoal,
-          ),
-        );
+          );
+          if (progress < slowestProgress) slowestProgress = progress;
+        }
+      }
+
+      if (measuredState || hasMembersNearPassage) {
         this.formationRegroupByGroup.set(groupId, {
           slowestProgress:
             measuredState?.slowestProgress ??
-            (progressValues.length > 0 ? Math.min(...progressValues) : 0),
-          activeMemberCount: measuredState?.activeMemberCount ?? activeMembers.length,
+            (activeMemberCount > 0 && Number.isFinite(slowestProgress) ? slowestProgress : 0),
+          activeMemberCount: measuredState?.activeMemberCount ?? activeMemberCount,
           stalledMemberCount: measuredState?.stalledMemberCount ?? 0,
           members,
           narrowPassage: passage,
@@ -8306,7 +8321,12 @@ export class RtsEngine {
     unit: UnitEntity,
     target: UnitEntity | BuildingEntity,
     targetRadius: number,
-  ): { x: number; z: number; role: FormationTacticalRole; shieldWall: boolean } | null {
+  ): {
+    x: number;
+    z: number;
+    role: FormationTacticalRole;
+    shieldWall: boolean;
+  } | null {
     const groupId = unit.formationGroupId;
     const groupOrigin = unit.formationOrderOrigin;
     const members = groupId ? this.formationTacticalMembersByGroup.get(groupId) : undefined;
@@ -8315,7 +8335,6 @@ export class RtsEngine {
       return null;
     }
 
-    const targetAnchor = { x: target.x, z: target.z };
     const shieldWallComposition = this.formationTacticalShieldWallByGroup.get(groupId) ?? false;
     if (
       shieldWallComposition !== !!unit.formationTacticalShieldWall ||
@@ -8323,7 +8342,8 @@ export class RtsEngine {
         unit.formationTacticalTargetId,
         unit.formationTacticalAnchor,
         target.id,
-        targetAnchor,
+        target.x,
+        target.z,
       )
     ) {
       const tacticalSlot = getFormationTacticalSlot({
@@ -8332,7 +8352,7 @@ export class RtsEngine {
         category: unit.unitDef.category,
         groupOrigin,
         memberPosition: { x: unit.x, z: unit.z },
-        target: { ...targetAnchor, radius: targetRadius },
+        target: { x: target.x, z: target.z, radius: targetRadius },
         attackRange: unit.unitDef.stats.range,
         unitRadius: getUnitColliderRadius(unit.unitDef.category, unit.unitDef.visual.scale),
       });
@@ -8342,7 +8362,7 @@ export class RtsEngine {
       }
 
       unit.formationTacticalTargetId = target.id;
-      unit.formationTacticalAnchor = targetAnchor;
+      unit.formationTacticalAnchor = { x: target.x, z: target.z };
       unit.formationTacticalGoal = { x: tacticalSlot.x, z: tacticalSlot.z };
       unit.formationTacticalRole = tacticalSlot.role;
       unit.formationTacticalShieldWall = tacticalSlot.shieldWall;
@@ -8351,14 +8371,17 @@ export class RtsEngine {
       unit.pathCooldown = 0;
     }
 
-    if (!unit.formationTacticalGoal || !unit.formationTacticalRole) return null;
-    return {
-      ...unit.formationTacticalGoal,
-      role: unit.formationTacticalRole,
-      shieldWall: !!unit.formationTacticalShieldWall,
-    };
-  }
+    const goal = unit.formationTacticalGoal;
+    const role = unit.formationTacticalRole;
+    if (!goal || !role) return null;
 
+    const result = this.formationTacticalSlotResultScratch;
+    result.x = goal.x;
+    result.z = goal.z;
+    result.role = role;
+    result.shieldWall = !!unit.formationTacticalShieldWall;
+    return result;
+  }
   /**
    * Rebuild deterministic carcass work slots at a bounded simulation cadence.
    * Current workers keep their slots unless a newcomer is meaningfully closer;

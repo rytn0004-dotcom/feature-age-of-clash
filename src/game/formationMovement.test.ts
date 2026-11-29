@@ -323,15 +323,15 @@ test('combat tactics: cavalry alternates across both flanks without stacking on 
 
 test('combat tactics: target motion refreshes slots only after the hysteresis threshold', () => {
   assert.equal(
-    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-a', { x: 12, z: 10 }),
+    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-a', 12, 10),
     false,
   );
   assert.equal(
-    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-a', { x: 14, z: 10 }),
+    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-a', 14, 10),
     true,
   );
   assert.equal(
-    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-b', { x: 10, z: 10 }),
+    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-b', 10, 10),
     true,
   );
 });
@@ -435,4 +435,15 @@ test('combat tactics: shield-wall composition requires two melee screen units an
     { id: 'archer-01', category: 'ranged' },
     { id: 'inf-02', category: 'melee' },
   ]), true);
+});
+
+test('combat tactics: invalid scalar target coordinates force a safe slot refresh', () => {
+  assert.equal(
+    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-a', Number.NaN, 10),
+    true,
+  );
+  assert.equal(
+    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-a', 10, 10, -1),
+    true,
+  );
 });

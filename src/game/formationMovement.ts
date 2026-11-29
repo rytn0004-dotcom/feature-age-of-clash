@@ -548,17 +548,24 @@ export function shouldRefreshFormationTacticalSlot(
   currentTargetId: string | undefined,
   currentAnchor: { x: number; z: number } | undefined,
   nextTargetId: string,
-  nextTarget: { x: number; z: number },
+  nextTargetX: number,
+  nextTargetZ: number,
   refreshDistance = 3.25,
 ): boolean {
   if (currentTargetId !== nextTargetId || !currentAnchor) return true;
   if (
-    ![currentAnchor.x, currentAnchor.z, nextTarget.x, nextTarget.z, refreshDistance].every(Number.isFinite) ||
+    ![
+      currentAnchor.x,
+      currentAnchor.z,
+      nextTargetX,
+      nextTargetZ,
+      refreshDistance,
+    ].every(Number.isFinite) ||
     refreshDistance < 0
   ) {
     return true;
   }
-  return Math.hypot(nextTarget.x - currentAnchor.x, nextTarget.z - currentAnchor.z) >= refreshDistance;
+  return Math.hypot(nextTargetX - currentAnchor.x, nextTargetZ - currentAnchor.z) >= refreshDistance;
 }
 
 
