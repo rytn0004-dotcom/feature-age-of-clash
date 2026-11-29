@@ -2693,14 +2693,36 @@ export function findClosestEnemy<T extends EntityCommon>(
 ): T | null {
   let closest: T | null = null;
   let minDistance = maxRange;
+  let minDistanceSquared = Number.POSITIVE_INFINITY;
+  const maxRangeSquared = maxRange * maxRange;
+  const maxRangeSquaredSlack = Number.isFinite(maxRangeSquared)
+    ? Math.max(1, maxRangeSquared) * Number.EPSILON * 4
+    : 0;
 
   for (const ent of entities) {
     if (!areFactionTeamsHostile(myFaction, myTeam, ent.faction, ent.team)) continue;
     if (ent.hp <= 0) continue;
     if ((ent as unknown as Partial<UnitEntity>).garrisonedInBuildingId) continue;
-    const dist = getDistance(x, z, ent.x, ent.z);
-    if (dist < minDistance) {
-      minDistance = dist;
+
+    const dx = ent.x - x;
+    const dz = ent.z - z;
+    const distanceSquared = dx * dx + dz * dz;
+    if (Number.isFinite(distanceSquared)) {
+      // Broad-phase reject candidates that cannot beat the exclusive range
+      // or the current nearest target. Keep a floating-point margin and use
+      // the original exact distance calculation for every surviving candidate.
+      if (
+        distanceSquared > maxRangeSquared + maxRangeSquaredSlack ||
+        (closest && distanceSquared > minDistanceSquared + Math.max(1, minDistanceSquared) * Number.EPSILON * 4)
+      ) continue;
+    }
+
+    const distance = getDistance(x, z, ent.x, ent.z);
+    if (distance < minDistance) {
+      minDistance = distance;
+      minDistanceSquared = Number.isFinite(distanceSquared)
+        ? distanceSquared
+        : distance * distance;
       closest = ent;
     }
   }

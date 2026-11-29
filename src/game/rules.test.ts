@@ -502,6 +502,28 @@ test('spatial: getDistance, findClosestResourceNode and findClosestEnemy', () =>
 
   const enemy = findClosestEnemy(0, 0, 'player', entities);
   assert.equal(enemy?.id, 'enemy1');
+
+  const equalDistanceFirst: EntityCommon = {
+    id: 'equal-first', faction: 'enemy', x: 3, z: 4, hp: 10, maxHp: 10,
+  };
+  const equalDistanceSecond: EntityCommon = {
+    id: 'equal-second', faction: 'enemy', x: -3, z: -4, hp: 10, maxHp: 10,
+  };
+  const insideRange: EntityCommon = {
+    id: 'inside-range', faction: 'enemy', x: 4.999, z: 0, hp: 10, maxHp: 10,
+  };
+  const atRangeBoundary: EntityCommon = {
+    id: 'at-range-boundary', faction: 'enemy', x: 5, z: 0, hp: 10, maxHp: 10,
+  };
+  assert.equal(
+    findClosestEnemy(0, 0, 'player', [equalDistanceFirst, equalDistanceSecond])?.id,
+    'equal-first',
+    'equal distances preserve original source-array order',
+  );
+  assert.equal(findClosestEnemy(0, 0, 'player', [atRangeBoundary], 5), null);
+  assert.equal(findClosestEnemy(0, 0, 'player', [insideRange, atRangeBoundary], 5)?.id, 'inside-range');
+  assert.equal(findClosestEnemy(0, 0, 'player', [insideRange], -1), null);
+  assert.equal(findClosestEnemy(0, 0, 'player', [insideRange], Number.NaN), null);
 });
 
 test('wildlife carcasses re-enter routine food selection while living dangerous animals remain excluded', async () => {
