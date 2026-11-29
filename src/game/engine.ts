@@ -7,7 +7,7 @@ import {
   getUnitAnimationUpdateIntervalSeconds,
   getUnitAnimationPhaseOffsetSeconds,
 } from './unitLodSelection';
-import { hasMovementGoalShifted, setUnitVelocity } from './unitMotion';
+import { hasMovementGoalShifted, setUnitVelocity, isWithinRadius2D, isBeyondRadius2D } from './unitMotion';
 import {
   createUnitDecorationInstanceSnapshot,
   updateUnitDecorationInstanceSnapshot,
@@ -9608,7 +9608,7 @@ export class RtsEngine {
           ? boatCandidate
           : undefined;
       if (boat) {
-        if (getDistance(unit.x, unit.z, boat.x, boat.z) <= 7.5) {
+        if (isWithinRadius2D(unit.x, unit.z, boat.x, boat.z, 7.5)) {
           this.boardTransport(boat, [unit]);
           return;
         }
@@ -9722,7 +9722,7 @@ export class RtsEngine {
           dt,
           nearestTarget.hp > 0 &&
             !nearestTarget.garrisonedInBuildingId &&
-            getDistance(unit.x, unit.z, nearestTarget.x, nearestTarget.z) <= unit.unitDef.stats.range + 1.1,
+            isWithinRadius2D(unit.x, unit.z, nearestTarget.x, nearestTarget.z, firingRange),
         );
         if (windup.cancelled) {
           this.cancelUnitAttackWindup(unit);
@@ -10075,7 +10075,7 @@ export class RtsEngine {
       targetUnit.faction === unit.faction &&
       !unit.unitDef.isNaval
     ) {
-      if (getDistance(unit.x, unit.z, targetUnit.x, targetUnit.z) <= 7.0) {
+      if (isWithinRadius2D(unit.x, unit.z, targetUnit.x, targetUnit.z, 7.0)) {
         this.cancelUnitAttackWindup(unit);
         this.boardTransport(targetUnit, [unit]);
         unit.targetEntityId = undefined;
@@ -10183,7 +10183,7 @@ export class RtsEngine {
     const effectiveDist = Math.max(0, dist - targetRadius);
     const tacticalSlot = this.resolveFormationTacticalSlot(unit, target, targetRadius);
     const tacticalSlotNeedsReposition = !!tacticalSlot &&
-      getDistance(unit.x, unit.z, tacticalSlot.x, tacticalSlot.z) > 0.9;
+      isBeyondRadius2D(unit.x, unit.z, tacticalSlot.x, tacticalSlot.z, 0.9);
 
     if (unit.unitDefId !== 'mongol_mangudai') {
       const recoveryMode = getUnitAttackRecoveryMovementMode(
@@ -10231,11 +10231,12 @@ export class RtsEngine {
       unit.unitDefId === 'mongol_mangudai' &&
       !unit.formationGroupId &&
       target.type === 'unit' &&
-      ['melee', 'cavalry'].includes((target as UnitEntity).unitDef.category);
+      ((target as UnitEntity).unitDef.category === 'melee' ||
+        (target as UnitEntity).unitDef.category === 'cavalry');
     if (kitingThreat) {
       const activeGoal = unit.kitingRetreatGoal;
       if (activeGoal && activeGoal.targetId === target.id) {
-        if (getDistance(unit.x, unit.z, activeGoal.x, activeGoal.z) > 0.75) {
+        if (isBeyondRadius2D(unit.x, unit.z, activeGoal.x, activeGoal.z, 0.75)) {
           this.moveUnitAlongPath(unit, activeGoal.x, activeGoal.z, dt);
           kitingRetreating = true;
         } else {

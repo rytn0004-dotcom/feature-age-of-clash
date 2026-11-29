@@ -41,3 +41,40 @@ test('movement goal threshold: invalid coordinates and unusual thresholds preser
   assert.equal(hasMovementGoalShifted(1, 0, 0, 0, Number.NaN), false);
   assert.equal(hasMovementGoalShifted(1, 0, 0, 0, Infinity), false);
 });
+
+
+import { isWithinRadius2D, isBeyondRadius2D } from './unitMotion';
+
+test('squared distance thresholds preserve within-radius inclusive boundary', () => {
+  const cases = [
+    { x: 7.499, z: 0, radius: 7.5, expected: true },
+    { x: 7.5, z: 0, radius: 7.5, expected: true },
+    { x: 7.501, z: 0, radius: 7.5, expected: false },
+    { x: 0.9, z: 0, radius: 0.9, expected: true },
+    { x: 0.9001, z: 0, radius: 0.9, expected: false },
+    { x: 0.75, z: 0, radius: 0.75, expected: true },
+    { x: 0.7501, z: 0, radius: 0.75, expected: false },
+  ];
+  for (const item of cases) {
+    assert.equal(isWithinRadius2D(0, 0, item.x, item.z, item.radius), Math.hypot(item.x, item.z) <= item.radius);
+    assert.equal(isWithinRadius2D(0, 0, item.x, item.z, item.radius), item.expected);
+  }
+});
+
+test('squared distance thresholds preserve beyond-radius strict boundary and edge inputs', () => {
+  const cases = [
+    { x: 7.499, z: 0, radius: 7.5, expected: false },
+    { x: 7.5, z: 0, radius: 7.5, expected: false },
+    { x: 7.501, z: 0, radius: 7.5, expected: true },
+    { x: 1.08, z: 1.44, radius: 1.8, expected: false },
+    { x: 1.0801, z: 1.44, radius: 1.8, expected: true },
+  ];
+  for (const item of cases) {
+    assert.equal(isBeyondRadius2D(0, 0, item.x, item.z, item.radius), Math.hypot(item.x, item.z) > item.radius);
+    assert.equal(isBeyondRadius2D(0, 0, item.x, item.z, item.radius), item.expected);
+  }
+  assert.equal(isWithinRadius2D(Number.NaN, 0, 0, 0, 1), false);
+  assert.equal(isBeyondRadius2D(Number.NaN, 0, 0, 0, 1), false);
+  assert.equal(isWithinRadius2D(0, 0, 0, 0, -1), false);
+  assert.equal(isBeyondRadius2D(0, 0, 0, 0, -1), true);
+});

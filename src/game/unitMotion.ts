@@ -47,3 +47,49 @@ export function hasMovementGoalShifted(
   }
   return Math.hypot(dx, dz) > threshold;
 }
+
+
+/** Equivalent to Math.hypot(ax - bx, az - bz) <= radius without a square root on the common path. */
+export function isWithinRadius2D(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  radius: number,
+): boolean {
+  if (radius < 0 || Number.isNaN(radius)) return false;
+  const dx = ax - bx;
+  const dz = az - bz;
+  const distanceSquared = dx * dx + dz * dz;
+  const radiusSquared = radius * radius;
+  if (Number.isNaN(distanceSquared)) return false;
+  if (Number.isFinite(distanceSquared) && Number.isFinite(radiusSquared)) {
+    const slack = Math.max(1, radiusSquared) * Number.EPSILON * 4;
+    if (distanceSquared < radiusSquared - slack) return true;
+    if (distanceSquared > radiusSquared + slack) return false;
+  }
+  return Math.hypot(dx, dz) <= radius;
+}
+
+/** Equivalent to Math.hypot(ax - bx, az - bz) > radius without a square root on the common path. */
+export function isBeyondRadius2D(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  radius: number,
+): boolean {
+  if (Number.isNaN(radius)) return false;
+  const dx = ax - bx;
+  const dz = az - bz;
+  const distanceSquared = dx * dx + dz * dz;
+  const radiusSquared = radius * radius;
+  if (Number.isNaN(distanceSquared)) return false;
+  if (radius < 0) return true;
+  if (Number.isFinite(distanceSquared) && Number.isFinite(radiusSquared)) {
+    const slack = Math.max(1, radiusSquared) * Number.EPSILON * 4;
+    if (distanceSquared > radiusSquared + slack) return true;
+    if (distanceSquared < radiusSquared - slack) return false;
+  }
+  return Math.hypot(dx, dz) > radius;
+}
