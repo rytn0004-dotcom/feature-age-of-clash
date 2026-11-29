@@ -114,3 +114,27 @@ test('scalar nav-grid walkability matches worldToGrid clamping and rejects malfo
   assert.equal(isNavGridPointWalkable(grid, 0, Number.POSITIVE_INFINITY), false);
 });
 
+test('A* reuses the same min-heap instance and refreshes its score array after resizing', () => {
+  const scratch = createPathfindingScratch(9);
+  const smallBlocked = new Uint8Array(9 * 9);
+  for (let gz = 2; gz < 7; gz++) smallBlocked[gz * 9 + 4] = 1;
+  const small = createGrid(9, smallBlocked);
+  const largeBlocked = new Uint8Array(17 * 17);
+  for (let gz = 2; gz < 15; gz++) largeBlocked[gz * 17 + 8] = 1;
+  const large = createGrid(17, largeBlocked);
+
+  assert.ok(findPath(-3, -2, 3, 2, small, scratch).length > 0);
+  const heap = scratch.heap;
+  assert.ok(heap);
+  const firstScoreArray = scratch.fScore;
+
+  assert.ok(findPath(-7, -4, 7, 4, large, scratch).length > 0);
+  assert.equal(scratch.heap, heap);
+  assert.notEqual(scratch.fScore, firstScoreArray);
+
+  const resizedScoreArray = scratch.fScore;
+  assert.ok(findPath(-3, -2, 3, 2, small, scratch).length > 0);
+  assert.equal(scratch.heap, heap);
+  assert.notEqual(scratch.fScore, resizedScoreArray);
+});
+

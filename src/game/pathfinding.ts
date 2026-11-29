@@ -50,6 +50,7 @@ export interface PathfindingScratch {
   closedGeneration: Uint32Array;
   heapNodes: number[];
   pathIndices: number[];
+  heap: MinHeap | null;
 }
 
 export function createPathfindingScratch(dim = NAV_GRID_DIM): PathfindingScratch {
@@ -64,6 +65,7 @@ export function createPathfindingScratch(dim = NAV_GRID_DIM): PathfindingScratch
     closedGeneration: new Uint32Array(capacity),
     heapNodes: [],
     pathIndices: [],
+    heap: null,
   };
 }
 
@@ -372,6 +374,11 @@ class MinHeap {
     this.nodes.length = 0;
   }
 
+  reset(scores: Float32Array): void {
+    this.scores = scores;
+    this.nodes.length = 0;
+  }
+
   get size() {
     return this.nodes.length;
   }
@@ -433,6 +440,18 @@ class MinHeap {
       n = swapN;
     }
   }
+}
+
+
+function getOctileDistance(
+  gx: number,
+  gz: number,
+  goalX: number,
+  goalZ: number,
+): number {
+  const dx = Math.abs(gx - goalX);
+  const dz = Math.abs(gz - goalZ);
+  return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
 }
 
 const DIRS: Array<[number, number, number]> = [
@@ -499,17 +518,19 @@ export function findPath(
   const startIdx = start.gz * dim + start.gx;
   const goalIdx = goal.gz * dim + goal.gx;
 
-  const heuristic = (gx: number, gz: number) => {
-    const dx = Math.abs(gx - goal.gx);
-    const dz = Math.abs(gz - goal.gz);
-    return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
-  };
-
   seenGeneration[startIdx] = generation;
   gScore[startIdx] = 0;
-  fScore[startIdx] = heuristic(start.gx, start.gz);
+  fScore[startIdx] = getOctileDistance(start.gx, start.gz, goal.gx, goal.gz);
 
-  const open = new MinHeap(fScore, scratch.heapNodes);
+  let open = scratch.heap;
+  if (!open) {
+    open = new MinHeap(fScore, scratch.heapNodes);
+    scratch.heap = open;
+  } else {
+    // A dimension change replaces the Float32Array, so always refresh the
+    // heap's score reference while retaining its node buffer and instance.
+    open.reset(fScore);
+  }
   open.push(startIdx);
 
   let found = false;
@@ -554,7 +575,7 @@ export function findPath(
         seenGeneration[nIdx] = generation;
         cameFrom[nIdx] = current;
         gScore[nIdx] = tentativeG;
-        fScore[nIdx] = tentativeG + heuristic(nx, nz);
+        fScore[nIdx] = tentativeG + getOctileDistance(nx, nz, goal.gx, goal.gz);
         open.push(nIdx);
       }
     }
