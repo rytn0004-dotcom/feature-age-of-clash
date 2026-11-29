@@ -55,3 +55,24 @@ test('unit animation phase: stable IDs receive deterministic, distributed idle o
   assert.ok(Number.isFinite(reordered) && reordered >= 0 && reordered < Math.PI * 2);
   assert.notEqual(first, reordered, 'IDs with the same character sum should not share a crowd phase');
 });
+
+
+import {
+  createResourceVisualLodCameraSnapshot,
+  updateResourceVisualLodCameraSnapshot,
+} from './resourceVisualLod';
+
+test('resource visual LOD camera snapshot: first pass is dirty and a stable camera is not', () => {
+  const snapshot = createResourceVisualLodCameraSnapshot();
+  assert.equal(updateResourceVisualLodCameraSnapshot(snapshot, 3, 18, 22, 52, 900), true);
+  assert.equal(updateResourceVisualLodCameraSnapshot(snapshot, 3, 18, 22, 52, 900), false);
+});
+
+test('resource visual LOD camera snapshot: position, FOV and viewport changes invalidate the pass', () => {
+  const snapshot = createResourceVisualLodCameraSnapshot();
+  updateResourceVisualLodCameraSnapshot(snapshot, 3, 18, 22, 52, 900);
+  assert.equal(updateResourceVisualLodCameraSnapshot(snapshot, 3.1, 18, 22, 52, 900), true);
+  assert.equal(updateResourceVisualLodCameraSnapshot(snapshot, 3.1, 18, 22, 53, 900), true);
+  assert.equal(updateResourceVisualLodCameraSnapshot(snapshot, 3.1, 18, 22, 53, 920), true);
+  assert.equal(updateResourceVisualLodCameraSnapshot(snapshot, 3.1, 18, 22, 53, 920), false);
+});

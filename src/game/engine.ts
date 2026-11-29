@@ -363,6 +363,10 @@ import { generateMapLayout, MapLayoutResult } from './mapGenerator';
 import { BattleStressRole, BattleStressUnitCount, createBattleStressPlan } from './battleStress';
 import { updateAmbientTreeWind } from './ambientTreeWind';
 import { RoundRobinBatch } from './roundRobinBatch';
+import {
+  createResourceVisualLodCameraSnapshot,
+  updateResourceVisualLodCameraSnapshot,
+} from './resourceVisualLod';
 import { advanceAiDecisionScheduler, type AiDecisionSchedulerState } from './aiDecisionScheduler';
 import {
   formatPerformanceTelemetryCsv,
@@ -972,6 +976,9 @@ export class RtsEngine {
   private fishAnimatedNodeMeshes = new Set<THREE.Group>();
   /** Bounded round-robin queue for resource-node distance LOD and shadow updates. */
   private resourceVisualLodQueue = new RoundRobinBatch<THREE.Group>((mesh) => String(mesh.userData.id ?? ''));
+  /** Remaining items in the latest camera-dependent LOD pass; zero means no static-node work is needed. */
+  private resourceVisualLodPendingCount = 0;
+  private readonly resourceVisualLodCameraSnapshot = createResourceVisualLodCameraSnapshot();
   private depletedResourceBatch: ResourceDepletionBatch | null = null;
   private projectileMeshes = new Map<string, { mesh: THREE.Mesh; type: Projectile['type'] }>();
   private projectilePool: Record<Projectile['type'], THREE.Mesh[]> = {
@@ -1977,6 +1984,7 @@ export class RtsEngine {
     this.windAnimatedNodeMeshes.clear();
     this.fishAnimatedNodeMeshes.clear();
     this.resourceVisualLodQueue.clear();
+    this.resourceVisualLodPendingCount = 0;
     this.unitLodAccumulator = 0;
     this.buildingLodAccumulator = 0;
     this.resourceLodAccumulator = 0;
@@ -3281,14 +3289,16 @@ export class RtsEngine {
     this.scene.add(mesh);
     this.nodeMeshes.set(id, mesh);
     this.resourceVisualLodQueue.add(mesh);
+    this.markResourceVisualLodsDirty();
     if (isFishAnimationSubtype(resolvedSubtype)) this.fishAnimatedNodeMeshes.add(mesh);
     if (mesh.userData.treeWind) this.windAnimatedNodeMeshes.add(mesh);
-    if (resolvedSubtype === 'hunt') attachDeerAssetLod(mesh);
-    if (isFishAnimationSubtype(resolvedSubtype)) attachFishAssetLod(mesh);
+    const refreshResourceVisualLods = () => this.markResourceVisualLodsDirty();
+    if (resolvedSubtype === 'hunt') attachDeerAssetLod(mesh, refreshResourceVisualLods);
+    if (isFishAnimationSubtype(resolvedSubtype)) attachFishAssetLod(mesh, refreshResourceVisualLods);
     if (isHuntableWildlifeSubtype(resolvedSubtype)) this.updateWildlifeOverheadBadge(node, mesh);
     if (type === 'wood' && nodeTier === 'standard') {
       const variantSeed = Array.from(id).reduce((sum, char) => sum + char.charCodeAt(0), 0);
-      attachKayKitTreeLod(mesh, variantSeed % 2 === 0 ? 'A' : 'B');
+      attachKayKitTreeLod(mesh, variantSeed % 2 === 0 ? 'A' : 'B', refreshResourceVisualLods);
     }
 
     return node;
@@ -5957,6 +5967,8 @@ export class RtsEngine {
           this.nodeMeshes.delete(farmNodeId);
           this.windAnimatedNodeMeshes.delete(nodeMesh);
           this.fishAnimatedNodeMeshes.delete(nodeMesh);
+          this.resourceVisualLodQueue.remove(farmNodeId);
+          this.markResourceVisualLodsDirty();
         }
         for (const unit of this.units) {
           if (unit.targetResourceNodeId !== farmNodeId) continue;
@@ -8295,26 +8307,47 @@ export class RtsEngine {
     this.camera.lookAt(this.cameraTarget.x, 0, this.cameraTarget.z);
   }
 
-  /** Refresh unit and static-world visual LODs on independent, bounded cadences. */
+  /** Mark static resource-node LOD/shadow state dirty after membership or model changes. */
+  private markResourceVisualLodsDirty(): void {
+    this.resourceVisualLodPendingCount = this.resourceVisualLodQueue.size;
+  }
+
+  /**
+   * Refresh unit and static-world visual LODs on independent, bounded cadences.
+   * Resource LOD is camera-dependent: once a stable camera has been processed,
+   * static nodes are not revisited until the camera, viewport, or roster changes.
+   */
   private updateUnitVisualLods(dt: number): void {
     const elapsed = Math.min(dt, 0.25);
     this.unitLodAccumulator += elapsed;
     this.buildingLodAccumulator += elapsed;
-    this.resourceLodAccumulator += elapsed;
+    this.resourceLodAccumulator = Math.min(0.1, this.resourceLodAccumulator + elapsed);
 
     const updateUnits = this.unitLodAccumulator >= 0.22;
     const updateBuildings = this.buildingLodAccumulator >= 0.44;
-    const updateResources = this.resourceLodAccumulator >= 0.1;
+    const viewportHeight = Math.max(
+      1,
+      this.renderer.domElement.height || this.renderer.domElement.clientHeight || 720
+    );
+    const cameraChanged = updateResourceVisualLodCameraSnapshot(
+      this.resourceVisualLodCameraSnapshot,
+      this.camera.position.x,
+      this.camera.position.y,
+      this.camera.position.z,
+      this.camera.getEffectiveFOV(),
+      viewportHeight,
+    );
+    if (cameraChanged) this.markResourceVisualLodsDirty();
+
+    const updateResources =
+      this.resourceVisualLodPendingCount > 0 &&
+      this.resourceLodAccumulator >= 0.1;
     if (!updateUnits && !updateBuildings && !updateResources) return;
 
     if (updateUnits) this.unitLodAccumulator = 0;
     if (updateBuildings) this.buildingLodAccumulator = 0;
     if (updateResources) this.resourceLodAccumulator = 0;
 
-    const viewportHeight = Math.max(
-      1,
-      this.renderer.domElement.height || this.renderer.domElement.clientHeight || 720
-    );
     this.camera.updateMatrixWorld(true);
 
     if (updateUnits) {
@@ -8349,10 +8382,9 @@ export class RtsEngine {
       }
     }
 
-    // Resource nodes can number in the hundreds. Process a fixed budget every 100ms
-    // so tree/deer/fish LOD and distance shadows do not create periodic full-map spikes.
+    // Process a bounded slice only while a camera/roster/model change is pending.
     if (updateResources) {
-      this.resourceVisualLodQueue.process(64, (mesh) => {
+      const processed = this.resourceVisualLodQueue.process(64, (mesh) => {
         if (!mesh.visible || !mesh.parent) return;
         const isSelected = this.selectedNodeId === mesh.userData.id;
         updateDistanceShadowLod(mesh, this.camera, viewportHeight, isSelected);
@@ -8364,6 +8396,10 @@ export class RtsEngine {
           updateFishVisualLod(mesh, this.camera, viewportHeight, isSelected);
         }
       });
+      this.resourceVisualLodPendingCount = Math.max(
+        0,
+        this.resourceVisualLodPendingCount - processed,
+      );
     }
 
     // Selected static objects bypass the normal cadence/batch wait for immediate detail.
@@ -11272,6 +11308,7 @@ export class RtsEngine {
             this.windAnimatedNodeMeshes.delete(mesh);
             this.fishAnimatedNodeMeshes.delete(mesh);
             this.resourceVisualLodQueue.remove(node.id);
+            this.markResourceVisualLodsDirty();
           }
           if (
             this.depletedResourceBatch &&

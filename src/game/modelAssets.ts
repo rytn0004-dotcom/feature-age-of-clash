@@ -79,7 +79,7 @@ function setDeerLodAnimation(root: THREE.Group, state: DeerAnimationState, fadeS
  * deer for close combat and inspection. SkeletonUtils.clone gives every deer an
  * independent skeleton; immutable geometry and materials remain shared.
  */
-export function attachDeerAssetLod(root: THREE.Group): void {
+export function attachDeerAssetLod(root: THREE.Group, onReady?: () => void): void {
   if (root.userData.deerAssetLoadStarted) return;
   if (!root.userData.deerDetailedVisual) return;
   root.userData.deerAssetLoadStarted = true;
@@ -136,6 +136,7 @@ export function attachDeerAssetLod(root: THREE.Group): void {
       root.userData.deerAnimationActions = actions;
       root.userData.deerLodUsingDetailed = true;
       setDeerLodAnimation(root, (root.userData.deerVisualState as DeerAnimationState) || 'idle', 0);
+      onReady?.();
     })
     .catch(() => {
       // The procedural animal remains available when the network or asset fails.
@@ -146,8 +147,12 @@ export function attachDeerAssetLod(root: THREE.Group): void {
 /** Keep the distant animated model in the same high-level state as the procedural deer. */
 export function updateDeerAssetAnimation(root: THREE.Group, state: DeerAnimationState, dt: number): void {
   root.userData.deerVisualState = state;
-  if (!root.userData.deerAssetLod) return;
+  const asset = root.userData.deerAssetLod as THREE.Group | undefined;
+  if (!asset) return;
   setDeerLodAnimation(root, state);
+  // The procedural deer owns close-range motion. Do not advance a hidden GLTF
+  // skeleton while its distant LOD is inactive.
+  if (!asset.visible) return;
   const mixer = root.userData.deerAnimationMixer as THREE.AnimationMixer | undefined;
   mixer?.update(Math.max(0, dt));
 }
@@ -211,7 +216,11 @@ function loadTreePrototype(variant: KayKitTreeVariant): Promise<THREE.Group> {
  * The existing procedural tree remains visible until the GLTF and its atlas
  * texture have both loaded successfully.
  */
-export function attachKayKitTreeLod(root: THREE.Group, variant: KayKitTreeVariant): void {
+export function attachKayKitTreeLod(
+  root: THREE.Group,
+  variant: KayKitTreeVariant,
+  onReady?: () => void,
+): void {
   if (root.userData.treeAssetLoadStarted) return;
   const detailedVisual = root.userData.treeDetailedVisual as THREE.Group | undefined;
   if (!detailedVisual) return;
@@ -239,6 +248,7 @@ export function attachKayKitTreeLod(root: THREE.Group, variant: KayKitTreeVarian
 
       root.userData.treeAssetLod = simplifiedVisual;
       root.userData.treeLodUsingDetailed = true;
+      onReady?.();
     })
     .catch(() => {
       // Keep the procedural tree as a complete fallback when the asset is unavailable.
@@ -336,7 +346,7 @@ function loadFishPrototype(variant: FishModelVariant): Promise<FishPrototype> {
 }
 
 /** Adds three animated Quaternius fish as a distant LOD without replacing water or hit-test meshes. */
-export function attachFishAssetLod(root: THREE.Group): void {
+export function attachFishAssetLod(root: THREE.Group, onReady?: () => void): void {
   if (root.userData.fishAssetLoadStarted || !root.userData.fishDetailedVisual) return;
   const schoolType = root.userData.fishVisualType as FishSchoolType | undefined;
   const transforms = root.userData.fishAssetTransforms as FishLodTransform[] | undefined;
@@ -403,6 +413,7 @@ export function attachFishAssetLod(root: THREE.Group): void {
       root.userData.fishAssetLod = simplifiedVisual;
       root.userData.fishAnimationMixers = mixers;
       root.userData.fishLodUsingDetailed = true;
+      onReady?.();
     })
     .catch(() => {
       // The instanced procedural fish remain visible if any GLB cannot be fetched.

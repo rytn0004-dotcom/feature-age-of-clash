@@ -5,6 +5,7 @@ export interface AmbientTreeWind {
 }
 
 interface RotationTarget {
+  visible?: boolean;
   rotation: {
     x: number;
     y: number;
@@ -13,9 +14,11 @@ interface RotationTarget {
 }
 
 export interface AmbientTreeWindNode {
+  visible?: boolean;
   userData: {
     treeWind?: AmbientTreeWind;
     treeCanopy?: RotationTarget;
+    treeDetailedVisual?: { visible?: boolean };
     treeAssetLod?: RotationTarget;
   };
 }
@@ -31,6 +34,7 @@ export function updateAmbientTreeWind(
   if (!Number.isFinite(simulationTime)) return;
 
   for (const node of nodes) {
+    if (node.visible === false) continue;
     const wind = node.userData.treeWind;
     if (!wind) continue;
 
@@ -41,13 +45,14 @@ export function updateAmbientTreeWind(
     const swayX = Math.cos(simulationTime * frequency * 0.76 + phase * 0.71) * amplitude * 0.58;
 
     const canopy = node.userData.treeCanopy;
-    if (canopy) {
+    const detailedVisual = node.userData.treeDetailedVisual;
+    if (canopy && detailedVisual?.visible !== false) {
       canopy.rotation.z = swayZ;
       canopy.rotation.x = swayX;
     }
 
     const distanceLodTree = node.userData.treeAssetLod;
-    if (distanceLodTree) {
+    if (distanceLodTree && distanceLodTree.visible !== false) {
       distanceLodTree.rotation.z = swayZ;
       distanceLodTree.rotation.x = swayX;
     }

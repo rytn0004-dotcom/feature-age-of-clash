@@ -65,3 +65,62 @@ test('ambient tree wind: ignores non-finite simulation time', () => {
 
   assert.deepEqual(canopy.rotation, before);
 });
+
+
+test('ambient tree wind: updates only the active detailed or distant LOD branch', () => {
+  const hiddenCanopy = rotationTarget();
+  const visibleDistant = { ...rotationTarget(), visible: true };
+  const beforeCanopy = structuredClone(hiddenCanopy.rotation);
+  const beforeDistant = structuredClone(visibleDistant.rotation);
+  const distantTree = {
+    userData: {
+      treeWind: { phase: 0.2, amplitude: 0.06, frequency: 1.4 },
+      treeDetailedVisual: { visible: false },
+      treeCanopy: hiddenCanopy,
+      treeAssetLod: visibleDistant,
+    },
+  };
+
+  updateAmbientTreeWind([distantTree], 3);
+
+  assert.deepEqual(hiddenCanopy.rotation, beforeCanopy);
+  assert.notDeepEqual(visibleDistant.rotation, beforeDistant);
+});
+
+test('ambient tree wind: hidden distant LOD is skipped while detailed canopy remains animated', () => {
+  const canopy = rotationTarget();
+  const hiddenDistant = { ...rotationTarget(), visible: false };
+  const beforeDistant = structuredClone(hiddenDistant.rotation);
+  const detailedTree = {
+    userData: {
+      treeWind: { phase: 0.7, amplitude: 0.05, frequency: 1.5 },
+      treeDetailedVisual: { visible: true },
+      treeCanopy: canopy,
+      treeAssetLod: hiddenDistant,
+    },
+  };
+
+  updateAmbientTreeWind([detailedTree], 2);
+  assert.notEqual(canopy.rotation.z, 0);
+  assert.deepEqual(hiddenDistant.rotation, beforeDistant);
+});
+
+test('ambient tree wind: invisible resource roots skip all child transform writes', () => {
+  const canopy = rotationTarget();
+  const distant = rotationTarget();
+  const tree = {
+    visible: false,
+    userData: {
+      treeWind: { phase: 0.4, amplitude: 0.08, frequency: 1.7 },
+      treeCanopy: canopy,
+      treeAssetLod: distant,
+    },
+  };
+  const beforeCanopy = structuredClone(canopy.rotation);
+  const beforeDistant = structuredClone(distant.rotation);
+
+  updateAmbientTreeWind([tree], 5);
+
+  assert.deepEqual(canopy.rotation, beforeCanopy);
+  assert.deepEqual(distant.rotation, beforeDistant);
+});
