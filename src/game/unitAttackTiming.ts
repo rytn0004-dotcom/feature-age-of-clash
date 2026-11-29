@@ -3,7 +3,7 @@ import type { UnitCategory } from '../types/game';
 export interface UnitAttackTiming {
   /** Time spent telegraphing an attack before it can deal damage or launch a shot. */
   windupSeconds: number;
-  /** Brief recovery after an attack; ordinary units cannot immediately chase or strike again. */
+  /** Brief recovery after release; units may move while the timer prevents another strike. */
   recoverySeconds: number;
 }
 
@@ -26,7 +26,35 @@ export interface AttackWindupProgress {
   cancelled: boolean;
 }
 
-/** Advance one windup step only while the same target remains valid and in range. */
+/** Advance a committed windup while its target/order remain valid; range is checked only when the swing begins. */
+export interface AttackWindupCommitmentState {
+  attackerStillAttacking: boolean;
+  sameTarget: boolean;
+  targetAlive: boolean;
+}
+
+/** Once a swing starts in range, distance is no longer a cancellation condition. */
+export function shouldContinueCommittedUnitAttack(
+  state: AttackWindupCommitmentState,
+): boolean {
+  return state.attackerStillAttacking && state.sameTarget && state.targetAlive;
+}
+
+export type UnitAttackRecoveryMovementMode = 'ready' | 'hold' | 'pursue';
+
+/** Recovery remains active while moving; out-of-range targets may be pursued during it. */
+export function getUnitAttackRecoveryMovementMode(
+  remainingSeconds: number,
+  effectiveDistance: number,
+  attackRange: number,
+): UnitAttackRecoveryMovementMode {
+  if (!Number.isFinite(remainingSeconds) || remainingSeconds <= 0) return 'ready';
+  if (!Number.isFinite(effectiveDistance) || !Number.isFinite(attackRange) || attackRange < 0) {
+    return 'hold';
+  }
+  return effectiveDistance > attackRange ? 'pursue' : 'hold';
+}
+
 export function advanceUnitAttackWindup(
   remainingSeconds: number,
   deltaSeconds: number,

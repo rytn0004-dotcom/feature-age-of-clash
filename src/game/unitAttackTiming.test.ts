@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   advanceUnitAttackWindup,
   getUnitAttackTiming,
+  getUnitAttackRecoveryMovementMode,
+  shouldContinueCommittedUnitAttack,
 } from './unitAttackTiming';
 
 test('unit attack timing gives heavier weapons a more readable windup and recovery', () => {
@@ -32,13 +34,61 @@ test('attack windup cannot release before its full telegraph duration', () => {
   assert.equal(released.remainingSeconds, 0);
 });
 
-test('movement, retargeting, or leaving range cancels the pending attack without a release', () => {
-  const cancelled = advanceUnitAttackWindup(0.01, 0.05, false);
-  assert.deepEqual(cancelled, {
-    remainingSeconds: 0,
-    ready: false,
-    cancelled: true,
-  });
+test('a committed attack still releases after its target leaves range', () => {
+  // The caller creates this commitment only after the target is first confirmed
+  // inside the weapon envelope. Moving out of range afterwards does not revoke it.
+  const commitment = {
+    attackerStillAttacking: true,
+    sameTarget: true,
+    targetAlive: true,
+  };
+  assert.equal(shouldContinueCommittedUnitAttack(commitment), true);
+
+  const first = advanceUnitAttackWindup(0.22, 0.12, shouldContinueCommittedUnitAttack(commitment));
+  assert.equal(first.cancelled, false);
+  assert.equal(first.ready, false);
+
+  const released = advanceUnitAttackWindup(
+    first.remainingSeconds,
+    0.11,
+    shouldContinueCommittedUnitAttack(commitment),
+  );
+  assert.equal(released.cancelled, false);
+  assert.equal(released.ready, true);
+});
+
+test('a new move order, a retarget, or a dead target cancels an unreleased attack', () => {
+  const validCommitment = {
+    attackerStillAttacking: true,
+    sameTarget: true,
+    targetAlive: true,
+  };
+  const invalidCommitments = [
+    { ...validCommitment, attackerStillAttacking: false },
+    { ...validCommitment, sameTarget: false },
+    { ...validCommitment, targetAlive: false },
+  ];
+  for (const commitment of invalidCommitments) {
+    assert.equal(shouldContinueCommittedUnitAttack(commitment), false);
+    const cancelled = advanceUnitAttackWindup(
+      0.01,
+      0.05,
+      shouldContinueCommittedUnitAttack(commitment),
+    );
+    assert.deepEqual(cancelled, {
+      remainingSeconds: 0,
+      ready: false,
+      cancelled: true,
+    });
+  }
+});
+
+test('attack recovery permits pursuit without ending the recovery timer', () => {
+  assert.equal(getUnitAttackRecoveryMovementMode(0.18, 4.5, 1.8), 'pursue');
+  assert.equal(getUnitAttackRecoveryMovementMode(0.18, 1.4, 1.8), 'hold');
+  assert.equal(getUnitAttackRecoveryMovementMode(0, 4.5, 1.8), 'ready');
+  assert.equal(getUnitAttackRecoveryMovementMode(-0.1, 4.5, 1.8), 'ready');
+  assert.equal(getUnitAttackRecoveryMovementMode(0.18, Number.NaN, 1.8), 'hold');
 });
 
 test('invalid frame deltas cannot skip the windup', () => {

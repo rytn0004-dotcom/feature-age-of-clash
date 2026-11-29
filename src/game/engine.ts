@@ -10,6 +10,8 @@ import {
 import {
   advanceUnitAttackWindup,
   getUnitAttackTiming,
+  getUnitAttackRecoveryMovementMode,
+  shouldContinueCommittedUnitAttack,
 } from './unitAttackTiming';
 import { consumeCombatTargetScanCooldown } from './combatTargetScan';
 import {
@@ -9528,6 +9530,10 @@ export class RtsEngine {
       target &&
       target.hp > 0 &&
       unit.unitDef.category !== 'worker' &&
+      !(
+        unit.attackWindupTargetId === unit.targetEntityId &&
+        Number.isFinite(unit.attackWindupRemaining)
+      ) &&
       (!this.isHumanControlled(unit.faction) || !!unit.attackMoveGoal)
     ) {
       const rt = ((unit as any)._retargetTimer || 0) + dt;
@@ -9588,6 +9594,12 @@ export class RtsEngine {
     if (unit.attackWindupTargetId && unit.attackWindupTargetId !== target.id) {
       this.cancelUnitAttackWindup(unit);
     }
+    const hasCommittedAttackWindup = shouldContinueCommittedUnitAttack({
+      attackerStillAttacking: unit.state === 'attacking',
+      sameTarget: unit.attackWindupTargetId === target.id &&
+        Number.isFinite(unit.attackWindupRemaining),
+      targetAlive: target.hp > 0,
+    });
 
     const targetName =
       target.type === 'unit'
@@ -9608,17 +9620,28 @@ export class RtsEngine {
     const effectiveDist = Math.max(0, dist - targetRadius);
     const tacticalSlot = this.resolveFormationTacticalSlot(unit, target, targetRadius);
 
-    if (unit.unitDefId !== 'mongol_mangudai' && (unit.attackRecoveryRemaining ?? 0) > 0) {
-      // A completed swing creates a small commitment window. The unit may be
-      // manually redirected (which changes its state), but autonomous chase
-      // waits so a retreating opponent has time to disengage or counter.
-      this.cancelUnitAttackWindup(unit);
-      unit.stuckDuration = 0;
-      unit.stuckAccumulator = 0;
-      unit.velocity = { x: 0, z: 0 };
-      (unit as any)._desiredYaw = Math.atan2(target.x - unit.x, target.z - unit.z);
-      unit.currentActionText = '⚔️ 攻擊後搖 · 重新蓄勢';
-      return;
+    if (unit.unitDefId !== 'mongol_mangudai') {
+      const recoveryMode = getUnitAttackRecoveryMovementMode(
+        unit.attackRecoveryRemaining ?? 0,
+        effectiveDist,
+        range,
+      );
+      if (recoveryMode !== 'ready') {
+        this.cancelUnitAttackWindup(unit);
+        unit.stuckDuration = 0;
+        unit.stuckAccumulator = 0;
+        if (recoveryMode === 'pursue') {
+          // The recovery clock keeps ticking globally while the unit advances;
+          // it may close distance but cannot begin another windup until recovery ends.
+          this.moveUnitAlongPath(unit, tacticalSlot?.x ?? target.x, tacticalSlot?.z ?? target.z, dt);
+          unit.currentActionText = '⚔️ 攻擊後搖 · 移動追擊';
+        } else {
+          unit.velocity = { x: 0, z: 0 };
+          (unit as any)._desiredYaw = Math.atan2(target.x - unit.x, target.z - unit.z);
+          unit.currentActionText = '⚔️ 攻擊後搖 · 可移動重新部署';
+        }
+        return;
+      }
     }
 
     // Mangudai use short, target-locked retreat paths against melee/cavalry threats.
@@ -9686,13 +9709,13 @@ export class RtsEngine {
       return;
     }
 
-    if (effectiveDist > range) {
+    if (effectiveDist > range && !hasCommittedAttackWindup) {
       this.cancelUnitAttackWindup(unit);
       if (!kitingRetreating) {
         this.moveUnitAlongPath(unit, tacticalSlot?.x ?? target.x, tacticalSlot?.z ?? target.z, dt);
       }
     } else {
-      // A unit already in weapon range is engaging, not movement-stalled.
+      // In-range units and already-committed swings are engaging, not movement-stalled.
       unit.stuckDuration = 0;
       unit.stuckAccumulator = 0;
       unit.pathRecoveryCooldown = 0;
@@ -9715,10 +9738,12 @@ export class RtsEngine {
         const windup = advanceUnitAttackWindup(
           unit.attackWindupRemaining ?? timing.windupSeconds,
           dt,
-          unit.state === 'attacking' &&
-            unit.targetEntityId === target.id &&
-            target.hp > 0 &&
-            effectiveDist <= range,
+          shouldContinueCommittedUnitAttack({
+            attackerStillAttacking: unit.state === 'attacking',
+            sameTarget: unit.targetEntityId === target.id &&
+              unit.attackWindupTargetId === target.id,
+            targetAlive: target.hp > 0,
+          }),
         );
         if (windup.cancelled) {
           this.cancelUnitAttackWindup(unit);
