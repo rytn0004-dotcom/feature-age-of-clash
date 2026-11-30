@@ -191,6 +191,42 @@ test('formation terrain flow: lateral, invalid and abandoned members do not cons
   assert.equal(getFormationNarrowPassageTrafficScale('missing', irrelevantMembers, passage), 1);
 });
 
+test('formation passage traffic: dense rosters preserve ahead and entrance capacity decisions', () => {
+  const passage = {
+    x: 0,
+    z: 0,
+    directionX: 1,
+    directionZ: 0,
+    width: 1.8,
+    halfLength: 3,
+  };
+  const aheadMembers = Array.from({ length: 400 }, (_, index) => ({
+    id: `unit-${String(index + 1).padStart(3, '0')}`,
+    x: 1.5,
+    z: 0,
+  }));
+  const inPassage = { id: 'unit-000', x: 0, z: 0 };
+  assert.equal(
+    getFormationNarrowPassageTrafficScaleForMember(inPassage, [inPassage, ...aheadMembers], passage),
+    0,
+    'an in-corridor member must yield once the ahead capacity is saturated',
+  );
+
+  const tail = { id: 'unit-tail', x: 2.8, z: 0 };
+  assert.equal(
+    getFormationNarrowPassageTrafficScaleForMember(tail, [tail, ...aheadMembers], passage),
+    1,
+    'members behind the current unit must not block its movement',
+  );
+
+  const entrance = { id: 'unit-entrance', x: -4, z: 0 };
+  assert.equal(
+    getFormationNarrowPassageTrafficScaleForMember(entrance, [entrance, ...aheadMembers], passage),
+    0,
+    'an entrance queue must yield once the corridor occupancy reaches capacity',
+  );
+});
+
 test('formation combat slots retain deterministic role ranks with large shuffled squads', () => {
   const members = Array.from({ length: 160 }, (_, index) => ({
     id: `melee-${String(index).padStart(3, '0')}`,
