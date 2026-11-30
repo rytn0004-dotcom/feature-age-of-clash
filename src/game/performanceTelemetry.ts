@@ -65,6 +65,108 @@ export interface PerformanceSample {
   viewportHeight: number;
 }
 
+export type RuntimeTelemetryUnitState =
+  | 'idle'
+  | 'moving'
+  | 'attacking'
+  | 'gathering'
+  | 'returning_resource'
+  | 'building'
+  | 'assembling'
+  | 'garrisoning';
+
+export interface RuntimeTelemetryUnit {
+  hp: number;
+  faction: string;
+  state: RuntimeTelemetryUnitState;
+  stuckDuration?: number | null;
+}
+
+export interface RuntimeTelemetryBuilding {
+  hp: number;
+  faction: string;
+  isConstructed: boolean;
+  queue: readonly unknown[];
+  activeTechId?: string | null;
+}
+
+export interface RuntimeEntityTelemetrySummary {
+  aliveUnits: number;
+  aiAliveUnits: number;
+  aiStalledUnits: number;
+  aiMaxStuckSeconds: number;
+  aiStateCounts: Record<RuntimeTelemetryUnitState, number>;
+  aiQueuedUnits: number;
+  aiResearchingBuildings: number;
+}
+
+/**
+ * Collects the F3 roster counters in one pass per entity type.
+ * This avoids filtered AI roster arrays on every telemetry window and reuses
+ * the engine's already-maintained AI faction set.
+ */
+export function summarizeRuntimeEntityTelemetry<
+  Unit extends RuntimeTelemetryUnit,
+  Building extends RuntimeTelemetryBuilding,
+>(
+  units: readonly Unit[],
+  buildings: readonly Building[],
+  aiFactionIds: ReadonlySet<string>,
+  stalledThreshold: number,
+): RuntimeEntityTelemetrySummary {
+  let aliveUnits = 0;
+  let aiAliveUnits = 0;
+  let aiStalledUnits = 0;
+  let aiMaxStuckSeconds = 0;
+  let aiQueuedUnits = 0;
+  let aiResearchingBuildings = 0;
+  const aiStateCounts: Record<RuntimeTelemetryUnitState, number> = {
+    idle: 0,
+    moving: 0,
+    attacking: 0,
+    gathering: 0,
+    returning_resource: 0,
+    building: 0,
+    assembling: 0,
+    garrisoning: 0,
+  };
+
+  for (const unit of units) {
+    if (!(unit.hp > 0)) continue;
+    aliveUnits++;
+    if (!aiFactionIds.has(unit.faction)) continue;
+
+    aiAliveUnits++;
+    aiStateCounts[unit.state]++;
+    if (unit.state === 'moving' || unit.state === 'attacking') {
+      const stuckDuration = unit.stuckDuration || 0;
+      if (stuckDuration >= stalledThreshold) aiStalledUnits++;
+      aiMaxStuckSeconds = Math.max(aiMaxStuckSeconds, stuckDuration);
+    }
+  }
+
+  for (const building of buildings) {
+    if (
+      !(building.hp > 0) ||
+      !building.isConstructed ||
+      !aiFactionIds.has(building.faction)
+    ) continue;
+
+    aiQueuedUnits += building.queue.length;
+    if (building.activeTechId) aiResearchingBuildings++;
+  }
+
+  return {
+    aliveUnits,
+    aiAliveUnits,
+    aiStalledUnits,
+    aiMaxStuckSeconds,
+    aiStateCounts,
+    aiQueuedUnits,
+    aiResearchingBuildings,
+  };
+}
+
 const CSV_COLUMNS: (keyof PerformanceSample)[] = [
   'elapsedSeconds',
   'wallTime',

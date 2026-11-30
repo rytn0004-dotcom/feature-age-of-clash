@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatPerformanceTelemetryCsv,
+  summarizeRuntimeEntityTelemetry,
   getAverageAiDecisionMs,
   recordAiDecisionTiming,
   getAveragePathSearchMs,
@@ -159,4 +160,35 @@ test('path-search timing: empty and invalid measurements are safe', () => {
   assert.equal(getAveragePathSearchMs(EMPTY_PATH_SEARCH_TIMING), 0);
   assert.equal(recordPathSearchTiming(EMPTY_PATH_SEARCH_TIMING, Number.NaN, true, false), EMPTY_PATH_SEARCH_TIMING);
   assert.equal(recordPathSearchTiming(EMPTY_PATH_SEARCH_TIMING, -1, false, true), EMPTY_PATH_SEARCH_TIMING);
+});
+
+
+test('runtime telemetry: counts alive AI states, path stalls and eligible AI buildings in one pass', () => {
+  const units = [
+    { hp: 100, faction: 'ai-a', state: 'moving' as const, stuckDuration: 4 },
+    { hp: 100, faction: 'ai-b', state: 'attacking' as const, stuckDuration: 2 },
+    { hp: 100, faction: 'ai-a', state: 'idle' as const, stuckDuration: 30 },
+    { hp: 100, faction: 'human', state: 'moving' as const, stuckDuration: 50 },
+    { hp: 0, faction: 'ai-a', state: 'moving' as const, stuckDuration: 90 },
+  ];
+  const buildings = [
+    { hp: 500, faction: 'ai-a', isConstructed: true, queue: ['spearman', 'archer'], activeTechId: 'iron-casting' },
+    { hp: 500, faction: 'ai-b', isConstructed: true, queue: [], activeTechId: null },
+    { hp: 500, faction: 'ai-a', isConstructed: false, queue: ['knight'], activeTechId: 'ignored-foundation-tech' },
+    { hp: 0, faction: 'ai-a', isConstructed: true, queue: ['ignored-dead-unit'], activeTechId: 'ignored-destroyed-tech' },
+    { hp: 500, faction: 'human', isConstructed: true, queue: ['human-unit'], activeTechId: 'human-tech' },
+  ];
+
+  const summary = summarizeRuntimeEntityTelemetry(units, buildings, new Set(['ai-a', 'ai-b']), 3);
+
+  assert.equal(summary.aliveUnits, 4);
+  assert.equal(summary.aiAliveUnits, 3);
+  assert.equal(summary.aiStalledUnits, 1);
+  assert.equal(summary.aiMaxStuckSeconds, 4, 'only moving/attacking AI units contribute to max stuck time');
+  assert.equal(summary.aiStateCounts.moving, 1);
+  assert.equal(summary.aiStateCounts.attacking, 1);
+  assert.equal(summary.aiStateCounts.idle, 1);
+  assert.equal(summary.aiStateCounts.gathering, 0);
+  assert.equal(summary.aiQueuedUnits, 2);
+  assert.equal(summary.aiResearchingBuildings, 1);
 });

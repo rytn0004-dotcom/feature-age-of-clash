@@ -389,6 +389,7 @@ import {
   getAveragePathSearchMs,
   recordPathSearchTiming,
   EMPTY_PATH_SEARCH_TIMING,
+  summarizeRuntimeEntityTelemetry,
   type AiDecisionTiming,
   type PathSearchTiming,
   type PerformanceSample,
@@ -7665,32 +7666,27 @@ export class RtsEngine {
       unitVisualSyncAverageMs;
     const simulationOtherAverageMs = Math.max(0, simulationUpdateAverageMs - measuredPhaseAverageMs);
     const activeParticles = this.activeParticlePoolIndices.length;
-    const aliveUnits = this.units.reduce((total, unit) => total + (unit.hp > 0 ? 1 : 0), 0);
     const renderInfo = this.renderer.info;
     const render = renderInfo.render;
     const memory = renderInfo.memory;
     const rendererMode = this.isSoftwareGl ? 'Software GL' : 'Hardware GL';
-    const aiFactionIds = new Set(this.participants.filter((participant) => participant.controller === 'ai').map((participant) => participant.id));
-    const aiUnits = this.units.filter((unit) => unit.hp > 0 && aiFactionIds.has(unit.faction));
-    const aiStateCounts: Record<UnitEntity['state'], number> = {
-      idle: 0,
-      moving: 0,
-      attacking: 0,
-      gathering: 0,
-      returning_resource: 0,
-      building: 0,
-      assembling: 0,
-      garrisoning: 0,
-    };
-    aiUnits.forEach((unit) => { aiStateCounts[unit.state] += 1; });
-    const aiBuildings = this.buildings.filter((building) => building.hp > 0 && building.isConstructed && aiFactionIds.has(building.faction));
-    const aiQueuedUnits = aiBuildings.reduce((total, building) => total + building.queue.length, 0);
-    const aiResearchingBuildings = aiBuildings.filter((building) => !!building.activeTechId).length;
-    const aiPathingUnits = aiUnits.filter((unit) => unit.state === 'moving' || unit.state === 'attacking');
-    const aiStalledUnits = aiPathingUnits.filter((unit) => (unit.stuckDuration || 0) >= MOVEMENT_STALL_RECOVERY_SECONDS).length;
+    const runtimeEntityTelemetry = summarizeRuntimeEntityTelemetry(
+      this.units,
+      this.buildings,
+      this.aiFactionIds,
+      MOVEMENT_STALL_RECOVERY_SECONDS,
+    );
+    const {
+      aliveUnits,
+      aiAliveUnits,
+      aiStalledUnits,
+      aiMaxStuckSeconds,
+      aiStateCounts,
+      aiQueuedUnits,
+      aiResearchingBuildings,
+    } = runtimeEntityTelemetry;
     // Lifetime AI recovery count survives unit state changes and unit deaths until the next match.
     const aiPathRecoveryCount = this.aiPathRecoveryTotal;
-    const aiMaxStuckSeconds = aiPathingUnits.reduce((maximum, unit) => Math.max(maximum, unit.stuckDuration || 0), 0);
     const aiDecisionAverageMs = getAverageAiDecisionMs(this.aiDecisionTiming);
     const pathSearchAverageMs = getAveragePathSearchMs(this.pathSearchTiming);
     const qualityLabel = this.qualityLevel === 0 ? '低' : this.qualityLevel === 1 ? '中' : '高';
@@ -7723,7 +7719,7 @@ export class RtsEngine {
       geometries: memory.geometries,
       textures: memory.textures,
       aliveUnits,
-      aiAliveUnits: aiUnits.length,
+      aiAliveUnits,
       aiStalledUnits,
       aiPathRecoveryCount,
       aiMaxStuckSeconds,
@@ -7756,7 +7752,7 @@ export class RtsEngine {
       gameSpeed: this.gameSpeed,
       gameState: this.gameState,
       participantCount: this.participants.length,
-      aiParticipantCount: this.participants.filter((participant) => participant.controller === 'ai').length,
+      aiParticipantCount: this.aiFactionIds.size,
       viewportWidth: this.container.clientWidth,
       viewportHeight: this.container.clientHeight,
     };
