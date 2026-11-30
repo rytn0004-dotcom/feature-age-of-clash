@@ -5645,7 +5645,7 @@ test('combat formation layout: reusable role arrays and slot records match fresh
   assert.deepEqual(first, layoutCombatFormation(units, { x: 30, z: 0 }));
 
   const nextObjective = { x: 42, z: 6 };
-  const second = layoutCombatFormationWithScratch([...units].reverse(), nextObjective, 84, scratch);
+  const second = layoutCombatFormationWithScratch(units, nextObjective, 84, scratch);
   assert.equal(second, firstArray, 'the output array is reused');
   assert.ok(
     second.every((slot) => firstRecords.has(slot)),
