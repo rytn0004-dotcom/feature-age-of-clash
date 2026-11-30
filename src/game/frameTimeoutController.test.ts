@@ -29,7 +29,7 @@ class FakeTimeoutScheduler {
 test('frame timeout controller keeps only the newest scheduled continuation', () => {
   const scheduler = new FakeTimeoutScheduler();
   const controller = createFrameTimeoutController(scheduler);
-  const calls = [];
+  const calls: string[] = [];
 
   controller.schedule(() => calls.push('stale'), 5);
   controller.schedule(() => calls.push('current'), 60);
