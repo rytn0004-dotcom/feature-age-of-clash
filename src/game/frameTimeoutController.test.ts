@@ -4,19 +4,19 @@ import { createFrameTimeoutController } from './frameTimeoutController';
 
 class FakeTimeoutScheduler {
   nextId = 1;
-  callbacks = new Map();
+  callbacks = new Map<number, { callback: () => void; delayMs: number }>();
 
-  setTimeout(callback, delayMs) {
+  setTimeout(callback: () => void, delayMs: number): number {
     const id = this.nextId++;
     this.callbacks.set(id, { callback, delayMs });
     return id;
   }
 
-  clearTimeout(id) {
+  clearTimeout(id: number): void {
     this.callbacks.delete(id);
   }
 
-  runNext() {
+  runNext(): boolean {
     const next = this.callbacks.entries().next();
     if (next.done) return false;
     const [id, entry] = next.value;
