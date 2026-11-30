@@ -602,12 +602,12 @@ export function resolveUnitUnitCollisions(
       const push = (minDist - dist) * pushStrength;
       const firstDisplacementShare = getUnitCollisionFirstDisplacementShare(u1, u2);
       const secondDisplacementShare = 1 - firstDisplacementShare;
+      const firstXBefore = u1.x;
+      const firstZBefore = u1.z;
       u1.x -= nx * push * firstDisplacementShare;
       u1.z -= nz * push * firstDisplacementShare;
       u2.x += nx * push * secondDisplacementShare;
       u2.z += nz * push * secondDisplacementShare;
-      const firstXBefore = u1.x;
-      const firstZBefore = u1.z;
       const firstChangedCell = moveCollisionEntry(index, first);
       const secondChangedCell = moveCollisionEntry(index, next);
       if (
