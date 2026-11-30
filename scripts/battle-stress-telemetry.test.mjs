@@ -25,6 +25,38 @@ function makeSample(overrides = {}) {
     aiDecisionMaxMs: 3,
     aiDecisionTimingSamples: 4,
     aiDecisionCount: 5,
+    aiDecisionAccumulatorSeconds: 0.3,
+    aiEmptyPathSearches: 1,
+    aliveUnits: 100,
+    aiAliveUnits: 90,
+    aiStalledUnits: 4,
+    aiPathRecoveryCount: 12,
+    aiMaxStuckSeconds: 3.5,
+    aiIdleUnits: 10,
+    aiMovingUnits: 20,
+    aiAttackingUnits: 30,
+    aiGatheringUnits: 20,
+    aiReturningUnits: 5,
+    aiBuildingUnits: 3,
+    aiAssemblingUnits: 1,
+    aiGarrisoningUnits: 1,
+    aiQueuedUnits: 7,
+    aiResearchingBuildings: 2,
+    projectileCount: 14,
+    activeParticles: 80,
+    particleCapacity: 512,
+    pixelRatio: 1,
+    qualityLevel: 2,
+    stressUnitCount: 100,
+    stressSeed: 20261122,
+    mapPreset: "highland_basin",
+    gameDurationSeconds: 3.5,
+    gameSpeed: 1,
+    gameState: "playing",
+    participantCount: 4,
+    aiParticipantCount: 4,
+    viewportWidth: 1280,
+    viewportHeight: 800,
     pathSearchSamples: 10,
     aiPathSearchSamples: 9,
     emptyPathSearches: 1,
@@ -121,4 +153,52 @@ test("battle stress report rejects an empty capture and handles missing timing w
   ]);
   assert.equal(report.fps, 0);
   assert.equal(report.frameAverageMs, 20);
+});
+
+
+test("battle stress report preserves latest AI stall, work-state, renderer and scenario diagnostics", () => {
+  const report = aggregateBattleStressSamples([
+    makeSample({ elapsedSeconds: 0.5, aiStalledUnits: 2, aiPathRecoveryCount: 3, projectileCount: 4, activeParticles: 20, stressUnitCount: 100 }),
+    makeSample({
+      elapsedSeconds: 1, aiDecisionAccumulatorSeconds: 0.85, aiEmptyPathSearches: 0,
+      aliveUnits: 392, aiAliveUnits: 392, aiStalledUnits: 7, aiPathRecoveryCount: 18, aiMaxStuckSeconds: 5.25,
+      aiIdleUnits: 20, aiMovingUnits: 100, aiAttackingUnits: 140, aiGatheringUnits: 80, aiReturningUnits: 18,
+      aiBuildingUnits: 12, aiAssemblingUnits: 10, aiGarrisoningUnits: 12, aiQueuedUnits: 35, aiResearchingBuildings: 3,
+      projectileCount: 44, activeParticles: 216, particleCapacity: 512, pixelRatio: 1, qualityLevel: 1,
+      stressUnitCount: 400, stressSeed: 20261122, mapPreset: "highland_basin", gameDurationSeconds: 8.5,
+      gameSpeed: 10, gameState: "playing", participantCount: 4, aiParticipantCount: 4, viewportWidth: 1280, viewportHeight: 800,
+    }),
+  ]);
+  assert.equal(report.aiDecisionAccumulatorSeconds, 0.85);
+  assert.equal(report.aStarAiEmptyPaths, 0);
+  assert.equal(report.aliveUnits, 392);
+  assert.equal(report.aiAliveUnits, 392);
+  assert.equal(report.aiStalledUnits, 7);
+  assert.equal(report.aiPathRecoveryCount, 18);
+  assert.equal(report.aiMaxStuckSeconds, 5.25);
+  assert.equal(report.aiIdleUnits, 20);
+  assert.equal(report.aiMovingUnits, 100);
+  assert.equal(report.aiAttackingUnits, 140);
+  assert.equal(report.aiGatheringUnits, 80);
+  assert.equal(report.aiReturningUnits, 18);
+  assert.equal(report.aiBuildingUnits, 12);
+  assert.equal(report.aiAssemblingUnits, 10);
+  assert.equal(report.aiGarrisoningUnits, 12);
+  assert.equal(report.aiQueuedUnits, 35);
+  assert.equal(report.aiResearchingBuildings, 3);
+  assert.equal(report.projectileCount, 44);
+  assert.equal(report.activeParticles, 216);
+  assert.equal(report.particleCapacity, 512);
+  assert.equal(report.pixelRatio, 1);
+  assert.equal(report.qualityLevel, 1);
+  assert.equal(report.stressUnitCount, 400);
+  assert.equal(report.stressSeed, 20261122);
+  assert.equal(report.mapPreset, "highland_basin");
+  assert.equal(report.gameDurationSeconds, 8.5);
+  assert.equal(report.gameSpeed, 10);
+  assert.equal(report.gameState, "playing");
+  assert.equal(report.participantCount, 4);
+  assert.equal(report.aiParticipantCount, 4);
+  assert.equal(report.viewportWidth, 1280);
+  assert.equal(report.viewportHeight, 800);
 });
