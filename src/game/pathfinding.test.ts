@@ -114,7 +114,53 @@ test('scalar nav-grid walkability matches worldToGrid clamping and rejects malfo
   assert.equal(isNavGridPointWalkable(grid, 0, Number.POSITIVE_INFINITY), false);
 });
 
-test('A* reuses the same min-heap instance and refreshes its score array after resizing', () => {
+
+test('A* indexed heap keeps one live entry per open cell and consistent positions', () => {
+  const dim = 31;
+  const blocked = new Uint8Array(dim * dim);
+  for (let gz = 2; gz < dim - 2; gz++) {
+    if (gz === 7 || gz === 15 || gz === 23) continue;
+    for (let gx = 3; gx < dim - 3; gx++) {
+      if ((gx * 7 + gz * 11) % 13 < 4) blocked[gz * dim + gx] = 1;
+    }
+  }
+  blocked[15 * dim + 15] = 0;
+  const grid = createGrid(dim, blocked);
+  const scratch = createPathfindingScratch(dim);
+
+  const assertHeapIndexes = () => {
+    const nodes = scratch.heapNodes;
+    assert.equal(new Set(nodes).size, nodes.length, 'an open cell should have only one heap entry');
+    for (let index = 0; index < nodes.length; index++) {
+      const node = nodes[index];
+      assert.equal(scratch.heapPositionGenerations[node], scratch.searchGeneration);
+      assert.equal(scratch.heapPositions[node], index);
+      if (index > 0) {
+        const parent = nodes[(index - 1) >> 1];
+        assert.ok(
+          scratch.fScore[parent] <= scratch.fScore[node],
+          'the indexed heap must retain min-heap ordering after decrease-key',
+        );
+      }
+    }
+  };
+
+  const firstRoute = findPath(-14, -14, 14, 14, grid, scratch);
+  assert.ok(firstRoute.length > 0, 'the deterministic obstacle field should remain traversable');
+  assertHeapIndexes();
+  const firstSnapshot = firstRoute.map((point) => ({ ...point }));
+
+  const secondRoute = findPath(-14, 14, 14, -14, grid, scratch);
+  assert.ok(secondRoute.length > 0);
+  assertHeapIndexes();
+  assert.deepEqual(firstRoute, firstSnapshot, 'later searches must not mutate prior unit routes');
+  assert.deepEqual(
+    secondRoute,
+    findPath(-14, 14, 14, -14, grid, createPathfindingScratch(dim)),
+    'indexed-heap searches should remain deterministic',
+  );
+});
+\ntest('A* reuses the same min-heap instance and refreshes its score array after resizing', () => {
   const scratch = createPathfindingScratch(9);
   const smallBlocked = new Uint8Array(9 * 9);
   for (let gz = 2; gz < 7; gz++) smallBlocked[gz * 9 + 4] = 1;

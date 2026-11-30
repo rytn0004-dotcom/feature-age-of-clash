@@ -367,15 +367,28 @@ export function hasLineOfSight(
 class MinHeap {
   private nodes: number[];
   private scores: Float32Array;
+  private positions: Int32Array;
+  private positionGenerations: Uint32Array;
+  private generation: number;
 
-  constructor(scores: Float32Array, reusableNodes?: number[]) {
+  constructor(
+    scores: Float32Array,
+    reusableNodes: number[],
+    positions: Int32Array,
+    positionGenerations: Uint32Array,
+    generation: number,
+  ) {
     this.scores = scores;
-    this.nodes = reusableNodes ?? [];
+    this.nodes = reusableNodes;
+    this.positions = positions;
+    this.positionGenerations = positionGenerations;
+    this.generation = generation;
     this.nodes.length = 0;
   }
 
-  reset(scores: Float32Array): void {
+  reset(scores: Float32Array, generation: number): void {
     this.scores = scores;
+    this.generation = generation;
     this.nodes.length = 0;
   }
 
@@ -383,35 +396,49 @@ class MinHeap {
     return this.nodes.length;
   }
 
-  push(idx: number) {
+  /** Insert a new open cell, or decrease its key in place when already queued. */
+  pushOrDecrease(idx: number): void {
+    if (this.positionGenerations[idx] === this.generation) {
+      this.bubbleUp(this.positions[idx]);
+      return;
+    }
+
+    const position = this.nodes.length;
     this.nodes.push(idx);
-    this.bubbleUp(this.nodes.length - 1);
+    this.positionGenerations[idx] = this.generation;
+    this.positions[idx] = position;
+    this.bubbleUp(position);
   }
 
   pop(): number {
     const top = this.nodes[0];
     const last = this.nodes.pop()!;
+    // Generation zero is reserved as the "not in heap" marker.
+    this.positionGenerations[top] = 0;
     if (this.nodes.length > 0) {
       this.nodes[0] = last;
+      this.positions[last] = 0;
       this.sinkDown(0);
     }
     return top;
   }
 
-  private bubbleUp(n: number) {
+  private bubbleUp(n: number): void {
     const item = this.nodes[n];
     const score = this.scores[item];
     while (n > 0) {
       const parentN = (n - 1) >> 1;
       const parent = this.nodes[parentN];
       if (score >= this.scores[parent]) break;
-      this.nodes[parentN] = item;
       this.nodes[n] = parent;
+      this.positions[parent] = n;
       n = parentN;
     }
+    this.nodes[n] = item;
+    this.positions[item] = n;
   }
 
-  private sinkDown(n: number) {
+  private sinkDown(n: number): void {
     const length = this.nodes.length;
     const item = this.nodes[n];
     const score = this.scores[item];
@@ -422,26 +449,27 @@ class MinHeap {
       let swapScore = score;
 
       if (leftN < length) {
-        const ls = this.scores[this.nodes[leftN]];
-        if (ls < swapScore) {
-          swapScore = ls;
+        const leftScore = this.scores[this.nodes[leftN]];
+        if (leftScore < swapScore) {
+          swapScore = leftScore;
           swapN = leftN;
         }
       }
       if (rightN < length) {
-        const rs = this.scores[this.nodes[rightN]];
-        if (rs < swapScore) {
-          swapN = rightN;
-        }
+        const rightScore = this.scores[this.nodes[rightN]];
+        if (rightScore < swapScore) swapN = rightN;
       }
       if (swapN === -1) break;
-      this.nodes[n] = this.nodes[swapN];
+
+      const child = this.nodes[swapN];
+      this.nodes[n] = child;
+      this.positions[child] = n;
       this.nodes[swapN] = item;
+      this.positions[item] = swapN;
       n = swapN;
     }
   }
 }
-
 
 function getOctileDistance(
   gx: number,
@@ -528,12 +556,12 @@ export function findPath(
     open = existingHeap;
     // A dimension change replaces the Float32Array, so always refresh the
     // heap's score reference while retaining its node buffer and instance.
-    open.reset(fScore);
+    open.reset(fScore, generation);
   } else {
-    open = new MinHeap(fScore, scratch.heapNodes);
+    open = new MinHeap(\n      fScore,\n      scratch.heapNodes,\n      scratch.heapPositions,\n      scratch.heapPositionGenerations,\n      generation,\n    );
     scratch.heap = open;
   }
-  open.push(startIdx);
+  open.pushOrDecrease(startIdx);
 
   let found = false;
   let iterations = 0;
@@ -578,7 +606,7 @@ export function findPath(
         cameFrom[nIdx] = current;
         gScore[nIdx] = tentativeG;
         fScore[nIdx] = tentativeG + getOctileDistance(nx, nz, goal.gx, goal.gz);
-        open.push(nIdx);
+        open.pushOrDecrease(nIdx);
       }
     }
   }
