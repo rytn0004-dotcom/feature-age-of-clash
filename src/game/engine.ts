@@ -339,7 +339,10 @@ import {
   assignRaidTargets,
   createRaidTargetAssignmentScratch,
   clearRaidTargetAssignmentScratch,
+  createCombatFormationLayoutScratch,
+  clearCombatFormationLayoutScratch,
   layoutCombatFormation,
+  type CombatFormationSlot,
   selectClusterFocusTarget,
   selectOptimalCombatTarget,
   shouldSwitchCombatTarget,
@@ -703,6 +706,9 @@ export class RtsEngine {
   private aiRangedStrikeUnitScratch: UnitEntity[] = [];
   private aiRaidTargetAssignmentScratch = createRaidTargetAssignmentScratch<UnitEntity, UnitEntity>();
   private aiRaidTargetByUnitScratch = new Map<string, string>();
+  /** Reusable AI formation roles, slots and unit-ID lookup for cluster assaults. */
+  private aiCombatFormationLayoutScratch = createCombatFormationLayoutScratch();
+  private aiCombatFormationSlotByUnitIdScratch = new Map<string, CombatFormationSlot>();
   private aiNodeRelocationReadyAt = new Map<string, number>();
   private aiCampPlacementReadyAt = new Map<string, number>();
   /** Per-faction economic planning buffers reused between sequential AI decisions. */
@@ -2067,6 +2073,8 @@ export class RtsEngine {
     this.aiRangedStrikeUnitScratch.length = 0;
     clearRaidTargetAssignmentScratch(this.aiRaidTargetAssignmentScratch);
     this.aiRaidTargetByUnitScratch.clear();
+    clearCombatFormationLayoutScratch(this.aiCombatFormationLayoutScratch);
+    this.aiCombatFormationSlotByUnitIdScratch.clear();
     this.aiEconomicWorkerScratch.length = 0;
     this.aiConstructionResumeCandidatesScratch.length = 0;
     this.aiConstructionResumeSelectionScratch.activeBuilderCount = 0;
@@ -17222,9 +17230,17 @@ export class RtsEngine {
             x: strikeUnits.reduce((sum, unit) => sum + unit.x, 0) / Math.max(1, strikeUnits.length),
             z: strikeUnits.reduce((sum, unit) => sum + unit.z, 0) / Math.max(1, strikeUnits.length),
           };
-          const formationSlots = new Map(
-            layoutCombatFormation(strikeUnits, { x: goalX, z: goalZ }).map((entry) => [entry.unitId, entry] as const)
+          const formationSlots = this.aiCombatFormationSlotByUnitIdScratch;
+          formationSlots.clear();
+          const formationSlotEntries = layoutCombatFormation(
+            strikeUnits,
+            { x: goalX, z: goalZ },
+            84,
+            this.aiCombatFormationLayoutScratch,
           );
+          for (const entry of formationSlotEntries) {
+            formationSlots.set(entry.unitId, entry);
+          }
 
           strikeUnits.forEach((unit) => {
             if (unit.unitDef.category !== 'worker') {
@@ -17947,6 +17963,8 @@ export class RtsEngine {
     this.aiRangedStrikeUnitScratch.length = 0;
     clearRaidTargetAssignmentScratch(this.aiRaidTargetAssignmentScratch);
     this.aiRaidTargetByUnitScratch.clear();
+    clearCombatFormationLayoutScratch(this.aiCombatFormationLayoutScratch);
+    this.aiCombatFormationSlotByUnitIdScratch.clear();
     this.aiNodeRelocationWorkerByNodeScratch.clear();
     this.participantLookupById.clear();
     this.participantLookupSource = null;

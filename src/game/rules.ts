@@ -3093,39 +3093,116 @@ export interface CombatFormationSlot {
  * Melee screens the front, ranged and siege stay behind, cavalry spreads to both flanks,
  * and support units occupy the protected middle line. Workers are intentionally excluded.
  */
+export type CombatFormationLayoutMember = Pick<UnitEntity, 'id' | 'x' | 'z' | 'unitDef'>;
+
+export interface CombatFormationLayoutScratch {
+  members: CombatFormationLayoutMember[];
+  seenUnitIds: Set<string>;
+  frontline: CombatFormationLayoutMember[];
+  backline: CombatFormationLayoutMember[];
+  cavalry: CombatFormationLayoutMember[];
+  support: CombatFormationLayoutMember[];
+  siege: CombatFormationLayoutMember[];
+  output: CombatFormationSlot[];
+}
+
+/** Creates reusable role rosters and output records for sequential formation layouts. */
+export function createCombatFormationLayoutScratch(): CombatFormationLayoutScratch {
+  return {
+    members: [],
+    seenUnitIds: new Set<string>(),
+    frontline: [],
+    backline: [],
+    cavalry: [],
+    support: [],
+    siege: [],
+    output: [],
+  };
+}
+
+/** Releases all entity and slot references held by a match-local formation workspace. */
+export function clearCombatFormationLayoutScratch(scratch: CombatFormationLayoutScratch): void {
+  scratch.members.length = 0;
+  scratch.seenUnitIds.clear();
+  scratch.frontline.length = 0;
+  scratch.backline.length = 0;
+  scratch.cavalry.length = 0;
+  scratch.support.length = 0;
+  scratch.siege.length = 0;
+  scratch.output.length = 0;
+}
+
+/**
+ * Assigns deterministic role-based approach slots around a shared objective.
+ * Melee screens the front, cavalry spreads to the flanks, ranged/special units stay
+ * protected and siege remains rearward. A supplied scratch keeps role arrays and
+ * slot objects reusable across repeated AI decisions.
+ */
 export function layoutCombatFormation(
-  units: readonly Pick<UnitEntity, 'id' | 'x' | 'z' | 'unitDef'>[],
+  units: readonly CombatFormationLayoutMember[],
   objective: { x: number; z: number },
-  maxWorldExtent = 84
+  maxWorldExtent = 84,
+  reusableScratch?: CombatFormationLayoutScratch,
 ): CombatFormationSlot[] {
+  const scratch = reusableScratch ?? createCombatFormationLayoutScratch();
+  const members = scratch.members;
+  const seenUnitIds = scratch.seenUnitIds;
+  const frontline = scratch.frontline;
+  const backline = scratch.backline;
+  const cavalry = scratch.cavalry;
+  const support = scratch.support;
+  const siege = scratch.siege;
+  const result = scratch.output;
+
+  members.length = 0;
+  seenUnitIds.clear();
+  frontline.length = 0;
+  backline.length = 0;
+  cavalry.length = 0;
+  support.length = 0;
+  siege.length = 0;
+
   if (
     !Number.isFinite(objective.x) ||
     !Number.isFinite(objective.z) ||
     !Number.isFinite(maxWorldExtent) ||
     maxWorldExtent <= 0
   ) {
-    return [];
+    result.length = 0;
+    return result;
   }
 
-  const seenUnitIds = new Set<string>();
-  const members = units.filter((unit) => {
+  let sumX = 0;
+  let sumZ = 0;
+  for (const unit of units) {
     if (
       !unit.id ||
       !Number.isFinite(unit.x) ||
       !Number.isFinite(unit.z) ||
       unit.unitDef.category === 'worker' ||
       seenUnitIds.has(unit.id)
-    ) {
-      return false;
-    }
+    ) continue;
+
     seenUnitIds.add(unit.id);
-    return true;
-  });
+    members.push(unit);
+    sumX += unit.x;
+    sumZ += unit.z;
+    switch (unit.unitDef.category) {
+      case 'melee': frontline.push(unit); break;
+      case 'ranged': backline.push(unit); break;
+      case 'cavalry': cavalry.push(unit); break;
+      case 'special': support.push(unit); break;
+      case 'siege': siege.push(unit); break;
+    }
+  }
 
-  if (members.length === 0) return [];
+  if (members.length === 0) {
+    result.length = 0;
+    return result;
+  }
 
-  const centerX = members.reduce((sum, unit) => sum + unit.x, 0) / members.length;
-  const centerZ = members.reduce((sum, unit) => sum + unit.z, 0) / members.length;
+  const centerX = sumX / members.length;
+  const centerZ = sumZ / members.length;
   let dirX = objective.x - centerX;
   let dirZ = objective.z - centerZ;
   const dirLength = Math.hypot(dirX, dirZ);
@@ -3139,61 +3216,64 @@ export function layoutCombatFormation(
   const sideX = -dirZ;
   const sideZ = dirX;
   const limit = Math.max(1, maxWorldExtent);
+  const spacingScale = Math.min(1.55, 1 + Math.max(0, members.length - 8) * 0.006);
+  const centered = (index: number, count: number, spacing: number) =>
+    (index - (count - 1) / 2) * spacing;
+  let outputIndex = 0;
 
-  const clamp = (value: number) => Math.max(-limit, Math.min(limit, value));
-  const slot = (
+  const writeSlot = (
     unitId: string,
     role: CombatFormationRole,
     depth: number,
     lateral: number,
-    lateralIndex: number
-  ): CombatFormationSlot => ({
-    unitId,
-    role,
-    lateralIndex,
-    x: clamp(objective.x - dirX * depth + sideX * lateral),
-    z: clamp(objective.z - dirZ * depth + sideZ * lateral),
-  });
-  const sorted = (category: UnitCategory) =>
-    members
-      .filter((unit) => unit.unitDef.category === category)
-      .sort((a, b) => a.id.localeCompare(b.id));
-  const centered = (index: number, count: number, spacing: number) =>
-    (index - (count - 1) / 2) * spacing;
-  // Keep dense formations readable as armies grow without letting their rear ranks
-  // collapse into the frontline at chokepoints.
-  const spacingScale = Math.min(1.55, 1 + Math.max(0, members.length - 8) * 0.006);
+    lateralIndex: number,
+  ): void => {
+    const x = Math.max(-limit, Math.min(limit, objective.x - dirX * depth + sideX * lateral));
+    const z = Math.max(-limit, Math.min(limit, objective.z - dirZ * depth + sideZ * lateral));
+    let entry = result[outputIndex];
+    if (!entry) {
+      entry = { unitId, role, lateralIndex, x, z };
+      result.push(entry);
+    } else {
+      entry.unitId = unitId;
+      entry.role = role;
+      entry.lateralIndex = lateralIndex;
+      entry.x = x;
+      entry.z = z;
+    }
+    outputIndex++;
+  };
 
-  const result: CombatFormationSlot[] = [];
+  frontline.sort((a, b) => a.id.localeCompare(b.id));
+  for (let index = 0; index < frontline.length; index++) {
+    writeSlot(frontline[index].id, 'frontline', 5.2 * spacingScale, centered(index, frontline.length, 2.1 * spacingScale), index);
+  }
 
-  const frontline = sorted('melee');
-  frontline.forEach((unit, index) =>
-    result.push(slot(unit.id, 'frontline', 5.2 * spacingScale, centered(index, frontline.length, 2.1 * spacingScale), index))
-  );
+  backline.sort((a, b) => a.id.localeCompare(b.id));
+  for (let index = 0; index < backline.length; index++) {
+    writeSlot(backline[index].id, 'backline', 11.2 * spacingScale, centered(index, backline.length, 2.4 * spacingScale), index);
+  }
 
-  const backline = sorted('ranged');
-  backline.forEach((unit, index) =>
-    result.push(slot(unit.id, 'backline', 11.2 * spacingScale, centered(index, backline.length, 2.4 * spacingScale), index))
-  );
-
-  const cavalry = sorted('cavalry');
-  cavalry.forEach((unit, index) => {
+  cavalry.sort((a, b) => a.id.localeCompare(b.id));
+  for (let index = 0; index < cavalry.length; index++) {
     const rank = Math.floor(index / 2);
     const flank = index % 2 === 0 ? -1 : 1;
-    result.push(slot(unit.id, 'flank', (8.2 + rank * 1.4) * spacingScale, flank * (5.2 + rank * 2.1) * spacingScale, index));
-  });
+    writeSlot(cavalry[index].id, 'flank', (8.2 + rank * 1.4) * spacingScale, flank * (5.2 + rank * 2.1) * spacingScale, index);
+  }
 
-  const support = sorted('special');
-  support.forEach((unit, index) =>
-    result.push(slot(unit.id, 'support', 9.0 * spacingScale, centered(index, support.length, 2.7 * spacingScale), index))
-  );
+  support.sort((a, b) => a.id.localeCompare(b.id));
+  for (let index = 0; index < support.length; index++) {
+    writeSlot(support[index].id, 'support', 9.0 * spacingScale, centered(index, support.length, 2.7 * spacingScale), index);
+  }
 
-  const siege = sorted('siege');
-  siege.forEach((unit, index) =>
-    result.push(slot(unit.id, 'siege', 18.5 * spacingScale, centered(index, siege.length, 3.6 * spacingScale), index))
-  );
+  siege.sort((a, b) => a.id.localeCompare(b.id));
+  for (let index = 0; index < siege.length; index++) {
+    writeSlot(siege[index].id, 'siege', 18.5 * spacingScale, centered(index, siege.length, 3.6 * spacingScale), index);
+  }
 
-  return result.sort((a, b) => a.unitId.localeCompare(b.unitId));
+  result.length = outputIndex;
+  result.sort((a, b) => a.unitId.localeCompare(b.unitId));
+  return result;
 }
 
 export interface RaidTargetAssignment {

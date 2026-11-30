@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   assignRaidTargets as assignRaidTargetsWithScratch,
   createRaidTargetAssignmentScratch,
+  createCombatFormationLayoutScratch,
+  clearCombatFormationLayoutScratch,
+  layoutCombatFormation as layoutCombatFormationWithScratch,
 } from './rules';
 import {
   canAfford,
@@ -5614,4 +5617,54 @@ test('raid target assignment: reusable scratch preserves sticky ordering and cle
   const empty = assignRaidTargetsWithScratch([], workers, 2, scratch);
   assert.equal(empty, firstArray);
   assert.equal(empty.length, 0, 'empty inputs clear a previous result');
+});
+
+
+test('combat formation layout: reusable role arrays and slot records match fresh deterministic layouts', async () => {
+  const { layoutCombatFormation } = await import('./rules');
+  const unit = (id: string, category: UnitEntity['unitDef']['category'], x: number, z: number) => ({
+    id,
+    x,
+    z,
+    unitDef: { category } as UnitEntity['unitDef'],
+  });
+  const units = [
+    unit('cav-b', 'cavalry', -2, 1),
+    unit('archer-a', 'ranged', 0, 1),
+    unit('inf-b', 'melee', 1, 0),
+    unit('siege-a', 'siege', -1, -1),
+    unit('inf-a', 'melee', 0, -1),
+    unit('support-a', 'special', 2, 0),
+    unit('worker-ignored', 'worker', 0, 0),
+    unit('inf-a', 'melee', 100, 100),
+  ];
+  const scratch = createCombatFormationLayoutScratch();
+  const first = layoutCombatFormationWithScratch(units, { x: 30, z: 0 }, 84, scratch);
+  const firstArray = first;
+  const firstRecord = first[0];
+  assert.deepEqual(first, layoutCombatFormation(units, { x: 30, z: 0 }));
+
+  const nextObjective = { x: 42, z: 6 };
+  const second = layoutCombatFormationWithScratch([...units].reverse(), nextObjective, 84, scratch);
+  assert.equal(second, firstArray, 'the output array is reused');
+  assert.equal(second[0], firstRecord, 'existing slot records are updated in place');
+  assert.deepEqual(second, layoutCombatFormation(units, nextObjective));
+  assert.deepEqual(
+    second.map(slot => slot.role),
+    ['backline', 'flank', 'frontline', 'frontline', 'siege', 'support'],
+    'all combat roles remain represented and worker/duplicate IDs remain excluded',
+  );
+
+  const cleared = layoutCombatFormationWithScratch(
+    [unit('worker-only', 'worker', 0, 0)],
+    nextObjective,
+    84,
+    scratch,
+  );
+  assert.equal(cleared, firstArray);
+  assert.equal(cleared.length, 0, 'a roster without combat units clears stale slots');
+
+  clearCombatFormationLayoutScratch(scratch);
+  assert.equal(scratch.members.length, 0);
+  assert.equal(scratch.output.length, 0);
 });
