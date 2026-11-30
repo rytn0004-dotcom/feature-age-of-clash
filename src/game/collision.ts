@@ -541,24 +541,33 @@ export function resolveUnitUnitCollisions(
     let cachedMinCellZ = Number.NaN;
     let cachedMaxCellZ = Number.NaN;
     let candidateCursor = 0;
+    // Candidate bounds can only change after an overlap correction moves one of
+    // the pair members. Avoid four floor operations for every rejected candidate.
+    let boundsNeedCheck = true;
+    let forceCandidateRefresh = false;
 
     while (true) {
-      const minCellX = Math.floor((u1.x - reach) / COLLISION_CELL_SIZE);
-      const maxCellX = Math.floor((u1.x + reach) / COLLISION_CELL_SIZE);
-      const minCellZ = Math.floor((u1.z - reach) / COLLISION_CELL_SIZE);
-      const maxCellZ = Math.floor((u1.z + reach) / COLLISION_CELL_SIZE);
-      if (
-        minCellX !== cachedMinCellX ||
-        maxCellX !== cachedMaxCellX ||
-        minCellZ !== cachedMinCellZ ||
-        maxCellZ !== cachedMaxCellZ
-      ) {
-        nearbyCollisionEntries(index, u1.x, u1.z, reach, candidates);
-        candidateCursor = 0;
-        cachedMinCellX = minCellX;
-        cachedMaxCellX = maxCellX;
-        cachedMinCellZ = minCellZ;
-        cachedMaxCellZ = maxCellZ;
+      if (boundsNeedCheck) {
+        const minCellX = Math.floor((u1.x - reach) / COLLISION_CELL_SIZE);
+        const maxCellX = Math.floor((u1.x + reach) / COLLISION_CELL_SIZE);
+        const minCellZ = Math.floor((u1.z - reach) / COLLISION_CELL_SIZE);
+        const maxCellZ = Math.floor((u1.z + reach) / COLLISION_CELL_SIZE);
+        if (
+          forceCandidateRefresh ||
+          minCellX !== cachedMinCellX ||
+          maxCellX !== cachedMaxCellX ||
+          minCellZ !== cachedMinCellZ ||
+          maxCellZ !== cachedMaxCellZ
+        ) {
+          nearbyCollisionEntries(index, u1.x, u1.z, reach, candidates);
+          candidateCursor = 0;
+          cachedMinCellX = minCellX;
+          cachedMaxCellX = maxCellX;
+          cachedMinCellZ = minCellZ;
+          cachedMaxCellZ = maxCellZ;
+        }
+        boundsNeedCheck = false;
+        forceCandidateRefresh = false;
       }
 
       let next: CollisionEntry<UnitEntity> | undefined;
@@ -597,13 +606,18 @@ export function resolveUnitUnitCollisions(
       u1.z -= nz * push * firstDisplacementShare;
       u2.x += nx * push * secondDisplacementShare;
       u2.z += nz * push * secondDisplacementShare;
+      const firstXBefore = u1.x;
+      const firstZBefore = u1.z;
       const firstChangedCell = moveCollisionEntry(index, first);
       const secondChangedCell = moveCollisionEntry(index, next);
-      if (firstChangedCell || secondChangedCell) {
-        cachedMinCellX = Number.NaN;
-        cachedMaxCellX = Number.NaN;
-        cachedMinCellZ = Number.NaN;
-        cachedMaxCellZ = Number.NaN;
+      if (
+        u1.x !== firstXBefore ||
+        u1.z !== firstZBefore ||
+        firstChangedCell ||
+        secondChangedCell
+      ) {
+        boundsNeedCheck = true;
+        forceCandidateRefresh = firstChangedCell || secondChangedCell;
       }
     }
   }
@@ -630,23 +644,28 @@ export function resolveUnitBuildingCollisions(
     let cachedMinCellZ = Number.NaN;
     let cachedMaxCellZ = Number.NaN;
     let candidateCursor = 0;
+    // Recheck the query AABB only after this unit is actually displaced.
+    let boundsNeedCheck = true;
     while (true) {
-      const minCellX = Math.floor((unit.x - reach) / COLLISION_CELL_SIZE);
-      const maxCellX = Math.floor((unit.x + reach) / COLLISION_CELL_SIZE);
-      const minCellZ = Math.floor((unit.z - reach) / COLLISION_CELL_SIZE);
-      const maxCellZ = Math.floor((unit.z + reach) / COLLISION_CELL_SIZE);
-      if (
-        minCellX !== cachedMinCellX ||
-        maxCellX !== cachedMaxCellX ||
-        minCellZ !== cachedMinCellZ ||
-        maxCellZ !== cachedMaxCellZ
-      ) {
-        nearbyCollisionEntries(index, unit.x, unit.z, reach, candidates);
-        candidateCursor = 0;
-        cachedMinCellX = minCellX;
-        cachedMaxCellX = maxCellX;
-        cachedMinCellZ = minCellZ;
-        cachedMaxCellZ = maxCellZ;
+      if (boundsNeedCheck) {
+        const minCellX = Math.floor((unit.x - reach) / COLLISION_CELL_SIZE);
+        const maxCellX = Math.floor((unit.x + reach) / COLLISION_CELL_SIZE);
+        const minCellZ = Math.floor((unit.z - reach) / COLLISION_CELL_SIZE);
+        const maxCellZ = Math.floor((unit.z + reach) / COLLISION_CELL_SIZE);
+        if (
+          minCellX !== cachedMinCellX ||
+          maxCellX !== cachedMaxCellX ||
+          minCellZ !== cachedMinCellZ ||
+          maxCellZ !== cachedMaxCellZ
+        ) {
+          nearbyCollisionEntries(index, unit.x, unit.z, reach, candidates);
+          candidateCursor = 0;
+          cachedMinCellX = minCellX;
+          cachedMaxCellX = maxCellX;
+          cachedMinCellZ = minCellZ;
+          cachedMaxCellZ = maxCellZ;
+        }
+        boundsNeedCheck = false;
       }
 
       let next: CollisionEntry<BuildingEntity> | undefined;
@@ -671,6 +690,7 @@ export function resolveUnitBuildingCollisions(
       const nz = dist > 0.0001 ? dz / dist : 0;
       unit.x = building.x + nx * (minDist + 0.02);
       unit.z = building.z + nz * (minDist + 0.02);
+      boundsNeedCheck = true;
     }
   }
 }
@@ -747,6 +767,7 @@ export function resolveUnitResourceCollisions(
       const nz = dist > 0.0001 ? dz / dist : 1;
       unit.x = node.x + nx * (minDist + 0.02);
       unit.z = node.z + nz * (minDist + 0.02);
+      boundsNeedCheck = true;
     }
   }
 }
