@@ -520,7 +520,7 @@ test('collision scratch: reuses collision maps, entries, buckets and candidate b
   assert.equal(scratch.unitIndex.buckets, unitMap);
   assert.equal(scratch.unitIndex.entries, unitEntries);
   assert.ok(previousUnitEntries.has(scratch.unitIndex.entries[0]!), 'an existing entity entry object should be recycled');
-  const packedNextCellKey = 16 * (2 ** 26) + 16;
+  const packedNextCellKey = 8 * (2 ** 26) + 8;
   assert.ok(previousUnitBuckets.has(scratch.unitIndex.buckets.get(packedNextCellKey)!), 'an existing unit bucket array should be recycled');
   assert.equal(scratch.unitCandidates, unitCandidates);
   assert.deepEqual(scratch.unitIndex.entries.map(entry => entry?.item.id), ['next-unit']);
@@ -625,7 +625,7 @@ test('collision grid: packs negative cells and safely falls back for extreme coo
   resolveUnitUnitCollisions(units, 0, scratch);
 
   const keys = [...scratch.unitIndex.buckets.keys()];
-  assert.ok(keys.includes(-5 * (2 ** 26) - 9), 'ordinary negative cells should use packed numeric keys');
-  assert.ok(keys.includes('0:150000000'), 'large positive cells should use the safe string fallback');
-  assert.ok(keys.includes('0:-150000000'), 'large negative cells should use a distinct safe string fallback');
+  assert.ok(keys.includes(-3 * (2 ** 26) - 5), 'ordinary negative cells should use packed numeric keys');
+  assert.ok(keys.includes('0:75000000'), 'large positive cells should use the safe string fallback');
+  assert.ok(keys.includes('0:-75000000'), 'large negative cells should use a distinct safe string fallback');
 });
