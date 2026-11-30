@@ -49,6 +49,8 @@ export interface PathfindingScratch {
   seenGeneration: Uint32Array;
   closedGeneration: Uint32Array;
   heapNodes: number[];
+  heapPositions: Int32Array;
+  heapPositionGenerations: Uint32Array;
   pathIndices: number[];
   heap: MinHeap | null;
 }
@@ -64,6 +66,8 @@ export function createPathfindingScratch(dim = NAV_GRID_DIM): PathfindingScratch
     seenGeneration: new Uint32Array(capacity),
     closedGeneration: new Uint32Array(capacity),
     heapNodes: [],
+    heapPositions: new Int32Array(capacity),
+    heapPositionGenerations: new Uint32Array(capacity),
     pathIndices: [],
     heap: null,
   };
@@ -78,6 +82,8 @@ function preparePathfindingScratch(scratch: PathfindingScratch, total: number): 
     scratch.cameFrom = new Int32Array(total);
     scratch.seenGeneration = new Uint32Array(total);
     scratch.closedGeneration = new Uint32Array(total);
+    scratch.heapPositions = new Int32Array(total);
+    scratch.heapPositionGenerations = new Uint32Array(total);
     scratch.heapNodes.length = 0;
     scratch.pathIndices.length = 0;
   }
@@ -87,6 +93,7 @@ function preparePathfindingScratch(scratch: PathfindingScratch, total: number): 
     // Extremely long-running sessions can eventually wrap the stamp counter.
     scratch.seenGeneration.fill(0);
     scratch.closedGeneration.fill(0);
+    scratch.heapPositionGenerations.fill(0);
     scratch.searchGeneration = 1;
   }
   scratch.heapNodes.length = 0;
@@ -558,7 +565,13 @@ export function findPath(
     // heap's score reference while retaining its node buffer and instance.
     open.reset(fScore, generation);
   } else {
-    open = new MinHeap(\n      fScore,\n      scratch.heapNodes,\n      scratch.heapPositions,\n      scratch.heapPositionGenerations,\n      generation,\n    );
+    open = new MinHeap(
+      fScore,
+      scratch.heapNodes,
+      scratch.heapPositions,
+      scratch.heapPositionGenerations,
+      generation,
+    );
     scratch.heap = open;
   }
   open.pushOrDecrease(startIdx);
