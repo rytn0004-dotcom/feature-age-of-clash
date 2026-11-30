@@ -489,13 +489,12 @@ async function main() {
         decorations.shadowInstances >= decorations.liveNonGarrisonedUnits,
         "Instanced decorations are missing one or more visible live units.",
       );
-      for (const key of ["fps", "frameAverageMs", "p95Ms", "hitchMs", "simulationAverageMs", "unitUpdatePreparationAverageMs", "unitUpdateRosterAverageMs", "renderAverageMs", "drawCalls", "triangles", "aiDecisionAverageMs"]) {
+      for (const key of ["fps", "frameAverageMs", "p95Ms", "hitchMs", "simulationAverageMs", "unitUpdatePreparationAverageMs", "unitUpdateRosterAverageMs", "unitUpdateMaintenanceAverageMs", "unitUpdateBehaviorAverageMs", "renderAverageMs", "drawCalls", "triangles", "aiDecisionAverageMs"]) {
         assert.ok(Number.isFinite(telemetry[key]) && telemetry[key] > 0, "Invalid F3 metric: " + key);
       }
-      assert.ok(
-        Number.isFinite(telemetry.unitUpdateCleanupAverageMs) && telemetry.unitUpdateCleanupAverageMs >= 0,
-        "Invalid F3 metric: unitUpdateCleanupAverageMs",
-      );
+      for (const key of ["unitUpdateCleanupAverageMs", "unitUpdateBadgeAverageMs"]) {
+        assert.ok(Number.isFinite(telemetry[key]) && telemetry[key] >= 0, "Invalid F3 metric: " + key);
+      }
       telemetry.drawCalls = Math.floor(telemetry.drawCalls);
       telemetry.triangles = Math.floor(telemetry.triangles);
       assert.ok(telemetry.aiHeartbeat > 0, "AI decision heartbeat did not advance during the browser battle.");
@@ -1396,6 +1395,8 @@ async function main() {
         " ms, sim " + telemetry.simulationAverageMs.toFixed(2) + " ms (units " + telemetry.unitUpdateAverageMs.toFixed(2) +
         ", prep/roster/cleanup " + telemetry.unitUpdatePreparationAverageMs.toFixed(2) + "/" +
         telemetry.unitUpdateRosterAverageMs.toFixed(2) + "/" + telemetry.unitUpdateCleanupAverageMs.toFixed(2) +
+        ", maint/behavior/badge " + telemetry.unitUpdateMaintenanceAverageMs.toFixed(2) + "/" +
+        telemetry.unitUpdateBehaviorAverageMs.toFixed(2) + "/" + telemetry.unitUpdateBadgeAverageMs.toFixed(2) +
         ", collisions U/B/R " + telemetry.unitCollisionAverageMs.toFixed(2) + "/" +
         telemetry.buildingCollisionAverageMs.toFixed(2) + "/" + telemetry.resourceCollisionAverageMs.toFixed(2) +
         ", visual " + telemetry.unitVisualSyncAverageMs.toFixed(2) + "), AI " + telemetry.aiDecisionAverageMs.toFixed(2) +
