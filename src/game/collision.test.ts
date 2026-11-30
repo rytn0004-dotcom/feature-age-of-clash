@@ -172,6 +172,34 @@ test('collision broad phase: centered overlaps stay deterministic and skip dead 
   assert.deepEqual([dead.x, dead.z], [0, 0]);
 });
 
+test('building collision broad phase refreshes after displacement exposes an adjacent cell', () => {
+  const unit = makeUnit('building-edge-unit', 13.8, 0);
+  const firstBuilding = makeBuilding('building-edge-first', 13.8, 0, 'tower');
+  const newlyCoveredBuilding = makeBuilding('building-edge-second', 17.5, 0, 'tower');
+
+  resolveUnitBuildingCollisions([unit], [firstBuilding, newlyCoveredBuilding]);
+
+  const requiredDistance = 1.65 + getUnitColliderRadius('melee') + 0.02;
+  assert.ok(
+    Math.hypot(unit.x - newlyCoveredBuilding.x, unit.z - newlyCoveredBuilding.z) >= requiredDistance - 1e-6,
+    'the newly covered building cell must be checked after the first building displaces the unit',
+  );
+});
+
+test('resource collision broad phase refreshes after displacement exposes an adjacent cell', () => {
+  const unit = makeUnit('resource-edge-unit', 13.7, 0);
+  const firstResource = makeResource('resource-edge-first', 13.7, 0, 'gold');
+  const newlyCoveredResource = makeResource('resource-edge-second', 17.8, 0, 'gold');
+
+  resolveUnitResourceCollisions([unit], [firstResource, newlyCoveredResource]);
+
+  const requiredDistance = getResourceColliderRadius('gold') + getUnitColliderRadius('melee') + 0.02;
+  assert.ok(
+    Math.hypot(unit.x - newlyCoveredResource.x, unit.z - newlyCoveredResource.z) >= requiredDistance - 1e-6,
+    'the newly covered resource cell must be checked after the first resource displaces the unit',
+  );
+});
+
 test('collision broad phase: units are pushed outside solid buildings but gates and breached walls remain passable', () => {
   const trapped = makeUnit('trapped', 0, 0);
   const townCenter = makeBuilding('tc', 0, 0, 'town_center', 5);
