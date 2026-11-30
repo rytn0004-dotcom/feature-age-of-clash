@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createFrameTimeoutController } from './frameTimeoutController';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { groupEntitiesByFaction, rebuildEntityIdIndex } from './entityLookup';
 import { activateNextUnitCommand, enqueueCommandsForUnits, enqueueUnitCommand, takeNextUnitCommand } from './commandQueue';
@@ -622,6 +623,11 @@ export class RtsEngine {
   public isSoftwareGl = false;
 
   private frameId = 0;
+  private readonly frameTimeoutController = createFrameTimeoutController({
+    setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
+    clearTimeout: (timeoutId) => window.clearTimeout(timeoutId),
+  });
+  private pendingFrameSync: WebGLSync | null = null;
   private isDestroyed = false;
   private performanceOverlay: HTMLDivElement | null = null;
   private performanceOverlayVisible = false;
@@ -7907,19 +7913,23 @@ export class RtsEngine {
   }
 
   private afterDraw(cb: () => void) {
+    if (this.isDestroyed) return;
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    this.pendingFrameSync = sync;
     gl.flush();
     const poll = () => {
-      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (this.isDestroyed) return;
+      const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
       if (state === gl.UNSIGNALED) {
-        this.frameId = window.setTimeout(poll, 5);
+        this.frameTimeoutController.schedule(poll, 5);
       } else {
         if (sync) gl.deleteSync(sync);
-        this.frameId = window.setTimeout(cb, 60);
+        if (this.pendingFrameSync === sync) this.pendingFrameSync = null;
+        this.frameTimeoutController.schedule(cb, 60);
       }
     };
-    this.frameId = window.setTimeout(poll, 5);
+    this.frameTimeoutController.schedule(poll, 5);
   }
 
   private updateSimulation(dt: number) {
@@ -17818,6 +17828,19 @@ export class RtsEngine {
   public destroy() {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
+    // SoftwareGL advances through timer-driven fence polling rather than requestAnimationFrame.
+    // Stop that timer and release its outstanding fence before renderer disposal begins.
+    this.frameTimeoutController.dispose();
+    cancelAnimationFrame(this.frameId);
+    this.frameId = 0;
+    if (this.pendingFrameSync) {
+      try {
+        (this.renderer.getContext() as WebGL2RenderingContext).deleteSync(this.pendingFrameSync);
+      } catch {
+        // A lost WebGL context may already have invalidated the fence.
+      }
+      this.pendingFrameSync = null;
+    }
     for (const mesh of this.unitMeshes.values()) {
       disposeUnitVisualResources(mesh);
       this.scene.remove(mesh);
@@ -17901,7 +17924,6 @@ export class RtsEngine {
       });
     });
     this.groundZones = [];
-    cancelAnimationFrame(this.frameId);
     this.cleanupWindowListeners.forEach((fn) => fn());
     this.cleanupWindowListeners = [];
     this.performanceOverlay?.remove();
