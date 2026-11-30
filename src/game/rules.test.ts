@@ -5641,13 +5641,16 @@ test('combat formation layout: reusable role arrays and slot records match fresh
   const scratch = createCombatFormationLayoutScratch();
   const first = layoutCombatFormationWithScratch(units, { x: 30, z: 0 }, 84, scratch);
   const firstArray = first;
-  const firstRecord = first[0];
+  const firstRecords = new Set(first);
   assert.deepEqual(first, layoutCombatFormation(units, { x: 30, z: 0 }));
 
   const nextObjective = { x: 42, z: 6 };
   const second = layoutCombatFormationWithScratch([...units].reverse(), nextObjective, 84, scratch);
   assert.equal(second, firstArray, 'the output array is reused');
-  assert.equal(second[0], firstRecord, 'existing slot records are updated in place');
+  assert.ok(
+    second.every((slot) => firstRecords.has(slot)),
+    'the reusable slot-object pool is retained even when stable ID sorting changes positions',
+  );
   assert.deepEqual(second, layoutCombatFormation(units, nextObjective));
   assert.deepEqual(
     second.map(slot => slot.role),
