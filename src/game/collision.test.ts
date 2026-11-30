@@ -140,6 +140,19 @@ test('collision broad phase: exact unit tangency is not treated as overlap', () 
   assert.deepEqual([[first.x, first.z], [second.x, second.z]], before);
 });
 
+test('unit collision broad phase refreshes when correction crosses a query edge within the same home cell', () => {
+  const first = makeUnit('edge-first', 7.1, 0);
+  const second = makeUnit('edge-second', 6.8, 0);
+  const enteringCandidate = makeUnit('edge-entering', 8.02, 0);
+
+  resolveUnitUnitCollisions([first, second, enteringCandidate]);
+
+  assert.ok(
+    enteringCandidate.x > 8.02,
+    'a candidate in the newly covered adjacent cell must be resolved after the first pair shifts the query bounds',
+  );
+});
+
 test('collision broad phase: centered overlaps stay deterministic and skip dead or garrisoned units', () => {
   const firstA = makeUnit('a', 0, 0);
   const secondA = makeUnit('b', 0, 0);
