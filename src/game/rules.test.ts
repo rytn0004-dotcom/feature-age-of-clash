@@ -5590,6 +5590,7 @@ test('raid target assignment: reusable scratch preserves sticky ordering and cle
   const first = assignRaidTargetsWithScratch(raiders, workers, 2, scratch);
   const firstArray = first;
   const firstEntry = first[0];
+  const firstEntrySnapshot = { ...firstEntry };
   assert.deepEqual(first, [
     { raiderId: 'r1', targetId: 'w2' },
     { raiderId: 'r2', targetId: 'w1' },
@@ -5605,6 +5606,7 @@ test('raid target assignment: reusable scratch preserves sticky ordering and cle
   );
   assert.equal(second, firstArray, 'caller-owned output array is reused');
   assert.equal(second[0], firstEntry, 'existing result records are reused in place');
+  assert.deepEqual(firstEntrySnapshot, { raiderId: 'r1', targetId: 'w2' }, 'the saved snapshot retains the prior values');
   assert.deepEqual(second, [{ raiderId: 'solo', targetId: 'new-worker' }]);
   assert.equal(scratch.targetById.has('w1'), false, 'old target IDs are cleared');
   assert.equal(scratch.assigned.has('r1'), false, 'old raider assignments are cleared');

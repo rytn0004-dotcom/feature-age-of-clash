@@ -17014,6 +17014,10 @@ export class RtsEngine {
       // 6. Execute Tactical Combat Actions (Defend, Rally/Patrol, 1v1 Counter & Cluster Push)
       if (!combatCmd || aiArmy.length === 0) continue;
 
+      // A previous step of this same AI decision may have added a building.
+      // This guard is cheap on a stable roster and refreshes either index only
+      // when the backing array identity or membership count actually changed.
+      this.rebuildCombatEntityLookups();
       // Reuse match-scoped indexes rather than copying every unit and building
       // into new Maps and tuple arrays on each AI combat decision.
       const combatUnitById = this.combatUnitLookupById;
