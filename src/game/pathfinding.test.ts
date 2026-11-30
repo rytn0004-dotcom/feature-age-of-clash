@@ -160,7 +160,7 @@ test('A* indexed heap keeps one live entry per open cell and consistent position
     'indexed-heap searches should remain deterministic',
   );
 });
-\ntest('A* reuses the same min-heap instance and refreshes its score array after resizing', () => {
+test('A* reuses the same min-heap instance and refreshes its score array after resizing', () => {
   const scratch = createPathfindingScratch(9);
   const smallBlocked = new Uint8Array(9 * 9);
   for (let gz = 2; gz < 7; gz++) smallBlocked[gz * 9 + 4] = 1;
