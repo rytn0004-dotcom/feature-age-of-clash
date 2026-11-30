@@ -489,7 +489,7 @@ async function main() {
         decorations.shadowInstances >= decorations.liveNonGarrisonedUnits,
         "Instanced decorations are missing one or more visible live units.",
       );
-      for (const key of ["fps", "frameAverageMs", "p95Ms", "hitchMs", "simulationAverageMs", "renderAverageMs", "drawCalls", "triangles", "aiDecisionAverageMs"]) {
+      for (const key of ["fps", "frameAverageMs", "p95Ms", "hitchMs", "simulationAverageMs", "unitUpdatePreparationAverageMs", "unitUpdateRosterAverageMs", "unitUpdateCleanupAverageMs", "renderAverageMs", "drawCalls", "triangles", "aiDecisionAverageMs"]) {
         assert.ok(Number.isFinite(telemetry[key]) && telemetry[key] > 0, "Invalid F3 metric: " + key);
       }
       telemetry.drawCalls = Math.floor(telemetry.drawCalls);
@@ -1390,6 +1390,8 @@ async function main() {
       console.log("[browser-stress] " + count + " units: " +
         telemetry.fps.toFixed(1) + " FPS, avg " + telemetry.frameAverageMs.toFixed(2) + " ms, P95 " + telemetry.p95Ms.toFixed(2) +
         " ms, sim " + telemetry.simulationAverageMs.toFixed(2) + " ms (units " + telemetry.unitUpdateAverageMs.toFixed(2) +
+        ", prep/roster/cleanup " + telemetry.unitUpdatePreparationAverageMs.toFixed(2) + "/" +
+        telemetry.unitUpdateRosterAverageMs.toFixed(2) + "/" + telemetry.unitUpdateCleanupAverageMs.toFixed(2) +
         ", collisions U/B/R " + telemetry.unitCollisionAverageMs.toFixed(2) + "/" +
         telemetry.buildingCollisionAverageMs.toFixed(2) + "/" + telemetry.resourceCollisionAverageMs.toFixed(2) +
         ", visual " + telemetry.unitVisualSyncAverageMs.toFixed(2) + "), AI " + telemetry.aiDecisionAverageMs.toFixed(2) +
