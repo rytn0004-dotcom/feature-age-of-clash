@@ -9097,6 +9097,60 @@ export class RtsEngine {
     );
   }
 
+  /**
+   * Selects an AI squad's local focus target from the post-collision spatial snapshot.
+   * The selector still performs its own exact range/hostility/score checks; this only
+   * limits the candidate roster to the same centroid radius it already evaluates.
+   */
+  private selectNearbyClusterFocusTarget(
+    squadUnits: UnitEntity[],
+    maxSearchRange: number,
+  ): UnitEntity | BuildingEntity | null {
+    if (squadUnits.length === 0) return null;
+    if (!this.combatSpatialIndex) this.rebuildCombatSpatialIndex();
+
+    // Match selectClusterFocusTarget's centroid exactly, including dead squad
+    // entries: they remain part of the formation center but not the target roster.
+    let sumX = 0;
+    let sumZ = 0;
+    for (const unit of squadUnits) {
+      sumX += unit.x;
+      sumZ += unit.z;
+    }
+    const centerX = sumX / squadUnits.length;
+    const centerZ = sumZ / squadUnits.length;
+
+    // Mirror the target selector's squared-distance epsilon slack so candidates
+    // accepted exactly at the range boundary are never dropped by the broad phase.
+    const safeRange =
+      maxSearchRange === Infinity
+        ? Infinity
+        : Number.isFinite(maxSearchRange)
+          ? Math.max(0, maxSearchRange)
+          : 26;
+    const rangeSquared = safeRange * safeRange;
+    const rangeSlack = Number.isFinite(rangeSquared)
+      ? Math.max(1, rangeSquared) * Number.EPSILON * 4
+      : 0;
+    const queryRadius = safeRange === Infinity
+      ? Infinity
+      : Math.sqrt(rangeSquared + rangeSlack);
+
+    const candidates = queryCombatSpatialIndex(
+      this.combatSpatialIndex!,
+      centerX,
+      centerZ,
+      queryRadius,
+      this.combatTargetQueryScratch,
+    );
+    return selectClusterFocusTarget(
+      squadUnits,
+      candidates.units,
+      candidates.buildings,
+      { maxEnemyRangeFromCentroid: maxSearchRange },
+    );
+  }
+
   private resolveFormationTacticalSlot(
     unit: UnitEntity,
     target: UnitEntity | BuildingEntity,
@@ -17193,9 +17247,7 @@ export class RtsEngine {
 
           const clusterTarget =
             strikeUnits.length > 0
-              ? selectClusterFocusTarget(strikeUnits, this.units, this.buildings, {
-                  maxEnemyRangeFromCentroid: 32,
-                })
+              ? this.selectNearbyClusterFocusTarget(strikeUnits, 32)
               : null;
           // Keep the main ranged line on one high-value target. Raiding units
           // are excluded so their worker-harassment orders remain independent.
@@ -17211,9 +17263,7 @@ export class RtsEngine {
           }
           const rangedFocusTarget =
             rangedStrikeUnits.length >= 2
-              ? selectClusterFocusTarget(rangedStrikeUnits, this.units, this.buildings, {
-                  maxEnemyRangeFromCentroid: 32,
-                })
+              ? this.selectNearbyClusterFocusTarget(rangedStrikeUnits, 32)
               : null;
 
           const goalX = stronghold.x;

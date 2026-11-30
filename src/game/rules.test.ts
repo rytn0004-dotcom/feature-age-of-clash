@@ -1580,6 +1580,58 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
   const clusterTarget = selectClusterFocusTarget(squad, [healthyMelee, woundedArcher], [enemyFarm]);
   assert.equal(clusterTarget?.id, 'eaLow');
 
+  // A spatial broad phase must preserve the selector's complete result while
+  // excluding far-away candidates. The final score/tie-breaker remains unchanged.
+  const {
+    createCombatSpatialIndex,
+    queryCombatSpatialIndex,
+  } = await import('./combatSpatialIndex');
+  const indexedUnits = [
+    healthyMelee,
+    woundedArcher,
+    mkUnit('tie-z', 'ai2', 2, 'melee', 12, 0),
+    mkUnit('tie-a', 'ai2', 2, 'melee', 12, 0),
+    mkUnit('outside-radius', 'ai2', 2, 'ranged', 33, 0),
+    mkUnit('dead-nearby', 'ai2', 2, 'ranged', 2, 0, 0, 65, 14, 3.4),
+    { ...mkUnit('garrison-nearby', 'ai2', 2, 'ranged', 2, 1, 65, 65, 14, 3.4), garrisonedInBuildingId: 'tower' },
+  ];
+  const indexedBuildings = [
+    enemyFarm,
+    priorityTower,
+    mkBldg('outside-radius-tower', 'ai2', 2, 'tower', 35, 0),
+  ];
+  const clusterCentroid = {
+    x: squad.reduce((sum, unit) => sum + unit.x, 0) / squad.length,
+    z: squad.reduce((sum, unit) => sum + unit.z, 0) / squad.length,
+  };
+  const clusterRange = 32;
+  const clusterRangeSquared = clusterRange * clusterRange;
+  const clusterRangeSlack = Math.max(1, clusterRangeSquared) * Number.EPSILON * 4;
+  const broadPhaseRadius = Math.sqrt(clusterRangeSquared + clusterRangeSlack);
+  const clusterSpatialIndex = createCombatSpatialIndex(indexedUnits, indexedBuildings, 16);
+  const localCandidates = queryCombatSpatialIndex(
+    clusterSpatialIndex,
+    clusterCentroid.x,
+    clusterCentroid.z,
+    broadPhaseRadius,
+  );
+  const fullRosterFocus = selectClusterFocusTarget(
+    squad,
+    indexedUnits,
+    indexedBuildings,
+    { maxEnemyRangeFromCentroid: clusterRange },
+  );
+  const indexedFocus = selectClusterFocusTarget(
+    squad,
+    localCandidates.units,
+    localCandidates.buildings,
+    { maxEnemyRangeFromCentroid: clusterRange },
+  );
+  assert.equal(indexedFocus?.id, fullRosterFocus?.id, 'indexed candidates must preserve the full-roster target choice');
+  assert.ok(!localCandidates.units.some(unit => unit.id === 'outside-radius'));
+  assert.ok(!localCandidates.buildings.some(building => building.id === 'outside-radius-tower'));
+  assert.ok(!localCandidates.units.some(unit => unit.id === 'dead-nearby' || unit.id === 'garrison-nearby'));
+
   // Defensive structures compete with nearby troops instead of being skipped once
   // any unit is found. Siege groups should commit to an exposed tower over a worker.
   const siegeSquad = [
