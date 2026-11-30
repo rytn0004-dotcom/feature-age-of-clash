@@ -1597,7 +1597,7 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
   ];
   const indexedBuildings = [
     enemyFarm,
-    priorityTower,
+    mkBldg('indexed-tower', 'ai2', 2, 'tower', 9, 0),
     mkBldg('outside-radius-tower', 'ai2', 2, 'tower', 35, 0),
   ];
   const clusterCentroid = {
