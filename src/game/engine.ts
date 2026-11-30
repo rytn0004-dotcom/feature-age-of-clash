@@ -9405,6 +9405,9 @@ export class RtsEngine {
 
     for (let unitIndex = 0; unitIndex < currentUnits.length; unitIndex++) {
       const unit = currentUnits[unitIndex];
+      // Unit meshes remain keyed by stable unit ID for the unit's full lifetime.
+      // Resolve once and reuse through death, garrison and badge handling.
+      const unitMesh = this.unitMeshes.get(unit.id);
       if (unit.hp <= 0) {
         unit.wildlifeCarcassHarvestNodeId = undefined;
         unit.wildlifeCarcassHarvestActive = undefined;
@@ -9417,7 +9420,7 @@ export class RtsEngine {
           this.unloadTransport(unit);
         }
         // Unit died -> move mesh to smooth KO topple transition instead of sudden vanish!
-        const mesh = this.unitMeshes.get(unit.id);
+        const mesh = unitMesh;
         if (mesh) {
           this.unitMeshes.delete(unit.id);
           const badge = getCachedUnitBadgeByName(
@@ -9505,14 +9508,12 @@ export class RtsEngine {
           if (!boat) {
             unit.garrisonedInBuildingId = undefined;
             unit.state = 'idle';
-            const mesh = this.unitMeshes.get(unit.id);
-            if (mesh) mesh.visible = true;
+            if (unitMesh) unitMesh.visible = true;
           } else {
             unit.x = boat.x;
             unit.z = boat.z;
             setUnitVelocity(unit, 0, 0);
-            const mesh = this.unitMeshes.get(unit.id);
-            if (mesh) mesh.visible = false;
+            if (unitMesh) unitMesh.visible = false;
             continue;
           }
         }
@@ -9535,8 +9536,7 @@ export class RtsEngine {
               ? 3.0
               : 2.0;
           unit.hp = Math.min(unit.maxHp, unit.hp + healRate * dt);
-          const mesh = this.unitMeshes.get(unit.id);
-          if (mesh) mesh.visible = false;
+          if (unitMesh) unitMesh.visible = false;
           continue;
         }
       }
@@ -9664,7 +9664,7 @@ export class RtsEngine {
       }
 
       // Overhead Badge Visibility, Exclusive Saiyan Level badge, Action Status, and HP sync
-      const mesh = this.unitMeshes.get(unit.id);
+      const mesh = unitMesh;
       if (mesh) {
         const badge = getCachedUnitBadgeByName(
           mesh.userData as UnitBadgeLookupCache<THREE.Sprite>,
