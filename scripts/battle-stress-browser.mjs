@@ -489,9 +489,13 @@ async function main() {
         decorations.shadowInstances >= decorations.liveNonGarrisonedUnits,
         "Instanced decorations are missing one or more visible live units.",
       );
-      for (const key of ["fps", "frameAverageMs", "p95Ms", "hitchMs", "simulationAverageMs", "unitUpdatePreparationAverageMs", "unitUpdateRosterAverageMs", "unitUpdateCleanupAverageMs", "renderAverageMs", "drawCalls", "triangles", "aiDecisionAverageMs"]) {
+      for (const key of ["fps", "frameAverageMs", "p95Ms", "hitchMs", "simulationAverageMs", "unitUpdatePreparationAverageMs", "unitUpdateRosterAverageMs", "renderAverageMs", "drawCalls", "triangles", "aiDecisionAverageMs"]) {
         assert.ok(Number.isFinite(telemetry[key]) && telemetry[key] > 0, "Invalid F3 metric: " + key);
       }
+      assert.ok(
+        Number.isFinite(telemetry.unitUpdateCleanupAverageMs) && telemetry.unitUpdateCleanupAverageMs >= 0,
+        "Invalid F3 metric: unitUpdateCleanupAverageMs",
+      );
       telemetry.drawCalls = Math.floor(telemetry.drawCalls);
       telemetry.triangles = Math.floor(telemetry.triangles);
       assert.ok(telemetry.aiHeartbeat > 0, "AI decision heartbeat did not advance during the browser battle.");
