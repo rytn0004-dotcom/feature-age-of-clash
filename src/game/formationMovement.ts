@@ -371,8 +371,17 @@ export function getFormationNarrowPassageTrafficScaleForMember(
     Math.abs(currentLateral) <= corridorHalfWidth;
   const capacity = Math.max(1, Math.floor((passage.width + 0.2) / 1.35));
 
-  let occupants = 0;
-  let unitsAhead = 0;
+  // An in-corridor member only cares about members ahead. Once the capacity
+  // threshold is reached, the remaining roster cannot change its traffic scale.
+  // A member outside the corridor only needs a full occupancy check when it is
+  // actually waiting at the entrance; all other members can leave immediately.
+  const isQueuingAtEntrance = !currentInside &&
+    currentAlong < -halfLength &&
+    currentAlong >= -halfLength - 3.8 &&
+    Math.abs(currentLateral) <= corridorHalfWidth + 3.0;
+  if (!currentInside && !isQueuingAtEntrance) return 1;
+
+  let relevantCount = 0;
   for (const member of members) {
     if (
       member.id === currentMember.id ||
@@ -388,24 +397,19 @@ export function getFormationNarrowPassageTrafficScaleForMember(
     const lateral = dx * lateralX + dz * lateralZ;
     if (Math.abs(along) > halfLength || Math.abs(lateral) > corridorHalfWidth) continue;
 
-    occupants++;
-    if (
-      currentInside &&
-      (along > currentAlong + 0.4 ||
-        (Math.abs(along - currentAlong) <= 0.4 && member.id < currentMember.id))
+    if (!currentInside) {
+      relevantCount++;
+    } else if (
+      along > currentAlong + 0.4 ||
+      (Math.abs(along - currentAlong) <= 0.4 && member.id < currentMember.id)
     ) {
-      unitsAhead++;
+      relevantCount++;
     }
+
+    if (relevantCount >= capacity) return 0;
   }
 
-  if (currentInside) return unitsAhead >= capacity ? 0 : 1;
-
-  const isQueuingAtEntrance =
-    currentAlong < -halfLength &&
-    currentAlong >= -halfLength - 3.8 &&
-    Math.abs(currentLateral) <= corridorHalfWidth + 3.0;
-
-  return isQueuingAtEntrance && occupants >= capacity ? 0 : 1;
+  return 1;
 }
 
 /** Compatibility wrapper for callers that only have a member ID. */
