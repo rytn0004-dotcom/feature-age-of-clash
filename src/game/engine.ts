@@ -647,6 +647,9 @@ export class RtsEngine {
   /** Sub-phase timers run only while the F3 performance monitor is visible. */
   private performanceCurrentSimulationPhases = {
     unitUpdateMs: 0,
+    unitUpdatePreparationMs: 0,
+    unitUpdateRosterMs: 0,
+    unitUpdateCleanupMs: 0,
     fieldSiegeMs: 0,
     unitCollisionMs: 0,
     buildingCollisionMs: 0,
@@ -655,6 +658,9 @@ export class RtsEngine {
   };
   private performanceWindowSimulationPhases = {
     unitUpdateMs: 0,
+    unitUpdatePreparationMs: 0,
+    unitUpdateRosterMs: 0,
+    unitUpdateCleanupMs: 0,
     fieldSiegeMs: 0,
     unitCollisionMs: 0,
     buildingCollisionMs: 0,
@@ -7615,6 +7621,9 @@ export class RtsEngine {
       this.performanceSimulationTotalMs = 0;
       this.performanceSimulationMaxMs = 0;
       this.performanceCurrentSimulationPhases.unitUpdateMs = 0;
+      this.performanceCurrentSimulationPhases.unitUpdatePreparationMs = 0;
+      this.performanceCurrentSimulationPhases.unitUpdateRosterMs = 0;
+      this.performanceCurrentSimulationPhases.unitUpdateCleanupMs = 0;
       this.performanceCurrentSimulationPhases.fieldSiegeMs = 0;
       this.performanceCurrentSimulationPhases.unitCollisionMs = 0;
       this.performanceCurrentSimulationPhases.buildingCollisionMs = 0;
@@ -7655,6 +7664,9 @@ export class RtsEngine {
     const currentPhases = this.performanceCurrentSimulationPhases;
     const windowPhases = this.performanceWindowSimulationPhases;
     windowPhases.unitUpdateMs += currentPhases.unitUpdateMs;
+    windowPhases.unitUpdatePreparationMs += currentPhases.unitUpdatePreparationMs;
+    windowPhases.unitUpdateRosterMs += currentPhases.unitUpdateRosterMs;
+    windowPhases.unitUpdateCleanupMs += currentPhases.unitUpdateCleanupMs;
     windowPhases.fieldSiegeMs += currentPhases.fieldSiegeMs;
     windowPhases.unitCollisionMs += currentPhases.unitCollisionMs;
     windowPhases.buildingCollisionMs += currentPhases.buildingCollisionMs;
@@ -7669,6 +7681,9 @@ export class RtsEngine {
     const simulationUpdateAverageMs = this.performanceSimulationTotalMs / sampleFrameCount;
     const renderCallAverageMs = this.performanceRenderCallTotalMs / sampleFrameCount;
     const unitUpdateAverageMs = windowPhases.unitUpdateMs / sampleFrameCount;
+    const unitUpdatePreparationAverageMs = windowPhases.unitUpdatePreparationMs / sampleFrameCount;
+    const unitUpdateRosterAverageMs = windowPhases.unitUpdateRosterMs / sampleFrameCount;
+    const unitUpdateCleanupAverageMs = windowPhases.unitUpdateCleanupMs / sampleFrameCount;
     const fieldSiegeAverageMs = windowPhases.fieldSiegeMs / sampleFrameCount;
     const unitCollisionAverageMs = windowPhases.unitCollisionMs / sampleFrameCount;
     const buildingCollisionAverageMs = windowPhases.buildingCollisionMs / sampleFrameCount;
@@ -7717,6 +7732,9 @@ export class RtsEngine {
       simulationUpdateAverageMs,
       simulationUpdateMaxMs: this.performanceSimulationMaxMs,
       unitUpdateAverageMs,
+      unitUpdatePreparationAverageMs,
+      unitUpdateRosterAverageMs,
+      unitUpdateCleanupAverageMs,
       fieldSiegeAverageMs,
       unitCollisionAverageMs,
       buildingCollisionAverageMs,
@@ -7786,6 +7804,7 @@ export class RtsEngine {
       `Max hitch ms     ${frameTimes.maxMs.toFixed(2)}`,
       `Simulation ms    ${simulationUpdateAverageMs.toFixed(2)} avg / ${this.performanceSimulationMaxMs.toFixed(2)} max`,
       `Unit update ms   ${unitUpdateAverageMs.toFixed(2)} · Field siege ${fieldSiegeAverageMs.toFixed(2)}`,
+      `Unit split ms    Prep ${unitUpdatePreparationAverageMs.toFixed(2)} · Roster ${unitUpdateRosterAverageMs.toFixed(2)} · Clean ${unitUpdateCleanupAverageMs.toFixed(2)}`,
       `Collision ms     U ${unitCollisionAverageMs.toFixed(2)} · B ${buildingCollisionAverageMs.toFixed(2)} · R ${resourceCollisionAverageMs.toFixed(2)}`,
       `Visual/Other ms  ${unitVisualSyncAverageMs.toFixed(2)} / ${simulationOtherAverageMs.toFixed(2)}`,
       `Render call ms   ${renderCallAverageMs.toFixed(2)} avg / ${this.performanceRenderCallMaxMs.toFixed(2)} max`,
@@ -7866,6 +7885,9 @@ export class RtsEngine {
       const measureSimulation = this.performanceOverlayVisible;
       if (measureSimulation) {
         this.performanceCurrentSimulationPhases.unitUpdateMs = 0;
+        this.performanceCurrentSimulationPhases.unitUpdatePreparationMs = 0;
+        this.performanceCurrentSimulationPhases.unitUpdateRosterMs = 0;
+        this.performanceCurrentSimulationPhases.unitUpdateCleanupMs = 0;
         this.performanceCurrentSimulationPhases.fieldSiegeMs = 0;
         this.performanceCurrentSimulationPhases.unitCollisionMs = 0;
         this.performanceCurrentSimulationPhases.buildingCollisionMs = 0;
@@ -9370,6 +9392,8 @@ export class RtsEngine {
   }
 
   private updateUnits(dt: number) {
+    const measureUnitPhases = this.performanceOverlayVisible;
+    let unitPhaseStartedAt = measureUnitPhases ? performance.now() : 0;
     this.rebuildCombatEntityLookups();
     this.rebuildResourceNodeLookup();
     this.wildlifeCarcassAssignmentRefreshAccumulator += Number.isFinite(dt) ? Math.max(0, dt) : 0;
@@ -9402,6 +9426,11 @@ export class RtsEngine {
     deadUnitIds.clear();
     let survivingUnitWriteIndex = 0;
     let removedUnitCount = 0;
+
+    if (measureUnitPhases) {
+      this.performanceCurrentSimulationPhases.unitUpdatePreparationMs += performance.now() - unitPhaseStartedAt;
+      unitPhaseStartedAt = performance.now();
+    }
 
     for (let unitIndex = 0; unitIndex < currentUnits.length; unitIndex++) {
       const unit = currentUnits[unitIndex];
@@ -9753,12 +9782,20 @@ export class RtsEngine {
       }
     }
 
+    if (measureUnitPhases) {
+      this.performanceCurrentSimulationPhases.unitUpdateRosterMs += performance.now() - unitPhaseStartedAt;
+      unitPhaseStartedAt = performance.now();
+    }
+
     if (removedUnitCount > 0) {
       currentUnits.length = survivingUnitWriteIndex;
       this.selectedUnitIds = this.selectedUnitIds.filter((id) => !deadUnitIds.has(id));
       this.controlGroups = pruneControlGroupsByDeadUnitIds(this.controlGroups, deadUnitIds);
     }
     deadUnitIds.clear();
+    if (measureUnitPhases) {
+      this.performanceCurrentSimulationPhases.unitUpdateCleanupMs += performance.now() - unitPhaseStartedAt;
+    }
   }
 
   /**
