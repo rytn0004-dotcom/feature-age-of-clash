@@ -3270,8 +3270,8 @@ export function assignRaidTargets<
   targetById.clear();
   counts.clear();
   assigned.clear();
-  output.length = 0;
   if (raiders.length === 0 || targets.length === 0 || !Number.isFinite(maxAttackersPerTarget)) {
+    output.length = 0;
     return output;
   }
 
