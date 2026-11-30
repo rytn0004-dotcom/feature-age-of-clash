@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assignRaidTargets as assignRaidTargetsWithScratch,
+  createRaidTargetAssignmentScratch,
+} from './rules';
+import {
   canAfford,
   countPendingGarrisonReservations,
   countPendingGarrisonReservationsByBuilding,
@@ -5563,4 +5567,49 @@ test('star relic AI shrine selection: ignores owned shrines and preserves first 
     'owned shrines are skipped and equal-distance ties preserve source order',
   );
   assert.equal(selectNearestUnownedStarRelicShrine(0, 0, 'red', [shrines[1]]), null);
+});
+
+
+test('raid target assignment: reusable scratch preserves sticky ordering and clears stale assignments', () => {
+  const scratch = createRaidTargetAssignmentScratch<
+    { id: string; x: number; z: number; targetEntityId?: string },
+    { id: string; x: number; z: number }
+  >();
+  const raiders = [
+    { id: 'r2', x: 1, z: 0 },
+    { id: 'r1', x: 0, z: 0, targetEntityId: 'w2' },
+    { id: 'r3', x: 19, z: 0 },
+    { id: 'r4', x: 20, z: 0 },
+    { id: 'r5', x: 10, z: 0 },
+  ];
+  const workers = [
+    { id: 'w2', x: 19, z: 0 },
+    { id: 'w1', x: 1, z: 0 },
+  ];
+
+  const first = assignRaidTargetsWithScratch(raiders, workers, 2, scratch);
+  const firstArray = first;
+  const firstEntry = first[0];
+  assert.deepEqual(first, [
+    { raiderId: 'r1', targetId: 'w2' },
+    { raiderId: 'r2', targetId: 'w1' },
+    { raiderId: 'r3', targetId: 'w2' },
+    { raiderId: 'r4', targetId: 'w1' },
+  ]);
+
+  const second = assignRaidTargetsWithScratch(
+    [{ id: 'solo', x: 0, z: 0 }],
+    [{ id: 'new-worker', x: 2, z: 0 }],
+    1,
+    scratch,
+  );
+  assert.equal(second, firstArray, 'caller-owned output array is reused');
+  assert.equal(second[0], firstEntry, 'existing result records are reused in place');
+  assert.deepEqual(second, [{ raiderId: 'solo', targetId: 'new-worker' }]);
+  assert.equal(scratch.targetById.has('w1'), false, 'old target IDs are cleared');
+  assert.equal(scratch.assigned.has('r1'), false, 'old raider assignments are cleared');
+
+  const empty = assignRaidTargetsWithScratch([], workers, 2, scratch);
+  assert.equal(empty, firstArray);
+  assert.equal(empty.length, 0, 'empty inputs clear a previous result');
 });

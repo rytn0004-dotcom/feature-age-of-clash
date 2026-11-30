@@ -3201,28 +3201,91 @@ export interface RaidTargetAssignment {
   targetId: string;
 }
 
+export interface RaidTargetAssignmentScratch<
+  R extends { id: string; x: number; z: number; targetEntityId?: string },
+  T extends { id: string; x: number; z: number },
+> {
+  orderedRaiders: R[];
+  orderedTargets: T[];
+  targetById: Map<string, T>;
+  counts: Map<string, number>;
+  assigned: Map<string, string>;
+  output: RaidTargetAssignment[];
+}
+
+/** Creates reusable caller-owned storage for sequential raid assignment passes. */
+export function createRaidTargetAssignmentScratch<
+  R extends { id: string; x: number; z: number; targetEntityId?: string },
+  T extends { id: string; x: number; z: number },
+>(): RaidTargetAssignmentScratch<R, T> {
+  return {
+    orderedRaiders: [],
+    orderedTargets: [],
+    targetById: new Map<string, T>(),
+    counts: new Map<string, number>(),
+    assigned: new Map<string, string>(),
+    output: [],
+  };
+}
+
+/** Releases references held by a match-local raid assignment workspace. */
+export function clearRaidTargetAssignmentScratch<
+  R extends { id: string; x: number; z: number; targetEntityId?: string },
+  T extends { id: string; x: number; z: number },
+>(scratch: RaidTargetAssignmentScratch<R, T>): void {
+  scratch.orderedRaiders.length = 0;
+  scratch.orderedTargets.length = 0;
+  scratch.targetById.clear();
+  scratch.counts.clear();
+  scratch.assigned.clear();
+  scratch.output.length = 0;
+}
+
 /**
  * Distributes raiders across exposed targets, caps focus-fire per target, and preserves
  * still-valid existing assignments before allocating unassigned units by proximity.
+ *
+ * Supplying a scratch workspace avoids per-decision copies, filtered arrays, maps and
+ * result objects. Stable-ID ordering, capacity limits and sticky assignments are unchanged.
  */
 export function assignRaidTargets<
   R extends { id: string; x: number; z: number; targetEntityId?: string },
-  T extends { id: string; x: number; z: number }
+  T extends { id: string; x: number; z: number },
 >(
   raiders: readonly R[],
   targets: readonly T[],
-  maxAttackersPerTarget = 2
+  maxAttackersPerTarget = 2,
+  reusableScratch?: RaidTargetAssignmentScratch<R, T>,
 ): RaidTargetAssignment[] {
-  if (raiders.length === 0 || targets.length === 0 || !Number.isFinite(maxAttackersPerTarget)) return [];
+  const scratch = reusableScratch ?? createRaidTargetAssignmentScratch<R, T>();
+  const orderedRaiders = scratch.orderedRaiders;
+  const orderedTargets = scratch.orderedTargets;
+  const targetById = scratch.targetById;
+  const counts = scratch.counts;
+  const assigned = scratch.assigned;
+  const output = scratch.output;
+
+  orderedRaiders.length = 0;
+  orderedTargets.length = 0;
+  targetById.clear();
+  counts.clear();
+  assigned.clear();
+  output.length = 0;
+  if (raiders.length === 0 || targets.length === 0 || !Number.isFinite(maxAttackersPerTarget)) {
+    return output;
+  }
 
   const capacity = Math.max(1, Math.floor(maxAttackersPerTarget));
-  const orderedRaiders = [...raiders].sort((a, b) => a.id.localeCompare(b.id));
-  const orderedTargets = [...targets]
-    .filter((target) => target.id && Number.isFinite(target.x) && Number.isFinite(target.z))
-    .sort((a, b) => a.id.localeCompare(b.id));
-  const targetById = new Map(orderedTargets.map((target) => [target.id, target]));
-  const counts = new Map<string, number>();
-  const assigned = new Map<string, string>();
+  for (const raider of raiders) orderedRaiders.push(raider);
+  orderedRaiders.sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const target of targets) {
+    if (target.id && Number.isFinite(target.x) && Number.isFinite(target.z)) {
+      orderedTargets.push(target);
+    }
+  }
+  orderedTargets.sort((a, b) => a.id.localeCompare(b.id));
+  for (const target of orderedTargets) targetById.set(target.id, target);
 
   // Keep valid existing assignments first to avoid oscillation between nearby workers.
   for (const raider of orderedRaiders) {
@@ -3253,9 +3316,22 @@ export function assignRaidTargets<
     counts.set(nearest.id, (counts.get(nearest.id) || 0) + 1);
   }
 
-  return orderedRaiders
-    .filter((raider) => assigned.has(raider.id))
-    .map((raider) => ({ raiderId: raider.id, targetId: assigned.get(raider.id)! }));
+  let outputIndex = 0;
+  for (const raider of orderedRaiders) {
+    const targetId = assigned.get(raider.id);
+    if (targetId === undefined) continue;
+    let entry = output[outputIndex];
+    if (!entry) {
+      entry = { raiderId: raider.id, targetId };
+      output.push(entry);
+    } else {
+      entry.raiderId = raider.id;
+      entry.targetId = targetId;
+    }
+    outputIndex++;
+  }
+  output.length = outputIndex;
+  return output;
 }
 
 /**

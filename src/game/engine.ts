@@ -337,6 +337,8 @@ import {
   MatchWinnerSummary,
   resolveMatchOutcome,
   assignRaidTargets,
+  createRaidTargetAssignmentScratch,
+  clearRaidTargetAssignmentScratch,
   layoutCombatFormation,
   selectClusterFocusTarget,
   selectOptimalCombatTarget,
@@ -695,6 +697,12 @@ export class RtsEngine {
   private townBellShelteredBuildingScratch: BuildingEntity[] = [];
   private aiFactionUnitRosterScratch = createAiFactionUnitRosterScratch<UnitEntity>();
   private aiFactionBuildingRosterScratch = createAiFactionBuildingRosterScratch<BuildingEntity>();
+  /** Reusable combat-role and raid-target buffers for sequential AI planning passes. */
+  private aiStrikeUnitScratch: UnitEntity[] = [];
+  private aiRaiderUnitScratch: UnitEntity[] = [];
+  private aiRangedStrikeUnitScratch: UnitEntity[] = [];
+  private aiRaidTargetAssignmentScratch = createRaidTargetAssignmentScratch<UnitEntity, UnitEntity>();
+  private aiRaidTargetByUnitScratch = new Map<string, string>();
   private aiNodeRelocationReadyAt = new Map<string, number>();
   private aiCampPlacementReadyAt = new Map<string, number>();
   /** Per-faction economic planning buffers reused between sequential AI decisions. */
@@ -2054,6 +2062,11 @@ export class RtsEngine {
     this.aiUnitGroupsLength = -1;
     this.aiUnitGroupsByFaction.clear();
     this.aiFactionTeamByIdScratch.clear();
+    this.aiStrikeUnitScratch.length = 0;
+    this.aiRaiderUnitScratch.length = 0;
+    this.aiRangedStrikeUnitScratch.length = 0;
+    clearRaidTargetAssignmentScratch(this.aiRaidTargetAssignmentScratch);
+    this.aiRaidTargetByUnitScratch.clear();
     this.aiEconomicWorkerScratch.length = 0;
     this.aiConstructionResumeCandidatesScratch.length = 0;
     this.aiConstructionResumeSelectionScratch.activeBuilderCount = 0;
@@ -15248,6 +15261,8 @@ export class RtsEngine {
   }
 
   private evaluateAiLogic(onlyFactionId?: FactionId) {
+    // Match-scoped ID maps rebuild only after roster changes; reuse them across AI decisions.
+    this.rebuildCombatEntityLookups();
     const unitsByFaction = this.getAiUnitGroupsByFaction();
     const buildingsByFaction = this.getAiBuildingGroupsByFaction();
     this.rebuildResourceNodeLookup();
@@ -16999,9 +17014,10 @@ export class RtsEngine {
       // 6. Execute Tactical Combat Actions (Defend, Rally/Patrol, 1v1 Counter & Cluster Push)
       if (!combatCmd || aiArmy.length === 0) continue;
 
-      // Reuse id indexes throughout this AI decision pass instead of rescanning full entity arrays per unit.
-      const combatUnitById = new Map(this.units.map((candidate) => [candidate.id, candidate] as const));
-      const combatBuildingById = new Map(this.buildings.map((candidate) => [candidate.id, candidate] as const));
+      // Reuse match-scoped indexes rather than copying every unit and building
+      // into new Maps and tuple arrays on each AI combat decision.
+      const combatUnitById = this.combatUnitLookupById;
+      const combatBuildingById = this.combatBuildingLookupById;
 
       if (combatCmd.type === 'defend_base' || combatCmd.type === 'retreat_to_base') {
         const defendAnchor = { x: anchorX, z: anchorZ, radius: 26 };
@@ -17104,45 +17120,64 @@ export class RtsEngine {
           findClosestEnemy(anchorX, anchorZ, aiId, aiHostileUnits, Infinity, aiTeam);
 
         if (stronghold) {
-          const strikeUnits = aiArmy.filter(
-            (u) =>
-              !u.siegeEscortTargetId &&
-              u.currentActionText !== '奪取據點' &&
-              u.currentActionText !== '礦區警戒' &&
-              (u.state === 'idle' || u.state === 'moving' || u.state === 'attacking')
-          );
+          const strikeUnits = this.aiStrikeUnitScratch;
+          strikeUnits.length = 0;
+          for (const unit of aiArmy) {
+            if (
+              !unit.siegeEscortTargetId &&
+              unit.currentActionText !== '奪取據點' &&
+              unit.currentActionText !== '礦區警戒' &&
+              (unit.state === 'idle' || unit.state === 'moving' || unit.state === 'attacking')
+            ) strikeUnits.push(unit);
+          }
 
-          // Preferred soft targets: exposed enemy villagers
+          // Preferred soft targets: exposed enemy villagers. Their IDs already
+          // resolve through the match-scoped unit index; no second worker Map is needed.
           const exposedWorkers = aiHostileWorkers;
-          const exposedWorkerById = new Map(exposedWorkers.map((worker) => [worker.id, worker] as const));
-          const raiderUnits = strikeUnits.filter(
-            (unit, idx) =>
+          const exposedWorkerById = combatUnitById;
+          const raiderUnits = this.aiRaiderUnitScratch;
+          raiderUnits.length = 0;
+          for (let index = 0; index < strikeUnits.length; index++) {
+            const unit = strikeUnits[index];
+            if (
               unit.unitDef.category === 'cavalry' ||
-              idx % 3 === 0 ||
+              index % 3 === 0 ||
               unit.unitDef.stats.speed >= 3.6
+            ) raiderUnits.push(unit);
+          }
+          const raidTargetByUnit = this.aiRaidTargetByUnitScratch;
+          raidTargetByUnit.clear();
+          const raidAssignments = assignRaidTargets(
+            raiderUnits,
+            exposedWorkers,
+            2,
+            this.aiRaidTargetAssignmentScratch,
           );
-          const raidTargetByUnit = new Map<string, string>(
-            assignRaidTargets(raiderUnits, exposedWorkers, 2).map((assignment) => [
-              assignment.raiderId,
-              assignment.targetId,
-            ] as const)
-          );
+          for (const assignment of raidAssignments) {
+            raidTargetByUnit.set(assignment.raiderId, assignment.targetId);
+          }
 
-          const ecoBuilding =
-            aiHostileBuildings
-              .filter(
-                (b) =>
-                  b.hp > 0 &&
-                  b.isConstructed &&
-                  (b.buildingType === 'farm' ||
-                    b.buildingType === 'dock' ||
-                    b.buildingType === 'mining_camp' ||
-                    b.buildingType === 'lumber_camp')
-              )
-              .sort(
-                (a, b) =>
-                  getDistance(anchorX, anchorZ, a.x, a.z) - getDistance(anchorX, anchorZ, b.x, b.z)
-              )[0] || null;
+          // Choose the nearest economic target in one pass. Sorting a filtered copy
+          // used repeated square roots and temporary score records for a single winner.
+          let ecoBuilding: BuildingEntity | null = null;
+          let nearestEcoBuildingDistanceSquared = Number.POSITIVE_INFINITY;
+          for (const building of aiHostileBuildings) {
+            if (
+              building.hp <= 0 ||
+              !building.isConstructed ||
+              (building.buildingType !== 'farm' &&
+                building.buildingType !== 'dock' &&
+                building.buildingType !== 'mining_camp' &&
+                building.buildingType !== 'lumber_camp')
+            ) continue;
+            const dx = building.x - anchorX;
+            const dz = building.z - anchorZ;
+            const distanceSquared = dx * dx + dz * dz;
+            if (distanceSquared < nearestEcoBuildingDistanceSquared) {
+              nearestEcoBuildingDistanceSquared = distanceSquared;
+              ecoBuilding = building;
+            }
+          }
 
           const clusterTarget =
             strikeUnits.length > 0
@@ -17152,12 +17187,16 @@ export class RtsEngine {
               : null;
           // Keep the main ranged line on one high-value target. Raiding units
           // are excluded so their worker-harassment orders remain independent.
-          const rangedStrikeUnits = strikeUnits.filter(
-            (unit, index) =>
+          const rangedStrikeUnits = this.aiRangedStrikeUnitScratch;
+          rangedStrikeUnits.length = 0;
+          for (let index = 0; index < strikeUnits.length; index++) {
+            const unit = strikeUnits[index];
+            if (
               unit.unitDef.category === 'ranged' &&
               index % 3 !== 0 &&
               unit.unitDef.stats.speed < 3.6
-          );
+            ) rangedStrikeUnits.push(unit);
+          }
           const rangedFocusTarget =
             rangedStrikeUnits.length >= 2
               ? selectClusterFocusTarget(rangedStrikeUnits, this.units, this.buildings, {
@@ -17899,6 +17938,11 @@ export class RtsEngine {
     this.garrisonShelterCandidatesScratch.length = 0;
     this.garrisonShelterCandidatePool.length = 0;
     this.aiPendingGarrisonReservationsScratch.clear();
+    this.aiStrikeUnitScratch.length = 0;
+    this.aiRaiderUnitScratch.length = 0;
+    this.aiRangedStrikeUnitScratch.length = 0;
+    clearRaidTargetAssignmentScratch(this.aiRaidTargetAssignmentScratch);
+    this.aiRaidTargetByUnitScratch.clear();
     this.aiNodeRelocationWorkerByNodeScratch.clear();
     this.participantLookupById.clear();
     this.participantLookupSource = null;
