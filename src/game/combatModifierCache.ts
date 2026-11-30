@@ -36,6 +36,16 @@ export function updateUnitCombatModifierCache(
   morale: number,
   suppression: number,
 ): number {
+  // Most healthy units stay inside the neutral morale / clear suppression
+  // bands for an entire match. The cache starts neutral, so skip both band
+  // lookups until either source can actually cross a gameplay threshold.
+  if (
+    cache.moraleBand === 0 &&
+    cache.suppressionBand === 0 &&
+    (!Number.isFinite(morale) || morale >= 70) &&
+    (!Number.isFinite(suppression) || suppression < 20)
+  ) return 0;
+
   let dirty = 0;
   const moraleBand = getMoraleCombatModifierBand(morale);
   if (cache.moraleBand !== moraleBand) {
