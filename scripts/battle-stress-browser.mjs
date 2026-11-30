@@ -23,6 +23,8 @@ const report = {
   constructionStressNote: "Live RtsEngine construction runs in an isolated open corridor with resources/terrain disabled; pathfinding still uses the live navigation grid and wall/building collision data. Headless Chromium uses SwiftShader, not player GPU hardware.",
   wildlifeCarcassStress: [],
   wildlifeCarcassStressNote: "Live RtsEngine checks cover per-animal harvest caps, deterministic overflow queues, worker handoff, AI food-source fallback, and concurrent carcass rosters. Timings are headless Chromium measurements.",
+  runtimeLifecycle: null,
+  runtimeLifecycleNote: "The final SoftwareGL teardown check verifies that engine destruction cancels the pending fence-poll timeout and releases the current WebGL sync before renderer disposal.",
 };
 
 async function waitFor(operation, timeoutMs, label) {
@@ -1377,6 +1379,34 @@ async function main() {
         (decorations.roleCrestInstances + decorations.roleSiegeInstances) + " role markers, " +
         decorations.buffRingInstances + " buff rings, " + telemetry.renderer);
     }
+    const runtimeLifecycle = await evaluate(`
+      (() => {
+        const engine = window.__rtsEngine;
+        if (!engine || typeof engine.destroy !== "function") return null;
+        const timerController = engine.frameTimeoutController;
+        const result = {
+          softwareGl: engine.isSoftwareGl === true,
+          pendingTimeoutBeforeDestroy: timerController?.hasPendingTimeout === true,
+          pendingSyncBeforeDestroy: engine.pendingFrameSync !== null,
+        };
+        engine.destroy();
+        return {
+          ...result,
+          destroyed: engine.isDestroyed === true,
+          timerControllerDisposed: timerController?.isDisposed === true,
+          pendingTimeoutCleared: timerController?.hasPendingTimeout === false,
+          pendingSyncReleased: engine.pendingFrameSync === null,
+        };
+      })()
+    `);
+    assert.ok(runtimeLifecycle, "Could not inspect the final live engine before teardown.");
+    assert.equal(runtimeLifecycle.destroyed, true, "Engine destroy did not mark the instance as destroyed.");
+    assert.equal(runtimeLifecycle.timerControllerDisposed, true, "Engine destroy did not dispose the SoftwareGL frame timer controller.");
+    assert.equal(runtimeLifecycle.pendingTimeoutCleared, true, "A SoftwareGL frame timeout survived engine destruction.");
+    assert.equal(runtimeLifecycle.pendingSyncReleased, true, "The pending WebGL fence survived engine destruction.");
+    report.runtimeLifecycle = runtimeLifecycle;
+    console.log("[browser-stress] SoftwareGL lifecycle: timer disposed, pending timeout cleared, pending sync released.");
+
     report.result = "passed";
   } catch (error) {
     report.result = "failed";
