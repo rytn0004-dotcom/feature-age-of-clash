@@ -17835,7 +17835,7 @@ export class RtsEngine {
     this.frameId = 0;
     if (this.pendingFrameSync) {
       try {
-        this.renderer.getContext().deleteSync(this.pendingFrameSync);
+        (this.renderer.getContext() as WebGL2RenderingContext).deleteSync(this.pendingFrameSync);
       } catch {
         // A lost WebGL context may already have invalidated the fence.
       }
