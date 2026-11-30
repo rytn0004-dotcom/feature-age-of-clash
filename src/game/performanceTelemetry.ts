@@ -8,6 +8,9 @@ export interface PerformanceSample {
   simulationUpdateAverageMs: number;
   simulationUpdateMaxMs: number;
   unitUpdateAverageMs: number;
+  unitUpdatePreparationAverageMs: number;
+  unitUpdateRosterAverageMs: number;
+  unitUpdateCleanupAverageMs: number;
   fieldSiegeAverageMs: number;
   unitCollisionAverageMs: number;
   buildingCollisionAverageMs: number;
@@ -177,6 +180,9 @@ const CSV_COLUMNS: (keyof PerformanceSample)[] = [
   'simulationUpdateAverageMs',
   'simulationUpdateMaxMs',
   'unitUpdateAverageMs',
+  'unitUpdatePreparationAverageMs',
+  'unitUpdateRosterAverageMs',
+  'unitUpdateCleanupAverageMs',
   'fieldSiegeAverageMs',
   'unitCollisionAverageMs',
   'buildingCollisionAverageMs',
