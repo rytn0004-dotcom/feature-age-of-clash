@@ -130,7 +130,9 @@ export function getResourceColliderRadius(
   return 1.05;
 }
 
-const COLLISION_CELL_SIZE = 8;
+// 4m cells better match the sub-2m unit collision reach and reduce false candidates
+// in broad battlefields without changing exact overlap tests or pair visitation order.
+const COLLISION_CELL_SIZE = 4;
 
 const getUnitCollisionRadiusForEntity = (unit: UnitEntity): number =>
   getUnitColliderRadius(unit.unitDef.category, unit.unitDef.visual.scale);

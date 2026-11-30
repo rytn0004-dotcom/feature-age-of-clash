@@ -625,7 +625,7 @@ test('collision grid: packs negative cells and safely falls back for extreme coo
   resolveUnitUnitCollisions(units, 0, scratch);
 
   const keys = [...scratch.unitIndex.buckets.keys()];
-  assert.ok(keys.includes(-3 * (2 ** 26) - 5), 'ordinary negative cells should use packed numeric keys');
-  assert.ok(keys.includes('0:75000000'), 'large positive cells should use the safe string fallback');
-  assert.ok(keys.includes('0:-75000000'), 'large negative cells should use a distinct safe string fallback');
+  assert.ok(keys.includes(-5 * (2 ** 26) - 9), 'ordinary negative cells should use packed numeric keys');
+  assert.ok(keys.includes('0:150000000'), 'large positive cells should use the safe string fallback');
+  assert.ok(keys.includes('0:-150000000'), 'large negative cells should use a distinct safe string fallback');
 });
