@@ -393,9 +393,16 @@ class MinHeap {
     this.nodes.length = 0;
   }
 
-  reset(scores: Float32Array, generation: number): void {
+  reset(
+    scores: Float32Array,
+    generation: number,
+    positions: Int32Array,
+    positionGenerations: Uint32Array,
+  ): void {
     this.scores = scores;
     this.generation = generation;
+    this.positions = positions;
+    this.positionGenerations = positionGenerations;
     this.nodes.length = 0;
   }
 
@@ -563,7 +570,7 @@ export function findPath(
     open = existingHeap;
     // A dimension change replaces the Float32Array, so always refresh the
     // heap's score reference while retaining its node buffer and instance.
-    open.reset(fScore, generation);
+    open.reset(fScore, generation, scratch.heapPositions, scratch.heapPositionGenerations);
   } else {
     open = new MinHeap(
       fScore,
