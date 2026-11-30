@@ -755,10 +755,7 @@ export class RtsEngine {
   private combatSpatialIndex: CombatSpatialIndex<UnitEntity, BuildingEntity> | null = null;
   /** Persistent collision maps, entries and candidates reused across simulation steps. */
   private collisionResolutionScratch: CollisionResolutionScratch = createCollisionResolutionScratch();
-  /** Cached commander candidates; roster changes rebuild this small list only once. */
-  private battlefieldLeadershipRosterSource: UnitEntity[] | null = null;
-  private battlefieldLeadershipRosterLength = -1;
-  private battlefieldLeadershipCandidates: UnitEntity[] = [];
+  /** Best active commander and score per faction, rebuilt with construction reservations. */
   private battlefieldLeadershipUnitByFaction = new Map<string, UnitEntity>();
   private battlefieldLeadershipScoreByFaction = new Map<string, number>();
   private battlefieldLeadershipUnits: UnitEntity[] = [];
@@ -2095,10 +2092,7 @@ export class RtsEngine {
     this.aiHostileUnitRosterScratch.length = 0;
     this.aiHostileWorkerRosterScratch.length = 0;
     this.aiHostileBuildingRosterScratch.length = 0;
-    this.battlefieldLeadershipRosterSource = null;
-    this.battlefieldLeadershipRosterLength = -1;
-    this.battlefieldLeadershipCandidates.length = 0;
-    this.battlefieldLeadershipUnitByFaction.clear();
+
     this.battlefieldLeadershipScoreByFaction.clear();
     this.battlefieldLeadershipUnits.length = 0;
     this.formationRegroupRefreshAccumulator = 0.15;
@@ -8945,17 +8939,39 @@ export class RtsEngine {
   }
 
   /**
-   * Count all builders in one roster pass before individual units are updated.
-   * The previous per-builder filter rescanned every unit for each wall segment,
-   * turning cooperative construction into O(builders × units) work per step.
+   * Build construction reservations and the active commander roster in one
+   * battlefield pass before individual units are updated. Both snapshots use
+   * the same current unit roster, so a second leader-only traversal is redundant.
    */
   private rebuildActiveConstructionWorkerCounts(): void {
     const counts = this.activeConstructionWorkerCountByBuilding;
     counts.clear();
     const approachIndex = this.constructionApproachSpatialIndex;
     approachIndex.beginRebuild();
+    const leadershipUnitsByFaction = this.battlefieldLeadershipUnitByFaction;
+    const leadershipScoresByFaction = this.battlefieldLeadershipScoreByFaction;
+    leadershipUnitsByFaction.clear();
+    leadershipScoresByFaction.clear();
 
     for (const worker of this.units) {
+      const aura = worker.unitDef.leadershipAura;
+      if (aura && worker.hp > 0 && !worker.garrisonedInBuildingId) {
+        const score =
+          aura.moraleRecoveryPerSecond +
+          aura.moraleShockResistance * 4 +
+          aura.suppressionResistance * 3;
+        const current = leadershipUnitsByFaction.get(worker.faction);
+        const currentScore = leadershipScoresByFaction.get(worker.faction) ?? -Infinity;
+        if (
+          !current ||
+          score > currentScore ||
+          (score === currentScore && worker.id.localeCompare(current.id) < 0)
+        ) {
+          leadershipUnitsByFaction.set(worker.faction, worker);
+          leadershipScoresByFaction.set(worker.faction, score);
+        }
+      }
+
       if (
         !Number.isFinite(worker.hp) ||
         worker.hp <= 0 ||
@@ -9361,42 +9377,8 @@ export class RtsEngine {
       this.rebuildWildlifeCarcassHarvestAssignments();
     }
     this.rebuildActiveConstructionWorkerCounts();
-    if (
-      this.battlefieldLeadershipRosterSource !== this.units ||
-      this.battlefieldLeadershipRosterLength !== this.units.length
-    ) {
-      this.battlefieldLeadershipCandidates.length = 0;
-      for (const unit of this.units) {
-        if (unit.unitDef.leadershipAura) this.battlefieldLeadershipCandidates.push(unit);
-      }
-      this.battlefieldLeadershipRosterSource = this.units;
-      this.battlefieldLeadershipRosterLength = this.units.length;
-    }
-
-    const leadershipUnitsByFaction = this.battlefieldLeadershipUnitByFaction;
-    const leadershipScoresByFaction = this.battlefieldLeadershipScoreByFaction;
-    leadershipUnitsByFaction.clear();
-    leadershipScoresByFaction.clear();
-    for (const unit of this.battlefieldLeadershipCandidates) {
-      const aura = unit.unitDef.leadershipAura;
-      if (!aura || unit.hp <= 0 || unit.garrisonedInBuildingId) continue;
-      const score =
-        aura.moraleRecoveryPerSecond +
-        aura.moraleShockResistance * 4 +
-        aura.suppressionResistance * 3;
-      const current = leadershipUnitsByFaction.get(unit.faction);
-      const currentScore = leadershipScoresByFaction.get(unit.faction) ?? -Infinity;
-      if (
-        !current ||
-        score > currentScore ||
-        (score === currentScore && unit.id.localeCompare(current.id) < 0)
-      ) {
-        leadershipUnitsByFaction.set(unit.faction, unit);
-        leadershipScoresByFaction.set(unit.faction, score);
-      }
-    }
     this.battlefieldLeadershipUnits.length = 0;
-    for (const leader of leadershipUnitsByFaction.values()) {
+    for (const leader of this.battlefieldLeadershipUnitByFaction.values()) {
       this.battlefieldLeadershipUnits.push(leader);
     }
 
