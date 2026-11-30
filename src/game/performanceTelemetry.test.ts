@@ -23,6 +23,9 @@ function makeSample(overrides: Partial<PerformanceSample> = {}): PerformanceSamp
     simulationUpdateAverageMs: 8.1,
     simulationUpdateMaxMs: 17.4,
     unitUpdateAverageMs: 2.2,
+    unitUpdatePreparationAverageMs: 0.4,
+    unitUpdateRosterAverageMs: 1.7,
+    unitUpdateCleanupAverageMs: 0.1,
     fieldSiegeAverageMs: 0.1,
     unitCollisionAverageMs: 1.3,
     buildingCollisionAverageMs: 0.6,
@@ -85,7 +88,7 @@ function makeSample(overrides: Partial<PerformanceSample> = {}): PerformanceSamp
 test('performance telemetry: exports stable columns and numeric samples', () => {
   const csv = formatPerformanceTelemetryCsv([makeSample()]);
   const [header, row] = csv.replace(/^\uFEFF/, '').split('\r\n');
-  assert.match(header, /^elapsedSeconds,wallTime,fps,frameAverageMs,frameP95Ms,maxHitchMs,simulationUpdateAverageMs,simulationUpdateMaxMs,unitUpdateAverageMs,fieldSiegeAverageMs,unitCollisionAverageMs,buildingCollisionAverageMs,resourceCollisionAverageMs,unitVisualSyncAverageMs,simulationOtherAverageMs,renderCallAverageMs,renderCallMaxMs,/);
+  assert.match(header, /^elapsedSeconds,wallTime,fps,frameAverageMs,frameP95Ms,maxHitchMs,simulationUpdateAverageMs,simulationUpdateMaxMs,unitUpdateAverageMs,unitUpdatePreparationAverageMs,unitUpdateRosterAverageMs,unitUpdateCleanupAverageMs,fieldSiegeAverageMs,unitCollisionAverageMs,buildingCollisionAverageMs,resourceCollisionAverageMs,unitVisualSyncAverageMs,simulationOtherAverageMs,renderCallAverageMs,renderCallMaxMs,/);
   assert.match(header, /aiAliveUnits,aiStalledUnits,aiPathRecoveryCount,aiMaxStuckSeconds/);
   assert.match(header, /aiDecisionCount,aiDecisionAccumulatorSeconds,aiDecisionTimingSamples,aiDecisionLastMs,aiDecisionAverageMs,aiDecisionMaxMs/);
   assert.ok(row.includes('59.8'));
