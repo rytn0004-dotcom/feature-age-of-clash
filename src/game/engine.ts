@@ -7630,6 +7630,9 @@ export class RtsEngine {
       this.performanceCurrentSimulationPhases.resourceCollisionMs = 0;
       this.performanceCurrentSimulationPhases.unitVisualSyncMs = 0;
       this.performanceWindowSimulationPhases.unitUpdateMs = 0;
+      this.performanceWindowSimulationPhases.unitUpdatePreparationMs = 0;
+      this.performanceWindowSimulationPhases.unitUpdateRosterMs = 0;
+      this.performanceWindowSimulationPhases.unitUpdateCleanupMs = 0;
       this.performanceWindowSimulationPhases.fieldSiegeMs = 0;
       this.performanceWindowSimulationPhases.unitCollisionMs = 0;
       this.performanceWindowSimulationPhases.buildingCollisionMs = 0;
@@ -7835,6 +7838,9 @@ export class RtsEngine {
     this.performanceSimulationTotalMs = 0;
     this.performanceSimulationMaxMs = 0;
     this.performanceWindowSimulationPhases.unitUpdateMs = 0;
+    this.performanceWindowSimulationPhases.unitUpdatePreparationMs = 0;
+    this.performanceWindowSimulationPhases.unitUpdateRosterMs = 0;
+    this.performanceWindowSimulationPhases.unitUpdateCleanupMs = 0;
     this.performanceWindowSimulationPhases.fieldSiegeMs = 0;
     this.performanceWindowSimulationPhases.unitCollisionMs = 0;
     this.performanceWindowSimulationPhases.buildingCollisionMs = 0;
