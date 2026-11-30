@@ -23,6 +23,8 @@ const report = {
   constructionStressNote: "Live RtsEngine construction runs in an isolated open corridor with resources/terrain disabled; pathfinding still uses the live navigation grid and wall/building collision data. Headless Chromium uses SwiftShader, not player GPU hardware.",
   wildlifeCarcassStress: [],
   wildlifeCarcassStressNote: "Live RtsEngine checks cover per-animal harvest caps, deterministic overflow queues, worker handoff, AI food-source fallback, and concurrent carcass rosters. Timings are headless Chromium measurements.",
+  highSpeedStress: [],
+  highSpeedStressNote: "A fresh copy of the first configured deterministic battle is accelerated at 10x and 20x for two real seconds each after the 100/200/400 interaction scenarios finish. This smoke check verifies live simulation-clock and AI-heartbeat progress; it is not a sustained 3-minute or 10-minute soak test.",
 };
 
 async function waitFor(operation, timeoutMs, label) {
@@ -135,7 +137,7 @@ async function main() {
       }, sessionId);
 
       const initial = await waitFor(async () => {
-        const value = await evaluate("(() => { const e = window.__rtsEngine; if (!e || !e.battleStressInfo || e.gameState !== 'playing') return null; return { state: document.body.dataset.state, units: e.units.length, stress: e.battleStressInfo.unitCount, ai: e.participants.filter(p => p.controller === 'ai').length, factions: e.participants.length, seed: e.battleStressInfo.seed, map: e.battleStressInfo.mapPreset }; })()");
+        const value = await evaluate("(() => { const e = window.__rtsEngine; if (!e || !e.battleStressInfo || e.gameState !== 'playing') return null; return { state: document.body.dataset.state, units: e.units.length, stress: e.battleStressInfo.unitCount, ai: e.participants.filter(p => p.controller === 'ai').length, factions: e.participants.length, seed: e.battleStressInfo.seed, map: e.battleStressInfo.mapPreset, participants: e.participants.map(p => ({ id: p.id, controller: p.controller, civilization: p.civilization ?? null, aiPersonality: p.aiPersonality ?? null })) }; })()");
         return value && value.stress === count ? value : null;
       }, 120000, count + "-unit deterministic setup");
 
@@ -145,6 +147,12 @@ async function main() {
       assert.equal(initial.factions, 4, "Expected four factions.");
       assert.equal(initial.seed, seed);
       assert.equal(initial.map, map);
+      assert.deepEqual(initial.participants, [
+        { id: "stress_medieval", controller: "ai", civilization: "medieval", aiPersonality: "easy" },
+        { id: "stress_anime", controller: "ai", civilization: "anime", aiPersonality: "standard" },
+        { id: "stress_fantasy", controller: "ai", civilization: "fantasy", aiPersonality: "hard" },
+        { id: "stress_medieval_elite", controller: "ai", civilization: "medieval", aiPersonality: "defensive" },
+      ], "The stress fixture must retain its four deterministic AI civilization/personality assignments.");
 
       // Seed a bounded set of temporary buffs so the stress scenario exercises the
       // live buff-ring batch instead of passing with an empty (zero-instance) batch.
@@ -489,6 +497,25 @@ async function main() {
       assert.ok(telemetry.aiHeartbeat > 0, "AI decision heartbeat did not advance during the browser battle.");
       assert.ok(telemetry.aStarSearches > 0, "No A* path searches were captured in the stress scenario.");
       assert.ok(telemetry.aStarAiSearches > 0, "No AI-owned A* path searches were captured in the stress scenario.");
+      for (const key of [
+        "aiDecisionSamples", "aiDecisionAccumulatorSeconds", "aStarAiEmptyPaths",
+        "aliveUnits", "aiAliveUnits", "aiStalledUnits", "aiPathRecoveryCount", "aiMaxStuckSeconds",
+        "aiIdleUnits", "aiMovingUnits", "aiAttackingUnits", "aiGatheringUnits", "aiReturningUnits",
+        "aiBuildingUnits", "aiAssemblingUnits", "aiGarrisoningUnits", "aiQueuedUnits", "aiResearchingBuildings",
+        "projectileCount", "activeParticles", "particleCapacity", "pixelRatio", "qualityLevel",
+        "stressUnitCount", "stressSeed", "gameDurationSeconds", "gameSpeed",
+        "participantCount", "aiParticipantCount", "viewportWidth", "viewportHeight",
+      ]) {
+        assert.ok(Number.isFinite(telemetry[key]), "Missing/invalid runtime diagnostic: " + key);
+      }
+      assert.equal(telemetry.stressUnitCount, count, "F3 telemetry unit count does not match the requested scale.");
+      assert.equal(telemetry.stressSeed, seed, "F3 telemetry seed differs from the deterministic setup.");
+      assert.equal(telemetry.mapPreset, map, "F3 telemetry map differs from the deterministic setup.");
+      assert.equal(telemetry.gameState, "playing", "F3 telemetry no longer reports a live match.");
+      assert.equal(telemetry.participantCount, 4, "F3 telemetry must report four participants.");
+      assert.equal(telemetry.aiParticipantCount, 4, "F3 telemetry must report four AI participants.");
+      assert.ok(telemetry.aiAliveUnits <= telemetry.aliveUnits, "AI living-unit count exceeds total living units.");
+      assert.ok(telemetry.pixelRatio > 0, "Renderer pixel ratio must be positive.");
       assert.equal(exceptions.length, 0, "Uncaught browser exceptions: " + exceptions.join("; "));
 
       const wallPlacement = await evaluate(`
@@ -1377,6 +1404,67 @@ async function main() {
         (decorations.roleCrestInstances + decorations.roleSiegeInstances) + " role markers, " +
         decorations.buffRingInstances + " buff rings, " + telemetry.renderer);
     }
+    // Run high-speed checks in a fresh deterministic match after the
+    // interaction-heavy scenarios. This prevents accelerated AI combat from
+    // changing units, targets, or wall-preview timing in the other checks.
+    const highSpeedUnitCount = counts[0];
+    exceptions.length = 0;
+    await send("Page.navigate", {
+      url: baseUrl + "/?battleStress=" + highSpeedUnitCount + "&seed=" + seed + "&map=" + map,
+    }, sessionId);
+    const highSpeedInitial = await waitFor(async () => {
+      const value = await evaluate("(() => { const e = window.__rtsEngine; if (!e || !e.battleStressInfo || e.gameState !== 'playing') return null; return { state: e.gameState, units: e.units.length, stress: e.battleStressInfo.unitCount, seed: e.battleStressInfo.seed, map: e.battleStressInfo.mapPreset }; })()");
+      return value && value.stress === highSpeedUnitCount ? value : null;
+    }, 120000, "fresh high-speed battle setup");
+    assert.equal(highSpeedInitial.units, highSpeedUnitCount, "High-speed scenario unit count mismatch.");
+    assert.equal(highSpeedInitial.seed, seed, "High-speed scenario seed mismatch.");
+    assert.equal(highSpeedInitial.map, map, "High-speed scenario map mismatch.");
+
+    const highSpeed = await evaluate(`
+      (async () => {
+        const e = window.__rtsEngine;
+        if (!e || e.gameState !== "playing") return { error: "No live battle for high-speed smoke test." };
+        const previousSpeed = e.gameSpeed;
+        const results = [];
+        try {
+          for (const speed of [10, 20]) {
+            if (e.gameState !== "playing") break;
+            const beforeDuration = e.stats.gameDuration;
+            const beforeHeartbeat = e.aiDecisionCount;
+            const startedAt = performance.now();
+            e.gameSpeed = speed;
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            results.push({
+              speed,
+              observedSpeed: e.gameSpeed,
+              elapsedMs: performance.now() - startedAt,
+              simulatedSeconds: e.stats.gameDuration - beforeDuration,
+              aiHeartbeatDelta: e.aiDecisionCount - beforeHeartbeat,
+              state: e.gameState,
+            });
+          }
+          return { results };
+        } finally {
+          e.gameSpeed = previousSpeed;
+        }
+      })()
+    `);
+    assert.ok(Array.isArray(highSpeed?.results) && highSpeed.results.length === 2, highSpeed?.error || "10x/20x runtime smoke did not complete both speeds.");
+    for (const result of highSpeed.results) {
+      assert.equal(result.observedSpeed, result.speed, "Engine did not retain the requested high-speed multiplier.");
+      assert.equal(result.state, "playing", "High-speed simulation left the playing state.");
+      assert.ok(result.elapsedMs >= 1500, "High-speed observation window ended unexpectedly early.");
+      assert.ok(Number.isFinite(result.simulatedSeconds) && result.simulatedSeconds > 0.5, "Simulation clock did not advance at " + result.speed + "x.");
+      assert.ok(result.aiHeartbeatDelta > 0, "AI decision heartbeat stalled at " + result.speed + "x.");
+    }
+    report.highSpeedStress.push({
+      unitCount: highSpeedUnitCount,
+      seed,
+      map,
+      results: highSpeed.results,
+    });
+    assert.equal(exceptions.length, 0, "Uncaught browser exceptions during 10x/20x stress: " + exceptions.join("; "));
+
     report.result = "passed";
   } catch (error) {
     report.result = "failed";
