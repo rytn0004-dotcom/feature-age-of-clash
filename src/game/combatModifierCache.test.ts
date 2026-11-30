@@ -27,6 +27,30 @@ test('unit combat modifier cache matches authoritative values at every morale/su
   }
 });
 
+test('unit combat modifier cache fast-paths every neutral input without changing threshold boundaries', () => {
+  const cache = createUnitCombatModifierCache();
+  for (const morale of [100, 99, 85, 70, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const suppression of [0, 5, 19.99, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.equal(updateUnitCombatModifierCache(cache, morale, suppression), 0);
+      assert.equal(cache.moraleBand, 0);
+      assert.equal(cache.suppressionBand, 0);
+      assert.equal(cache.moraleMovementSpeedMultiplier, 1);
+      assert.equal(cache.suppressionMovementSpeedMultiplier, 1);
+    }
+  }
+
+  assert.equal(
+    updateUnitCombatModifierCache(cache, 69.99, 0),
+    UNIT_COMBAT_MORALE_CACHE_DIRTY,
+    'the first value below steady morale must enter the correct non-neutral band',
+  );
+  assert.equal(
+    updateUnitCombatModifierCache(cache, 69.99, 20),
+    UNIT_COMBAT_SUPPRESSION_CACHE_DIRTY,
+    'suppression reaching 20 must leave the neutral clear band',
+  );
+});
+
 test('unit combat modifier cache skips continuous score changes inside the same bands', () => {
   const cache = createUnitCombatModifierCache();
   assert.equal(updateUnitCombatModifierCache(cache, 100, 0), 0, 'steady/clear is the neutral initial cache');
