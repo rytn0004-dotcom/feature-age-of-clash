@@ -2093,6 +2093,7 @@ export class RtsEngine {
     this.aiHostileWorkerRosterScratch.length = 0;
     this.aiHostileBuildingRosterScratch.length = 0;
 
+    this.battlefieldLeadershipUnitByFaction.clear();
     this.battlefieldLeadershipScoreByFaction.clear();
     this.battlefieldLeadershipUnits.length = 0;
     this.formationRegroupRefreshAccumulator = 0.15;
