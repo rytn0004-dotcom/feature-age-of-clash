@@ -725,23 +725,28 @@ export function resolveUnitResourceCollisions(
     let cachedMinCellZ = Number.NaN;
     let cachedMaxCellZ = Number.NaN;
     let candidateCursor = 0;
+    // Recheck the query AABB only after this unit is actually displaced.
+    let boundsNeedCheck = true;
     while (true) {
-      const minCellX = Math.floor((unit.x - reach) / COLLISION_CELL_SIZE);
-      const maxCellX = Math.floor((unit.x + reach) / COLLISION_CELL_SIZE);
-      const minCellZ = Math.floor((unit.z - reach) / COLLISION_CELL_SIZE);
-      const maxCellZ = Math.floor((unit.z + reach) / COLLISION_CELL_SIZE);
-      if (
-        minCellX !== cachedMinCellX ||
-        maxCellX !== cachedMaxCellX ||
-        minCellZ !== cachedMinCellZ ||
-        maxCellZ !== cachedMaxCellZ
-      ) {
-        nearbyCollisionEntries(index, unit.x, unit.z, reach, candidates);
-        candidateCursor = 0;
-        cachedMinCellX = minCellX;
-        cachedMaxCellX = maxCellX;
-        cachedMinCellZ = minCellZ;
-        cachedMaxCellZ = maxCellZ;
+      if (boundsNeedCheck) {
+        const minCellX = Math.floor((unit.x - reach) / COLLISION_CELL_SIZE);
+        const maxCellX = Math.floor((unit.x + reach) / COLLISION_CELL_SIZE);
+        const minCellZ = Math.floor((unit.z - reach) / COLLISION_CELL_SIZE);
+        const maxCellZ = Math.floor((unit.z + reach) / COLLISION_CELL_SIZE);
+        if (
+          minCellX !== cachedMinCellX ||
+          maxCellX !== cachedMaxCellX ||
+          minCellZ !== cachedMinCellZ ||
+          maxCellZ !== cachedMaxCellZ
+        ) {
+          nearbyCollisionEntries(index, unit.x, unit.z, reach, candidates);
+          candidateCursor = 0;
+          cachedMinCellX = minCellX;
+          cachedMaxCellX = maxCellX;
+          cachedMinCellZ = minCellZ;
+          cachedMaxCellZ = maxCellZ;
+        }
+        boundsNeedCheck = false;
       }
 
       let next: CollisionEntry<ResourceNode> | undefined;
