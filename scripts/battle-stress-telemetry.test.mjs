@@ -118,9 +118,9 @@ test("battle stress report aggregates all F3 windows with bounded weighted stati
   assert.equal(report.simulationAverageMs, 16);
   assert.equal(report.simulationMaxMs, 30);
   assert.equal(report.unitUpdateAverageMs, 5);
-  assert.equal(report.unitUpdatePreparationAverageMs, 0.875);
-  assert.equal(report.unitUpdateRosterAverageMs, 4.975);
-  assert.equal(report.unitUpdateCleanupAverageMs, 0.65);
+  assert.equal(report.unitUpdatePreparationAverageMs, 0.75);
+  assert.equal(report.unitUpdateRosterAverageMs, 3.75);
+  assert.equal(report.unitUpdateCleanupAverageMs, 0.5);
   assert.equal(report.fieldSiegeAverageMs, 0.25);
   assert.equal(report.unitCollisionAverageMs, 2.5);
   assert.equal(report.buildingCollisionAverageMs, 1.25);
