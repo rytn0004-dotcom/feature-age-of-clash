@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   advanceMovementStallDuration,
+  getMovementStallSampleDistance,
   MAX_TRACKED_MOVEMENT_STALL_SECONDS,
   MOVEMENT_STALL_PROGRESS_DISTANCE,
   MOVEMENT_STALL_RECOVERY_SECONDS,
@@ -58,4 +59,21 @@ test('movement diagnostics: just-under and exact progress threshold behave consi
     0,
   );
   assert.equal(MOVEMENT_STALL_SAMPLE_INTERVAL_SECONDS, 0.45);
+});
+
+
+test('movement diagnostics: squared stall samples preserve threshold and invalid-vector semantics', () => {
+  assert.equal(getMovementStallSampleDistance(0, 0), 0);
+  assert.equal(getMovementStallSampleDistance(0.249, 0), 0);
+  assert.equal(getMovementStallSampleDistance(0.15, 0.2), MOVEMENT_STALL_PROGRESS_DISTANCE);
+  assert.equal(getMovementStallSampleDistance(MOVEMENT_STALL_PROGRESS_DISTANCE, 0), MOVEMENT_STALL_PROGRESS_DISTANCE);
+  assert.equal(getMovementStallSampleDistance(0, -MOVEMENT_STALL_PROGRESS_DISTANCE), MOVEMENT_STALL_PROGRESS_DISTANCE);
+  assert.equal(getMovementStallSampleDistance(Number.NaN, 0), Number.NaN);
+  assert.equal(getMovementStallSampleDistance(Number.POSITIVE_INFINITY, 0), Number.NaN);
+  assert.equal(getMovementStallSampleDistance(0, Number.NEGATIVE_INFINITY), Number.NaN);
+  assert.equal(
+    advanceMovementStallDuration(1, getMovementStallSampleDistance(Number.NaN, 0), 0.45),
+    0,
+    'invalid coordinates retain the prior invalid-distance reset behavior',
+  );
 });
