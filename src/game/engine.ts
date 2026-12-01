@@ -8984,6 +8984,16 @@ export class RtsEngine {
   }
 
   private clearFormationTacticalState(unit: UnitEntity): void {
+    // Most individual combat units never own tactical formation state. Avoid
+    // rewriting five already-empty fields on every attack simulation step.
+    if (
+      unit.formationTacticalTargetId === undefined &&
+      unit.formationTacticalAnchor === undefined &&
+      unit.formationTacticalGoal === undefined &&
+      unit.formationTacticalRole === undefined &&
+      unit.formationTacticalShieldWall === undefined
+    ) return;
+
     unit.formationTacticalTargetId = undefined;
     unit.formationTacticalAnchor = undefined;
     unit.formationTacticalGoal = undefined;
