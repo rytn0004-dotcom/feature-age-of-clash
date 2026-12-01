@@ -9753,7 +9753,11 @@ export class RtsEngine {
           overheadBadgesEnabled?: boolean;
         };
         const badgesEnabled = this.showOverheadBadges;
-        const badgeWasEnabled = badgeCache.overheadBadgesEnabled === true;
+        const previousBadgeVisibility = badgeCache.overheadBadgesEnabled;
+        const badgeWasEnabled = previousBadgeVisibility === true;
+        const badgeVisibilityChanged =
+          previousBadgeVisibility !== undefined &&
+          previousBadgeVisibility !== badgesEnabled;
 
         if (!badgesEnabled) {
           if (badgeCache.overheadBadgesEnabled !== false || !badgeCache.unitBadge) {
@@ -9768,15 +9772,16 @@ export class RtsEngine {
           const hasImmediateBadgeChange =
             (badgeWasEnabled && lastAction !== undefined && lastAction !== unit.currentActionText) ||
             (badgeWasEnabled && lastBadgeDamageTime !== unit.lastDamagedTime) ||
-            (badgeWasEnabled && (unit as any)._lastLvl !== undefined && (unit as any)._lastLvl !== currentLevel) ||
-            (unit.hitFlashTimer ?? 0) > 0 ||
-            (unit.recoilTimer ?? 0) > 0;
-          const shouldSyncBadge = !badgeWasEnabled ||
+            (badgeWasEnabled && (unit as any)._lastLvl !== undefined && (unit as any)._lastLvl !== currentLevel);
+          const shouldSyncBadge =
+            badgeVisibilityChanged ||
             hasImmediateBadgeChange ||
             consumeUnitBadgeRefreshCadence(unit as any, dt);
 
+          // A new badge starts on its ID-derived phase instead of synchronizing
+          // every unit in the same frame. Re-enabling an existing badge remains immediate.
+          if (previousBadgeVisibility !== true) badgeCache.overheadBadgesEnabled = true;
           if (shouldSyncBadge) {
-            badgeCache.overheadBadgesEnabled = true;
             (unit as any).badgeRefreshCooldownSeconds = UNIT_BADGE_REFRESH_INTERVAL_SECONDS;
             const badge = getCachedUnitBadgeByName(badgeCache, mesh);
             if (badge) {
