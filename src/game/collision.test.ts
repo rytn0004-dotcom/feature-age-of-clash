@@ -401,6 +401,60 @@ test('wall preview broad-phase ignores destroyed buildings and depleted resource
 });
 
 
+test('unit collision index caches stationary-builder state once per synchronous pair pass', () => {
+  const scratch = createCollisionResolutionScratch();
+  const reads = {
+    builderState: 0,
+    builderTarget: 0,
+    builderVelocity: 0,
+    movingState: 0,
+  };
+  const builder = makeUnit('cached-builder', 0, 0, {
+    state: 'building',
+    targetBuildingId: 'wall-1',
+    velocity: { x: 0, z: 0 },
+  });
+  Object.defineProperties(builder, {
+    state: {
+      configurable: true,
+      get() { reads.builderState++; return 'building'; },
+    },
+    targetBuildingId: {
+      configurable: true,
+      get() { reads.builderTarget++; return 'wall-1'; },
+    },
+    velocity: {
+      configurable: true,
+      get() { reads.builderVelocity++; return { x: 0, z: 0 }; },
+    },
+  });
+  const moving = makeUnit('cached-moving', 0.4, 0, { state: 'moving' });
+  Object.defineProperty(moving, 'state', {
+    configurable: true,
+    get() { reads.movingState++; return 'moving'; },
+  });
+
+  resolveUnitUnitCollisions([builder, moving], 0.52, scratch);
+  assert.deepEqual(reads, {
+    builderState: 1,
+    builderTarget: 1,
+    builderVelocity: 1,
+    movingState: 1,
+  });
+
+  reads.builderState = 0;
+  reads.builderTarget = 0;
+  reads.builderVelocity = 0;
+  reads.movingState = 0;
+  resolveUnitUnitCollisions([builder, moving], 0.52, scratch);
+  assert.deepEqual(reads, {
+    builderState: 1,
+    builderTarget: 1,
+    builderVelocity: 1,
+    movingState: 1,
+  }, 'a stable roster rebuild must refresh each cached collision flag exactly once');
+});
+
 test('collision priority: stationary builders give way only slightly to moving traffic', () => {
   const builder = makeUnit('builder', 0, 0, {
     category: 'worker',

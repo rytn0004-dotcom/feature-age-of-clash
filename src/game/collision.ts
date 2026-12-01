@@ -153,6 +153,8 @@ export interface CollisionEntry<T> {
   key: CollisionBucketKey;
   /** Current slot inside the owning bucket; enables O(1) swap-remove on cell changes. */
   bucketIndex: number;
+  /** Unit-only collision state sampled once before the synchronous pair pass. */
+  stationaryBuilder?: boolean;
 }
 
 function compareCollisionEntriesByIndex<T>(
@@ -248,6 +250,7 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
   items: readonly T[],
   radiusOf: (item: T) => number,
   include: (item: T) => boolean = () => true,
+  entryFlagOf?: (item: T) => boolean,
 ): CollisionIndex<T> {
   // Most simulation steps keep exactly the same entity objects in the same
   // roster order. Refresh their live positions/radii in place so buckets are
@@ -300,6 +303,7 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
         entry.radius = radius;
         if (entry.key !== key) moveCollisionEntry(index, entry);
       }
+      entry.stationaryBuilder = entryFlagOf ? entryFlagOf(item) : undefined;
       index.entries[itemIndex] = entry;
       index.entryCount++;
       index.maxRadius = Math.max(index.maxRadius, radius);
@@ -344,6 +348,7 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
     entry.index = itemIndex;
     entry.radius = radius;
     entry.key = key;
+    entry.stationaryBuilder = entryFlagOf ? entryFlagOf(item) : undefined;
 
     let bucket = index.buckets.get(key);
     if (!bucket) {
@@ -369,8 +374,9 @@ function createCollisionIndex<T extends { x: number; z: number }>(
   items: readonly T[],
   radiusOf: (item: T) => number,
   include: (item: T) => boolean = () => true,
+  entryFlagOf?: (item: T) => boolean,
 ): CollisionIndex<T> {
-  return rebuildCollisionIndexInPlace(createEmptyCollisionIndex<T>(), items, radiusOf, include);
+  return rebuildCollisionIndexInPlace(createEmptyCollisionIndex<T>(), items, radiusOf, include, entryFlagOf);
 }
 
 /** Allocate one scratch bundle per engine; each collision pass keeps its own reusable index. */
@@ -522,11 +528,13 @@ export function resolveUnitUnitCollisions(
         units,
         getUnitCollisionRadiusForEntity,
         isActiveUnitForCollision,
+        isStationaryConstructionBuilder,
       )
     : createCollisionIndex(
         units,
         getUnitCollisionRadiusForEntity,
         isActiveUnitForCollision,
+        isStationaryConstructionBuilder,
       );
   const candidates = scratch?.unitCandidates ?? [];
 
@@ -536,7 +544,8 @@ export function resolveUnitUnitCollisions(
     if (!first) continue;
     // The first unit participates in many candidate checks; its movement/anchor
     // state is unchanged throughout this synchronous pass, so resolve it once.
-    const firstIsStationaryBuilder = isStationaryConstructionBuilder(u1);
+    const firstIsStationaryBuilder =
+      first.stationaryBuilder ?? isStationaryConstructionBuilder(u1);
     const visitToken = nextCollisionVisitToken(index.entries.length);
     const reach = first.radius + index.maxRadius;
     let cachedMinCellX = Number.NaN;
@@ -603,7 +612,8 @@ export function resolveUnitUnitCollisions(
         nz = 0.7071;
       }
       const push = (minDist - dist) * pushStrength;
-      const secondIsStationaryBuilder = isStationaryConstructionBuilder(u2);
+      const secondIsStationaryBuilder =
+        next.stationaryBuilder ?? isStationaryConstructionBuilder(u2);
       const firstDisplacementShare = firstIsStationaryBuilder
         ? secondIsStationaryBuilder ? 0.5 : 0.12
         : secondIsStationaryBuilder ? 0.88 : 0.5;
