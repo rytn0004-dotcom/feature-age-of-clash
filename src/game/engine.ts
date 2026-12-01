@@ -681,6 +681,7 @@ export class RtsEngine {
     unitCollisionMs: 0,
     buildingCollisionMs: 0,
     resourceCollisionMs: 0,
+    combatSpatialIndexMs: 0,
     unitVisualSyncMs: 0,
   };
   private performanceWindowSimulationPhases = {
@@ -695,6 +696,7 @@ export class RtsEngine {
     unitCollisionMs: 0,
     buildingCollisionMs: 0,
     resourceCollisionMs: 0,
+    combatSpatialIndexMs: 0,
     unitVisualSyncMs: 0,
   };
   private performanceRenderCallTotalMs = 0;
@@ -7682,6 +7684,7 @@ export class RtsEngine {
       this.performanceCurrentSimulationPhases.unitCollisionMs = 0;
       this.performanceCurrentSimulationPhases.buildingCollisionMs = 0;
       this.performanceCurrentSimulationPhases.resourceCollisionMs = 0;
+      this.performanceCurrentSimulationPhases.combatSpatialIndexMs = 0;
       this.performanceCurrentSimulationPhases.unitVisualSyncMs = 0;
       this.performanceWindowSimulationPhases.unitUpdateMs = 0;
       this.performanceWindowSimulationPhases.unitUpdatePreparationMs = 0;
@@ -7694,6 +7697,7 @@ export class RtsEngine {
       this.performanceWindowSimulationPhases.unitCollisionMs = 0;
       this.performanceWindowSimulationPhases.buildingCollisionMs = 0;
       this.performanceWindowSimulationPhases.resourceCollisionMs = 0;
+      this.performanceWindowSimulationPhases.combatSpatialIndexMs = 0;
       this.performanceWindowSimulationPhases.unitVisualSyncMs = 0;
       this.performanceRenderCallTotalMs = 0;
       this.performanceRenderCallMaxMs = 0;
@@ -7734,6 +7738,7 @@ export class RtsEngine {
     windowPhases.unitCollisionMs += currentPhases.unitCollisionMs;
     windowPhases.buildingCollisionMs += currentPhases.buildingCollisionMs;
     windowPhases.resourceCollisionMs += currentPhases.resourceCollisionMs;
+    windowPhases.combatSpatialIndexMs += currentPhases.combatSpatialIndexMs;
     windowPhases.unitVisualSyncMs += currentPhases.unitVisualSyncMs;
     const elapsedMs = now - this.performanceWindowStart;
     if (elapsedMs < 500) return;
@@ -7758,6 +7763,7 @@ export class RtsEngine {
     const unitCollisionAverageMs = windowPhases.unitCollisionMs / sampleFrameCount;
     const buildingCollisionAverageMs = windowPhases.buildingCollisionMs / sampleFrameCount;
     const resourceCollisionAverageMs = windowPhases.resourceCollisionMs / sampleFrameCount;
+    const combatSpatialIndexAverageMs = windowPhases.combatSpatialIndexMs / sampleFrameCount;
     const unitVisualSyncAverageMs = windowPhases.unitVisualSyncMs / sampleFrameCount;
     const measuredPhaseAverageMs =
       unitUpdateAverageMs +
@@ -7765,6 +7771,7 @@ export class RtsEngine {
       unitCollisionAverageMs +
       buildingCollisionAverageMs +
       resourceCollisionAverageMs +
+      combatSpatialIndexAverageMs +
       unitVisualSyncAverageMs;
     const simulationOtherAverageMs = Math.max(0, simulationUpdateAverageMs - measuredPhaseAverageMs);
     const activeParticles = this.activeParticlePoolIndices.length;
@@ -7813,6 +7820,7 @@ export class RtsEngine {
       unitCollisionAverageMs,
       buildingCollisionAverageMs,
       resourceCollisionAverageMs,
+      combatSpatialIndexAverageMs,
       unitVisualSyncAverageMs,
       simulationOtherAverageMs,
       renderCallAverageMs,
@@ -7881,6 +7889,7 @@ export class RtsEngine {
       `Unit split ms    Prep ${unitUpdatePreparationAverageMs.toFixed(2)} · Loop ${unitUpdateLoopAverageMs.toFixed(2)} · Clean ${unitUpdateCleanupAverageMs.toFixed(2)}`,
       `Loop detail ms   Maint ${unitUpdateMaintenanceAverageMs.toFixed(2)} · AI/Move ${unitUpdateBehaviorAverageMs.toFixed(2)} · Badge ${unitUpdateBadgeAverageMs.toFixed(2)} · Other ${unitUpdateOtherAverageMs.toFixed(2)}`,
       `Collision ms     U ${unitCollisionAverageMs.toFixed(2)} · B ${buildingCollisionAverageMs.toFixed(2)} · R ${resourceCollisionAverageMs.toFixed(2)}`,
+      `Combat index ms  ${combatSpatialIndexAverageMs.toFixed(3)}`,
       `Visual/Other ms  ${unitVisualSyncAverageMs.toFixed(2)} / ${simulationOtherAverageMs.toFixed(2)}`,
       `Render call ms   ${renderCallAverageMs.toFixed(2)} avg / ${this.performanceRenderCallMaxMs.toFixed(2)} max`,
       `A* Searches      ${this.pathSearchTiming.sampleCount} total / ${this.pathSearchTiming.aiSampleCount} AI / ${this.pathSearchTiming.emptyPathCount} empty`,
@@ -7920,6 +7929,7 @@ export class RtsEngine {
     this.performanceWindowSimulationPhases.unitCollisionMs = 0;
     this.performanceWindowSimulationPhases.buildingCollisionMs = 0;
     this.performanceWindowSimulationPhases.resourceCollisionMs = 0;
+    this.performanceWindowSimulationPhases.combatSpatialIndexMs = 0;
     this.performanceWindowSimulationPhases.unitVisualSyncMs = 0;
     this.performanceRenderCallTotalMs = 0;
     this.performanceRenderCallMaxMs = 0;
@@ -7976,6 +7986,7 @@ export class RtsEngine {
         this.performanceCurrentSimulationPhases.unitCollisionMs = 0;
         this.performanceCurrentSimulationPhases.buildingCollisionMs = 0;
         this.performanceCurrentSimulationPhases.resourceCollisionMs = 0;
+        this.performanceCurrentSimulationPhases.combatSpatialIndexMs = 0;
         this.performanceCurrentSimulationPhases.unitVisualSyncMs = 0;
       }
       if (this.gameState === 'playing') {
@@ -8205,7 +8216,11 @@ export class RtsEngine {
     this.updateBuildings(dt);
     // Publish one post-movement, post-collision spatial snapshot for wildlife and AI.
     // The next frame's unit targeting reuses this same end-of-frame snapshot.
+    phaseStartedAt = measurePhases ? performance.now() : 0;
     this.rebuildCombatSpatialIndex();
+    if (measurePhases) {
+      this.performanceCurrentSimulationPhases.combatSpatialIndexMs += performance.now() - phaseStartedAt;
+    }
     this.updateWildAnimals(dt);
     this.updateContestedPoints(dt);
     this.updateStarRelic(dt);
