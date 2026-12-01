@@ -424,6 +424,30 @@ export function queryCombatSpatialUnits<
 }
 
 /**
+ * Queries combat targets without touching building buckets when the caller
+ * explicitly ignores buildings. AI escort/attack-move scans use this path often.
+ */
+export function queryCombatSpatialTargetCandidates<
+  Unit extends CombatSpatialUnit,
+  Building extends CombatSpatialBuilding,
+>(
+  index: CombatSpatialIndex<Unit, Building>,
+  x: number,
+  z: number,
+  radius: number,
+  includeBuildings: boolean,
+  output: CombatSpatialCandidates<Unit, Building> = { units: [], buildings: [] },
+): CombatSpatialCandidates<Unit, Building> {
+  if (includeBuildings) {
+    return queryCombatSpatialIndex(index, x, z, radius, output);
+  }
+
+  queryCombatSpatialUnits(index, x, z, radius, output.units);
+  output.buildings.length = 0;
+  return output;
+}
+
+/**
  * Collects units affected by a localized building aura. The combat index excludes
  * garrisoned units by design, so nearby host buildings and transport carriers are
  * also inspected and their sheltered units are merged back into the same result.

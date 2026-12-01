@@ -11,6 +11,7 @@ import {
   createCombatSpatialIndex,
   type CombatSpatialCandidates,
   queryCombatSpatialIndex,
+  queryCombatSpatialTargetCandidates,
   queryCombatSpatialBuildings,
   queryCombatSpatialUnits,
   queryCombatAuraUnits,
@@ -77,6 +78,43 @@ test('defensive volley target selection clears reusable scratch for invalid requ
   );
   assert.deepEqual(output, []);
   assert.deepEqual(distances, []);
+});
+
+test('combat target query skips building buckets when buildings are not valid targets', () => {
+  const units = [
+    { id: 'near-unit', x: 1, z: 0, hp: 100 },
+    { id: 'far-unit', x: 30, z: 0, hp: 100 },
+  ];
+  const buildings = [{ id: 'near-building', x: 1, z: 0, hp: 500 }];
+  const index = createCombatSpatialIndex(units, buildings, 16);
+  const output: CombatSpatialCandidates<typeof units[number], typeof buildings[number]> = {
+    units: [],
+    buildings: [{ id: 'stale-building', x: 0, z: 0, hp: 500 }],
+  };
+  const unitsBuffer = output.units;
+  const buildingsBuffer = output.buildings;
+  Object.defineProperty(index, 'buildingBuckets', {
+    configurable: true,
+    get() {
+      throw new Error('unit-only combat target searches must not inspect building buckets');
+    },
+  });
+
+  const result = queryCombatSpatialTargetCandidates(index, 0, 0, 5, false, output);
+  assert.equal(result, output);
+  assert.equal(result.units, unitsBuffer);
+  assert.equal(result.buildings, buildingsBuffer);
+  assert.deepEqual(result.units.map((unit) => unit.id), ['near-unit']);
+  assert.deepEqual(result.buildings, []);
+});
+
+test('combat target query retains building candidates when the caller can attack buildings', () => {
+  const units = [{ id: 'near-unit', x: 1, z: 0, hp: 100 }];
+  const buildings = [{ id: 'near-building', x: 1, z: 0, hp: 500 }];
+  const index = createCombatSpatialIndex(units, buildings, 16);
+  const result = queryCombatSpatialTargetCandidates(index, 0, 0, 5, true);
+  assert.deepEqual(result.units.map((unit) => unit.id), ['near-unit']);
+  assert.deepEqual(result.buildings.map((building) => building.id), ['near-building']);
 });
 
 test('combat aura query: includes nearby field units, building garrisons and transport cargo', () => {

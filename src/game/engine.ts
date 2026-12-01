@@ -128,6 +128,7 @@ import {
   countNearbyCombatForces,
   createCombatSpatialIndex,
   queryCombatSpatialIndex,
+  queryCombatSpatialTargetCandidates,
   queryCombatSpatialBuildings,
   queryCombatSpatialUnits,
   queryCombatAuraUnits,
@@ -9207,11 +9208,12 @@ export class RtsEngine {
       ? Math.max(0, maxSearchRange)
       : Infinity;
     const queryRadius = Math.max(16, safeRange);
-    const candidates = queryCombatSpatialIndex(
+    const candidates = queryCombatSpatialTargetCandidates(
       this.combatSpatialIndex!,
       attacker.x,
       attacker.z,
       queryRadius,
+      includeBuildings,
       this.combatTargetQueryScratch,
     );
     const scoreContext = this.combatTargetContextScratch;
