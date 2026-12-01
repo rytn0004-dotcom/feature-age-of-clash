@@ -663,7 +663,7 @@ async function main() {
         "Combat produced neither projectiles nor unit damage.",
       );
 
-      const wallPlacement = await evaluate(\`
+      const wallPlacement = await evaluate(`
         (() => {
           const e = window.__rtsEngine;
           if (!e || typeof e.validateWallPlacementSection !== "function") return null;
