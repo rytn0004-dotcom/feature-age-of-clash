@@ -53,16 +53,15 @@ export function getUnitRoleBadgeIcon(modelType: string, isSiege: boolean): strin
 
 
 /**
- * Damage and level events are urgent; ordinary action-text changes are
- * sampled by the normal 10 Hz cadence to prevent combat status churn from
- * forcing sprite redraws every simulation substep.
+ * Level changes are urgent. Damage/health labels and ordinary action text are
+ * sampled by the normal 10 Hz cadence; hit-flash and combat simulation remain
+ * frame-driven, so presentation coalescing cannot delay damage application.
  */
 export function hasUrgentUnitBadgeChange(
   badgeWasEnabled: boolean,
-  damageTimestampChanged: boolean,
   levelChanged: boolean,
 ): boolean {
-  return badgeWasEnabled && (damageTimestampChanged || levelChanged);
+  return badgeWasEnabled && levelChanged;
 }
 
 export interface UnitBadgeRefreshState {

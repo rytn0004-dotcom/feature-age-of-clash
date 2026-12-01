@@ -85,14 +85,12 @@ test('named unit badge lookup retries when a child is attached after initializat
 });
 
 
-test('urgent badge refreshes are limited to damage and level events', () => {
-  assert.equal(hasUrgentUnitBadgeChange(true, false, false), false,
-    'ordinary action-text changes should wait for the normal 10 Hz cadence');
-  assert.equal(hasUrgentUnitBadgeChange(true, true, false), true,
-    'new damage must refresh immediately');
-  assert.equal(hasUrgentUnitBadgeChange(true, false, true), true,
+test('badge damage and action labels are coalesced while level changes remain urgent', () => {
+  assert.equal(hasUrgentUnitBadgeChange(true, false), false,
+    'damage and ordinary action-text changes should wait for the normal 10 Hz cadence');
+  assert.equal(hasUrgentUnitBadgeChange(true, true), true,
     'level changes must refresh immediately');
-  assert.equal(hasUrgentUnitBadgeChange(false, true, true), false,
+  assert.equal(hasUrgentUnitBadgeChange(false, true), false,
     'a badge that was not enabled must keep its ID-staggered initial cadence');
 });
 

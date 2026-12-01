@@ -554,16 +554,16 @@ async function main() {
           for (let faction = 0; faction < armies.length; faction++) {
             const army = armies[faction];
             const angle = faction * Math.PI * 0.5;
-            const centerX = Math.cos(angle) * 5.2;
-            const centerZ = Math.sin(angle) * 5.2;
+            const centerX = Math.cos(angle) * 7.0;
+            const centerZ = Math.sin(angle) * 7.0;
             const columns = Math.ceil(Math.sqrt(army.length));
             const rows = Math.ceil(army.length / Math.max(1, columns));
             for (let index = 0; index < army.length; index++) {
               const row = Math.floor(index / columns);
               const column = index % columns;
               const rowWidth = Math.min(columns, army.length - row * columns);
-              const lateral = (column - (rowWidth - 1) * 0.5) * 0.55;
-              const depth = (row - (rows - 1) * 0.5) * 0.55;
+              const lateral = (column - (rowWidth - 1) * 0.5) * 0.65;
+              const depth = (row - (rows - 1) * 0.5) * 0.65;
               const unit = army[index];
               unit.x = centerX - Math.sin(angle) * lateral + Math.cos(angle) * depth;
               unit.z = centerZ + Math.cos(angle) * lateral + Math.sin(angle) * depth;
@@ -1007,6 +1007,12 @@ async function main() {
           "  const discardedCombatProjectileCount = e.projectiles.length;",
           "  for (const projectile of e.projectiles) e.releaseProjectileMesh?.(projectile.id);",
           "  e.projectiles.length = 0;",
+          "  const discardedGroundZoneCount = e.groundZones.length;",
+          "  for (const zone of e.groundZones) e.scene.remove(zone.mesh);",
+          "  e.groundZones.length = 0;",
+          "  const discardedDyingEffectCount = e.dyingEffects.length;",
+          "  for (const effect of e.dyingEffects) { effect.mesh.visible = false; e.scene.remove(effect.mesh); }",
+          "  e.dyingEffects.length = 0;",
           "  const wallCount = 32;",
           "  const spacing = 2.7;",
           "  const startX = -((wallCount - 1) * spacing) / 2;",
@@ -1021,16 +1027,6 @@ async function main() {
           "  }",
           "  const workerIds = [];",
           "  const workerById = new Map();",
-          "  for (let index = 0; index < 200; index++) {",
-          "    const column = index % wallCount;",
-          "    const row = Math.floor(index / wallCount);",
-          "    const worker = e.addUnit(workerDef, factionId, 240 + index * 2, 240, 'construction-stress-worker-' + index);",
-          "    worker.hp = Math.max(1, worker.maxHp || 1);",
-          "    const mesh = e.unitMeshes.get(worker.id);",
-          "    if (mesh) mesh.visible = false;",
-          "    workerIds.push(worker.id);",
-          "    workerById.set(worker.id, worker);",
-          "  }",
           "  e.__constructionStressWorkerById = workerById;",
           "  const metrics = { indexRebuilds: 0, indexQueries: 0, reservationCandidateTotal: 0, maxCandidatesPerQuery: 0, retrySchedules: 0, approachIndexChanges: 0, pathRecoveryEvents: 0 };",
           "  e.__constructionStressMetrics = metrics;",
@@ -1070,13 +1066,13 @@ async function main() {
           "  e.waterNavGridDirty = true;",
           "  e.rebuildCombatEntityLookups?.();",
           "  e.rebuildCombatSpatialIndex?.();",
-          "  const hostileWorksiteBuildings = e.buildings.filter((building) => building.hp > 0 && workerIds.some((id) => { const worker = e.units.find((unit) => unit.id === id); return worker && e.isHostile(building, worker); })).length;",
+          "  const hostileWorksiteBuildings = e.buildings.filter((building) => building.hp > 0 && e.isHostile(building, { faction: factionId, team: participant.team })).length;",
           "  return { factionId, centerZ, wallCount, wallIds, workerIds, gameSpeed: e.gameSpeed, terrainObstaclesDisabled: true, discardedCombatProjectileCount, hostileWorksiteBuildings };",
           "})()",
         ].join("\n"));
         assert.ok(constructionSetup && !constructionSetup.error, constructionSetup?.error || "Construction stress scenario setup failed.");
         assert.equal(constructionSetup.wallIds.length, 32, "Expected a 32-segment construction chain.");
-        assert.equal(constructionSetup.workerIds.length, 200, "Expected 200 reusable stress workers.");
+        assert.equal(constructionSetup.workerIds.length, 0, "Construction workers should be created per measured pass.");
         assert.equal(constructionSetup.hostileWorksiteBuildings, 0, "Construction-only stress must not retain hostile defensive buildings.");
 
         for (const workerCount of [50, 100, 200]) {
@@ -1100,7 +1096,6 @@ async function main() {
             "    wall.hp = Math.max(1, Math.round(wall.maxHp * 0.1));",
             "    wall.wallBreached = false;",
             "  }",
-            "  const workers = workerIds.map((id) => e.units.find((unit) => unit.id === id));",
             "  const missingWorkers = workerIds.filter((id, index) => !workers[index]);",
             "  if (missingWorkers.length) {",
             "    const workerById = e.__constructionStressWorkerById;",
@@ -1110,6 +1105,24 @@ async function main() {
             "    });",
             "    return { error: 'Missing stress workers: ' + missingWorkers.slice(0, 6).join(', '), missingWorkerDiagnostics: diagnostics };",
             "  }",
+            "  const workerDef = e.findUnitDef('villager', factionId);"
+            "  if (!workerDef) return { error: 'Missing villager definition for construction stress.' };",
+            "  const workerById = e.__constructionStressWorkerById || (e.__constructionStressWorkerById = new Map());",
+            "  while (workerIds.length < workerCount) {",
+            "    const index = workerIds.length;",
+            "    const column = index % wallCount;",
+            "    const row = Math.floor(index / wallCount);",
+            "    const x = startX + column * spacing;",
+            "    const z = centerZ + (row % 2 === 0 ? 1 : -1) * (14 + Math.floor(row / 2) * 2.2);",
+            "    const unit = e.addUnit(workerDef, factionId, x, z, 'construction-stress-worker-' + index);",
+            "    unit.hp = Math.max(1, unit.maxHp || 1);",
+            "    const mesh = e.unitMeshes.get(unit.id);",
+            "    if (mesh) mesh.visible = false;",
+            "    workerIds.push(unit.id);",
+            "    workerById.set(unit.id, unit);",
+            "  }",
+            "  const workers = workerIds.map((id) => e.units.find((unit) => unit.id === id));",
+__WORKER_MISSING_CHECK__
             "  for (let index = 0; index < workers.length; index++) {",
             "    const unit = workers[index];",
             "    const column = index % wallCount;",
@@ -1151,7 +1164,7 @@ async function main() {
             "  e.rebuildCombatEntityLookups?.();",
             "  e.rebuildCombatSpatialIndex?.();",
             "  e.rebuildActiveConstructionWorkerCounts?.();",
-            "  return { workerCount, startSimTime: e.simTime, wallCount: walls.length, activeWorkers: workers.filter((unit) => unit.hp > 0 && unit.state === 'building' && !!unit.targetBuildingId).length };",
+            "  return { workerCount, workerIds, startSimTime: e.simTime, wallCount: walls.length, activeWorkers: workers.filter((unit) => unit.hp > 0 && unit.state === 'building' && !!unit.targetBuildingId).length };",
             "})()",
           ].join("\n"));
           assert.ok(
@@ -1161,6 +1174,7 @@ async function main() {
               : "Construction stress preparation failed.",
           );
           assert.equal(prepared.activeWorkers, workerCount, "Construction worker roster setup mismatch.");
+          constructionSetup.workerIds = prepared.workerIds;
 
           const snapshotExpression = [
             "(() => {",
@@ -1224,6 +1238,8 @@ async function main() {
           const stage = {
             workerCount,
             discardedCombatProjectileCount: constructionSetup.discardedCombatProjectileCount,
+            discardedGroundZoneCount: constructionSetup.discardedGroundZoneCount,
+            discardedDyingEffectCount: constructionSetup.discardedDyingEffectCount,
             wallSegments: current.wallCount,
             completedWallSegments: current.completedWalls,
             completed: current.completedWalls === current.wallCount,

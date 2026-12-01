@@ -9798,11 +9798,9 @@ export class RtsEngine {
             badgeCache.overheadBadgesEnabled = false;
           }
         } else {
-          const lastBadgeDamageTime = (unit as any)._lastBadgeDamageTime;
           const currentLevel = unit.level || 1;
           const hasImmediateBadgeChange = hasUrgentUnitBadgeChange(
             badgeWasEnabled,
-            lastBadgeDamageTime !== unit.lastDamagedTime,
             (unit as any)._lastLvl !== undefined && (unit as any)._lastLvl !== currentLevel,
           );
           // Ordinary action-text changes are coalesced to the existing 10 Hz
