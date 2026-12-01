@@ -29,6 +29,7 @@ import {
   advanceUnitAttackRecovery,
   getUnitAttackTiming,
   getUnitAttackRecoveryMovementMode,
+  isBeyondUnitAttackRangeSquared,
   shouldContinueCommittedUnitAttack,
 } from './unitAttackTiming';
 import { consumeCombatTargetScanCooldown } from './combatTargetScan';
@@ -10733,7 +10734,10 @@ export class RtsEngine {
       unit.currentActionText = actionLabelCache.actionText!;
     }
 
-    const dist = getDistance(unit.x, unit.z, target.x, target.z);
+    const deltaXToTarget = target.x - unit.x;
+    const deltaZToTarget = target.z - unit.z;
+    const distanceSquaredToTarget =
+      deltaXToTarget * deltaXToTarget + deltaZToTarget * deltaZToTarget;
     const range = unit.unitDef.stats.range;
 
     const targetRadius =
@@ -10743,18 +10747,27 @@ export class RtsEngine {
             (target as UnitEntity).unitDef.visual.scale
           )
         : getBuildingCollisionRadius(target as BuildingEntity);
-    const effectiveDist = Math.max(0, dist - targetRadius);
+    // Most attack ticks only need an in/out-of-range decision. Avoid a square
+    // root for every attacker; keep exact distance for the brief recovery window.
+    const beyondAttackRange = isBeyondUnitAttackRangeSquared(
+      distanceSquaredToTarget,
+      targetRadius,
+      range,
+    );
     const tacticalSlot = this.resolveFormationTacticalSlot(unit, target, targetRadius);
     const tacticalSlotNeedsReposition = !!tacticalSlot &&
       isBeyondRadius2D(unit.x, unit.z, tacticalSlot.x, tacticalSlot.z, 0.9);
 
     if (unit.unitDefId !== 'mongol_mangudai') {
-      const recoveryMode = getUnitAttackRecoveryMovementMode(
-        unit.attackRecoveryRemaining ?? 0,
-        effectiveDist,
-        range,
-        tacticalSlotNeedsReposition,
-      );
+      const recoveryRemaining = unit.attackRecoveryRemaining ?? 0;
+      const recoveryMode = Number.isFinite(recoveryRemaining) && recoveryRemaining > 0
+        ? getUnitAttackRecoveryMovementMode(
+            recoveryRemaining,
+            Math.max(0, Math.sqrt(distanceSquaredToTarget) - targetRadius),
+            range,
+            tacticalSlotNeedsReposition,
+          )
+        : 'ready';
       if (recoveryMode !== 'ready') {
         this.cancelUnitAttackWindup(unit);
         unit.stuckDuration = 0;
@@ -10809,7 +10822,7 @@ export class RtsEngine {
         unit.kitingRetreatGoal = undefined;
       }
 
-      if (!kitingRetreating && dist < 4.7) {
+      if (!kitingRetreating && distanceSquaredToTarget < 4.7 * 4.7) {
         const retreatGoal = getMongolKitingRetreatGoal({
           x: unit.x,
           z: unit.z,
@@ -10854,7 +10867,7 @@ export class RtsEngine {
       return;
     }
 
-    if (effectiveDist > range && !hasCommittedAttackWindup) {
+    if (beyondAttackRange && !hasCommittedAttackWindup) {
       this.cancelUnitAttackWindup(unit);
       if (!kitingRetreating) {
         const pursuitGoal = tacticalSlot

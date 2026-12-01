@@ -53,6 +53,29 @@ export function advanceUnitAttackRecovery(
   return Math.max(0, remainingSeconds - safeDelta);
 }
 
+/**
+ * Fast in/out-of-range test for hot combat loops. For finite non-negative
+ * distances, radii and ranges, comparing squared distance avoids a square root.
+ * Invalid values fall back to the original effective-distance expression.
+ */
+export function isBeyondUnitAttackRangeSquared(
+  distanceSquared: number,
+  targetRadius: number,
+  attackRange: number,
+): boolean {
+  if (
+    Number.isFinite(distanceSquared) &&
+    distanceSquared >= 0 &&
+    Number.isFinite(targetRadius) &&
+    Number.isFinite(attackRange)
+  ) {
+    if (attackRange < 0) return true;
+    const effectiveRange = targetRadius + attackRange;
+    return effectiveRange < 0 || distanceSquared > effectiveRange * effectiveRange;
+  }
+  return Math.max(0, Math.sqrt(distanceSquared) - targetRadius) > attackRange;
+}
+
 export type UnitAttackRecoveryMovementMode = 'ready' | 'hold' | 'pursue' | 'reposition';
 
 /** Recovery remains active while moving; out-of-range targets may be pursued during it. */

@@ -5,6 +5,7 @@ import {
   advanceUnitAttackRecovery,
   getUnitAttackTiming,
   getUnitAttackRecoveryMovementMode,
+  isBeyondUnitAttackRangeSquared,
   shouldContinueCommittedUnitAttack,
 } from './unitAttackTiming';
 
@@ -84,6 +85,24 @@ test('a new move order, a retarget, or a dead target cancels an unreleased attac
       cancelled: true,
     });
   }
+});
+
+test('squared attack range checks preserve the effective collision-radius boundary', () => {
+  const radius = 0.4;
+  const range = 1.8;
+  const boundary = radius + range;
+
+  assert.equal(isBeyondUnitAttackRangeSquared(boundary * boundary, radius, range), false);
+  assert.equal(isBeyondUnitAttackRangeSquared((boundary - 0.001) ** 2, radius, range), false);
+  assert.equal(isBeyondUnitAttackRangeSquared((boundary + 0.001) ** 2, radius, range), true);
+  assert.equal(isBeyondUnitAttackRangeSquared(0, radius, -0.1), true);
+});
+
+test('squared attack range checks retain safe fallback behavior for invalid inputs', () => {
+  assert.equal(isBeyondUnitAttackRangeSquared(Number.NaN, 0.4, 1.8), false);
+  assert.equal(isBeyondUnitAttackRangeSquared(Number.POSITIVE_INFINITY, 0.4, 1.8), true);
+  assert.equal(isBeyondUnitAttackRangeSquared(4, Number.NaN, 1.8), false);
+  assert.equal(isBeyondUnitAttackRangeSquared(4, 0.4, Number.NaN), false);
 });
 
 test('attack recovery permits pursuit and tactical repositioning without unlocking another strike', () => {
