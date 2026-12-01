@@ -107,6 +107,16 @@ test('collision candidate sorting preserves stable roster order for small and la
   }));
   sortCollisionEntriesByIndex(largeEntries);
   assert.deepEqual(largeEntries.map((entry) => entry.index), Array.from({ length: 80 }, (_, index) => index));
+
+  const almostOrdered = [0, 1, 2, 6, 3, 4, 5, 7].map((index) => ({
+    item: { id: index },
+    index,
+    radius: 0.4,
+    key: index,
+    bucketIndex: 0,
+  }));
+  sortCollisionEntriesByIndex(almostOrdered);
+  assert.deepEqual(almostOrdered.map((entry) => entry.index), [0, 1, 2, 3, 4, 5, 6, 7]);
 });
 
 test('collision index: bucket slots remain valid after repeated cross-cell swap-removal', () => {
