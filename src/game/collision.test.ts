@@ -754,7 +754,30 @@ test('collision grid: packs negative cells and safely falls back for extreme coo
   resolveUnitUnitCollisions(units, 0, scratch);
 
   const keys = [...scratch.unitIndex.buckets.keys()];
-  assert.ok(keys.includes(-3 * (2 ** 26) - 5), 'ordinary negative cells should use packed numeric keys');
-  assert.ok(keys.includes('0:75000000'), 'large positive cells should use the safe string fallback');
-  assert.ok(keys.includes('0:-75000000'), 'large negative cells should use a distinct safe string fallback');
+  assert.ok(keys.includes(-5 * (2 ** 26) - 9), 'ordinary negative cells should use packed numeric keys');
+  assert.ok(keys.includes('0:150000000'), 'large positive cells should use the safe string fallback');
+  assert.ok(keys.includes('0:-150000000'), 'large negative cells should use a distinct safe string fallback');
+});
+
+
+test('collision grid: four-meter cells separate nearby but non-overlapping unit clusters', () => {
+  const scratch = createCollisionResolutionScratch();
+  const units = [
+    makeUnit('grid-cell-a', 0, 0),
+    makeUnit('grid-cell-b', 4.5, 0),
+  ];
+
+  resolveUnitUnitCollisions(units, 0, scratch);
+
+  assert.equal(scratch.unitIndex.entryCount, 2);
+  assert.equal(
+    scratch.unitIndex.buckets.size,
+    2,
+    'units more than four meters apart should not occupy the same broad-phase bucket',
+  );
+  assert.deepEqual(
+    units.map((unit) => [unit.x, unit.z]),
+    [[0, 0], [4.5, 0]],
+    'narrower broad-phase cells must not alter exact non-overlap results',
+  );
 });
