@@ -956,7 +956,7 @@ async function main() {
           "  if (!e || !participant || !workerDef || workerDef.category !== 'worker') return { error: 'Missing medieval villager definition or stress faction.' };",
           "  const centerCandidates = [0, 22, -22, 44, -44, 66, -66];",
           "  const centerZ = centerCandidates.find((z) => !e.buildings.some((building) => building.hp > 0 && Math.abs(building.x) < 46 && building.z >= z - 24 && building.z <= z + 24)) ?? 0;",
-          "  for (const entry of e.participants) entry.controller = 'human';",
+          "  for (const entry of e.participants) { entry.controller = 'human'; entry.team = participant.team; }",
           "  e.humanPlayerId = factionId;",
           "  e.humanTeam = participant.team;",
           "  e.observedFactionId = factionId;",
@@ -1055,12 +1055,14 @@ async function main() {
           "  e.waterNavGridDirty = true;",
           "  e.rebuildCombatEntityLookups?.();",
           "  e.rebuildCombatSpatialIndex?.();",
-          "  return { factionId, centerZ, wallCount, wallIds, workerIds, gameSpeed: e.gameSpeed, terrainObstaclesDisabled: true, discardedCombatProjectileCount };",
+          "  const hostileWorksiteBuildings = e.buildings.filter((building) => building.hp > 0 && workerIds.some((id) => { const worker = e.units.find((unit) => unit.id === id); return worker && e.isHostile(building, worker); })).length;",
+          "  return { factionId, centerZ, wallCount, wallIds, workerIds, gameSpeed: e.gameSpeed, terrainObstaclesDisabled: true, discardedCombatProjectileCount, hostileWorksiteBuildings };",
           "})()",
         ].join("\n"));
         assert.ok(constructionSetup && !constructionSetup.error, constructionSetup?.error || "Construction stress scenario setup failed.");
         assert.equal(constructionSetup.wallIds.length, 32, "Expected a 32-segment construction chain.");
         assert.equal(constructionSetup.workerIds.length, 200, "Expected 200 reusable stress workers.");
+        assert.equal(constructionSetup.hostileWorksiteBuildings, 0, "Construction-only stress must not retain hostile defensive buildings.");
 
         for (const workerCount of [50, 100, 200]) {
           const prepared = await evaluate([
