@@ -10,7 +10,7 @@ import { removeBuildingScaffoldFromRoot } from './buildingScaffoldLifecycle';
 import { advanceBuildingAgeEvolutionTransition } from './ambientBuildingAnimation';
 import { createBuildingAgeEvolutionKit, createBuildingFacadeKit, createBuildingHeritageKit, createCharacterFaceDetails, createCharacterHandDetails, createUnitSignatureKit, getUnitBodyProportionProfile } from './artDirection';
 import { getMongolBuildingModelProfile, type MongolBuildingModelProfile } from './mongolBuildingModelProfile';
-import { createUnitBadgeStaticLayerCache, getCachedUnitBadgeStaticLayer } from './unitBadgeStaticLayerCache';
+import { createUnitBadgeStaticLayerCache, createUnitBadgeStaticLayerKey, getCachedUnitBadgeStaticLayer } from './unitBadgeStaticLayerCache';
 
 export interface DeerAnimParts {
   bodyPivot: THREE.Group;
@@ -6460,14 +6460,14 @@ export function createBadgeCanvas(
 
   // The panel, border and unit identity rarely change. Reuse a bounded shared
   // raster for those pixels; only values, action state and health are dynamic.
-  const staticLayerKey = JSON.stringify([
+  const staticLayerKey = createUnitBadgeStaticLayerKey(
     desiredHeight,
     isEnemy,
     isResource,
     isUnderAttack,
     icon,
     title,
-  ]);
+  );
   const staticLayer = getCachedUnitBadgeStaticLayer(
     unitBadgeStaticLayerCache,
     staticLayerKey,
