@@ -3086,6 +3086,7 @@ export class RtsEngine {
       visualSeed: unit.id,
     });
     this.prepareUnitMeshForDecorationBatch(mesh);
+    mesh.userData.unitAnimationAccumulator = 0;
     mesh.position.set(x, 0, z);
     Object.assign(mesh.userData, { type: 'unit', id, faction, team });
     this.scene.add(mesh);
@@ -8123,12 +8124,8 @@ export class RtsEngine {
           unit.state === 'building' ||
           unit.state === 'assembling';
         const interval = getUnitAnimationUpdateIntervalSeconds(dx * dx + dz * dz, forceHighDetail);
-        const storedAnimationAccumulator = mesh.userData.unitAnimationAccumulator;
-        const accumulated = (
-          Number.isFinite(storedAnimationAccumulator) && storedAnimationAccumulator > 0
-            ? storedAnimationAccumulator
-            : 0
-        ) + dt;
+        // Every unit mesh initializes this numeric accumulator at creation/replacement.
+        const accumulated = mesh.userData.unitAnimationAccumulator + dt;
         // These swing timers are stored as numbers by the combat/animation code;
         // nullish fallback preserves the previous non-positive/undefined behavior
         // without converting every value through Number() for every unit.
@@ -17823,6 +17820,9 @@ export class RtsEngine {
         visualSeed: unit.id,
       });
       this.prepareUnitMeshForDecorationBatch(next);
+      // A replacement mesh starts with the same zeroed animation cadence as
+      // the prior mesh did when its accumulator was first observed.
+      next.userData.unitAnimationAccumulator = 0;
       next.position.copy(pos);
       next.rotation.y = rotY;
       Object.assign(next.userData, {
