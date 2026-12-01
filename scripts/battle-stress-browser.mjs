@@ -532,8 +532,9 @@ async function main() {
           let baselineHp = 0;
 
           for (const unit of e.units) {
+            if (unit.hp <= 0) continue;
+            baselineHp += unit.hp;
             if (
-              unit.hp <= 0 ||
               unit.garrisonedInBuildingId ||
               unit.unitDef.category === "worker" ||
               unit.unitDef.isNaval
@@ -541,7 +542,6 @@ async function main() {
             const index = factionIndex.get(unit.faction);
             if (index === undefined) continue;
             armies[index].push(unit);
-            baselineHp += unit.hp;
           }
 
           const assigned = [];
