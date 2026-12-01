@@ -261,6 +261,7 @@ function collisionCellKey(cellX: number, cellZ: number): CollisionBucketKey {
 
   return cellX + ':' + cellZ;
 }
+
 function collisionKey(x: number, z: number): CollisionBucketKey {
   return collisionCellKey(
     Math.floor(x / COLLISION_CELL_SIZE),
@@ -509,7 +510,8 @@ function nearbyCollisionEntries<T extends { x: number; z: number }>(
   const found = output;
   found.length = 0;
   for (let cx = minCellX; cx <= maxCellX; cx++) {
-    for (let cz = minCellZ; cz <= maxCellZ; cz++) {      const bucket = index.buckets.get(collisionCellKey(cx, cz));
+    for (let cz = minCellZ; cz <= maxCellZ; cz++) {
+      const bucket = index.buckets.get(collisionCellKey(cx, cz));
       if (!bucket) continue;
       for (const entry of bucket) found.push(entry);
     }
@@ -758,7 +760,8 @@ export function resolveUnitResourceCollisions(
     ? rebuildCollisionIndexInPlace(
         scratch.resourceIndex,
         nodes,
-        getResourceCollisionRadiusForNode,        isActiveResourceForCollision,
+        getResourceCollisionRadiusForNode,
+        isActiveResourceForCollision,
       )
     : createCollisionIndex(
         nodes,
@@ -1007,7 +1010,8 @@ export function getWaterSignedDistance(
     const vx = r.x2 - r.x1;
     const vz = r.z2 - r.z1;
     const lenSq = vx * vx + vz * vz;
-    if (lenSq < 0.0001) continue;    const t = Math.max(0, Math.min(1, ((x - r.x1) * vx + (z - r.z1) * vz) / lenSq));
+    if (lenSq < 0.0001) continue;
+    const t = Math.max(0, Math.min(1, ((x - r.x1) * vx + (z - r.z1) * vz) / lenSq));
     const px = r.x1 + vx * t;
     const pz = r.z1 + vz * t;
     const halfWidth = r.halfWidth ?? 9.8;
