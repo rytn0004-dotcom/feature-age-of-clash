@@ -15,6 +15,27 @@ export function createUnitBadgeStaticLayerCache<T>(
 }
 
 /**
+ * Builds a collision-free static-layer key without allocating an array or
+ * invoking JSON serialization on every badge redraw. Length prefixes keep
+ * arbitrary mod-provided titles/icons unambiguous.
+ */
+export function createUnitBadgeStaticLayerKey(
+  desiredHeight: number,
+  isEnemy: boolean,
+  isResource: boolean,
+  isUnderAttack: boolean,
+  icon: string,
+  title: string,
+): string {
+  return desiredHeight + ':' +
+    (isEnemy ? 1 : 0) +
+    (isResource ? 1 : 0) +
+    (isUnderAttack ? 1 : 0) +
+    ':' + icon.length + ':' + icon +
+    ':' + title.length + ':' + title;
+}
+
+/**
  * Reuses shared static badge layers with least-recently-used eviction. The
  * cache is deliberately bounded because custom mods can add arbitrary units.
  */
