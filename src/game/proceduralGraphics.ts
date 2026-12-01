@@ -6434,7 +6434,7 @@ function createUnitBadgeStaticLayer(
 
   ctx.font = 'bold 18px "Microsoft JhengHei", sans-serif';
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(\`\${icon} \${title}\`, 14, 26);
+  ctx.fillText(`${icon} ${title}`, 14, 26);
   return layer;
 }
 

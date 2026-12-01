@@ -33,7 +33,7 @@ test('unit badge static-layer cache shares existing layers and refreshes their L
 test('unit badge static-layer cache remains bounded for custom unit presentation keys', () => {
   const cache = createUnitBadgeStaticLayerCache<number>(3);
   for (let index = 0; index < 20; index++) {
-    getCachedUnitBadgeStaticLayer(cache, \`mod-unit-\${index}\`, () => index);
+    getCachedUnitBadgeStaticLayer(cache, `mod-unit-${index}`, () => index);
   }
   assert.equal(cache.entries.size, 3);
   assert.equal(cache.entries.has('mod-unit-17'), true);
