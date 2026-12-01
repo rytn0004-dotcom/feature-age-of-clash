@@ -6390,9 +6390,10 @@ export function createBadgeCanvas(
   isResource = false,
   actionText?: string,
   isUnderAttack = false,
-  showHealthBar = true
+  showHealthBar = true,
+  reusableCanvas?: HTMLCanvasElement
 ): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
+  const canvas = reusableCanvas ?? document.createElement('canvas');
   canvas.width = 260;
   canvas.height = showHealthBar ? 80 : actionText ? 58 : 36;
   const ctx = canvas.getContext('2d')!;
@@ -6536,15 +6537,37 @@ export function updateBadgeSprite(
   isUnderAttack = false,
   showHealthBar = true
 ) {
-  const canvas = createBadgeCanvas(title, icon, valueText, ratio, isEnemy, isResource, actionText, isUnderAttack, showHealthBar);
-  if (sprite.material.map) {
-    sprite.material.map.dispose();
+  const currentTexture = sprite.material.map;
+  const reusableCanvas = currentTexture instanceof THREE.CanvasTexture &&
+    currentTexture.image &&
+    typeof (currentTexture.image as HTMLCanvasElement).getContext === 'function'
+      ? currentTexture.image as HTMLCanvasElement
+      : undefined;
+  const canvas = createBadgeCanvas(
+    title,
+    icon,
+    valueText,
+    ratio,
+    isEnemy,
+    isResource,
+    actionText,
+    isUnderAttack,
+    showHealthBar,
+    reusableCanvas,
+  );
+
+  if (reusableCanvas && currentTexture instanceof THREE.CanvasTexture) {
+    // Redraw the existing canvas-backed texture instead of allocating a new
+    // canvas/texture and disposing the previous GPU resource on every badge change.
+    currentTexture.needsUpdate = true;
+  } else {
+    if (currentTexture) currentTexture.dispose();
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    sprite.material.map = texture;
+    sprite.material.needsUpdate = true;
   }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  sprite.material.map = texture;
   sprite.scale.y = 1.05 * (canvas.height / 80);
-  sprite.material.needsUpdate = true;
 }
 
 // ----------------- RALLY POINT VISUAL (集結點) -----------------
