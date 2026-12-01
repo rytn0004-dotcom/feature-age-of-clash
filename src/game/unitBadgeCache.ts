@@ -104,6 +104,26 @@ export interface UnitBadgeRefreshState {
   badgeRefreshNextAtMs?: number;
 }
 
+/**
+ * A badge health bar only communicates broad battlefield status. Twenty steps
+ * avoid redrawing the CanvasTexture for every small HP change during mass combat.
+ * The exact HP value is refreshed when the next bucket is crossed.
+ */
+export const UNIT_BADGE_HEALTH_BUCKET_COUNT = 20;
+
+export function getUnitBadgeHealthBucket(
+  ratio: number,
+  bucketCount = UNIT_BADGE_HEALTH_BUCKET_COUNT,
+): number {
+  const safeBucketCount = Number.isFinite(bucketCount)
+    ? Math.max(1, Math.floor(bucketCount))
+    : UNIT_BADGE_HEALTH_BUCKET_COUNT;
+  const safeRatio = Number.isFinite(ratio)
+    ? Math.max(0, Math.min(1, ratio))
+    : 0;
+  return Math.ceil(safeRatio * safeBucketCount);
+}
+
 /** Badge text/health are presentation data; refresh at 5 Hz of real time. */
 export const UNIT_BADGE_REFRESH_INTERVAL_MS = 200;
 

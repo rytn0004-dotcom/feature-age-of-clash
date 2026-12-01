@@ -86,6 +86,7 @@ import {
   isUnitBadgePresentationCacheCurrent,
   type UnitBadgePresentationCache,
   getUnitRoleBadgeIcon,
+  getUnitBadgeHealthBucket,
   UNIT_BADGE_REFRESH_INTERVAL_MS,
   type UnitBadgeLookupCache,
 } from './unitBadgeCache';
@@ -9864,7 +9865,7 @@ export class RtsEngine {
               }
               const lvl = xpEligible ? currentLevel : 1;
               const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)));
-              const hpBucket = Math.ceil(hpRatio * 40);
+              const hpBucket = getUnitBadgeHealthBucket(hpRatio);
               const isDamaged = shouldShowUnitHealthBar(unit.hp, unit.maxHp);
               const lastHpBucket = (unit as any)._lastHpBucket;
               const lastDamageState = (unit as any)._lastDamageState;

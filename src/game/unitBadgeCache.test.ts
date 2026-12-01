@@ -7,6 +7,8 @@ import {
   getCachedUnitBadge,
   getCachedUnitBadgeByName,
   getUnitRoleBadgeIcon,
+  getUnitBadgeHealthBucket,
+  UNIT_BADGE_HEALTH_BUCKET_COUNT,
 } from './unitBadgeCache';
 
 test('unit badge lookup is cached after the first successful recursive search', () => {
@@ -47,6 +49,25 @@ test('unit role icons preserve special siege golem and default behavior', () => 
   assert.equal(getUnitRoleBadgeIcon('golem', false), '🪵');
   assert.equal(getUnitRoleBadgeIcon('golem', true), '🪨');
   assert.equal(getUnitRoleBadgeIcon('unknown-model', false), '⚔️');
+});
+
+test('unit badge health buckets coalesce small combat HP changes without losing threshold boundaries', () => {
+  assert.equal(UNIT_BADGE_HEALTH_BUCKET_COUNT, 20);
+  assert.equal(getUnitBadgeHealthBucket(1), 20);
+  assert.equal(getUnitBadgeHealthBucket(0.951), 20);
+  assert.equal(getUnitBadgeHealthBucket(0.95), 19);
+  assert.equal(getUnitBadgeHealthBucket(0.901), 19);
+  assert.equal(getUnitBadgeHealthBucket(0.9), 18);
+  assert.equal(getUnitBadgeHealthBucket(0), 0);
+});
+
+test('unit badge health buckets clamp invalid ratios and invalid bucket counts safely', () => {
+  assert.equal(getUnitBadgeHealthBucket(-1), 0);
+  assert.equal(getUnitBadgeHealthBucket(2), 20);
+  assert.equal(getUnitBadgeHealthBucket(Number.NaN), 0);
+  assert.equal(getUnitBadgeHealthBucket(0.5, 10), 5);
+  assert.equal(getUnitBadgeHealthBucket(0.5, 0), 1);
+  assert.equal(getUnitBadgeHealthBucket(0.5, Number.NaN), 10);
 });
 
 
