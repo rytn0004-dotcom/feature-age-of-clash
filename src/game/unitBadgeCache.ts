@@ -92,10 +92,10 @@ export function consumeUnitBadgeRefreshCadence(
   if (!Number.isFinite(wallClockNowMs)) return false;
 
   let nextAtMs = state.badgeRefreshNextAtMs;
-  if (!Number.isFinite(nextAtMs)) {
+  if (typeof nextAtMs !== 'number' || !Number.isFinite(nextAtMs)) {
     nextAtMs = wallClockNowMs + getInitialUnitBadgeRefreshDelayMs(state.id);
-    state.badgeRefreshNextAtMs = nextAtMs;
   }
+  state.badgeRefreshNextAtMs = nextAtMs;
 
   if (wallClockNowMs < nextAtMs) return false;
 
