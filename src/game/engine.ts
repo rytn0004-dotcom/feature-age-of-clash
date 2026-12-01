@@ -8122,17 +8122,20 @@ export class RtsEngine {
           unit.state === 'building' ||
           unit.state === 'assembling';
         const interval = getUnitAnimationUpdateIntervalSeconds(dx * dx + dz * dz, forceHighDetail);
-        const accumulated = Math.max(
-          0,
-          Number.isFinite(mesh.userData.unitAnimationAccumulator)
-            ? mesh.userData.unitAnimationAccumulator
-            : 0,
+        const storedAnimationAccumulator = mesh.userData.unitAnimationAccumulator;
+        const accumulated = (
+          Number.isFinite(storedAnimationAccumulator) && storedAnimationAccumulator > 0
+            ? storedAnimationAccumulator
+            : 0
         ) + dt;
+        // These swing timers are stored as numbers by the combat/animation code;
+        // nullish fallback preserves the previous non-positive/undefined behavior
+        // without converting every value through Number() for every unit.
         const hasImmediateVisualEvent =
           (unit.hitFlashTimer ?? 0) > 0 ||
           (unit.recoilTimer ?? 0) > 0 ||
-          Number((unit as any)._attackSwing) > 0 ||
-          Number((unit as any)._huntAttackSwing) > 0;
+          ((unit as any)._attackSwing ?? 0) > 0 ||
+          ((unit as any)._huntAttackSwing ?? 0) > 0;
 
         if (hasImmediateVisualEvent) {
           // A newly applied hit/swing must be shown immediately, not consumed by
