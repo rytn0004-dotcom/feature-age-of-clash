@@ -10,6 +10,7 @@ import { removeBuildingScaffoldFromRoot } from './buildingScaffoldLifecycle';
 import { advanceBuildingAgeEvolutionTransition } from './ambientBuildingAnimation';
 import { createBuildingAgeEvolutionKit, createBuildingFacadeKit, createBuildingHeritageKit, createCharacterFaceDetails, createCharacterHandDetails, createUnitSignatureKit, getUnitBodyProportionProfile } from './artDirection';
 import { getMongolBuildingModelProfile, type MongolBuildingModelProfile } from './mongolBuildingModelProfile';
+import { createUnitBadgeStaticLayerCache, getCachedUnitBadgeStaticLayer } from './unitBadgeStaticLayerCache';
 
 export interface DeerAnimParts {
   bodyPivot: THREE.Group;
@@ -6381,28 +6382,20 @@ export function disposeSettlementEnvironment(group: THREE.Group | null): void {
 // ----------------- OVERHEAD BILLBOARDS & BADGES -----------------
 
 
-export function createBadgeCanvas(
+const unitBadgeStaticLayerCache = createUnitBadgeStaticLayerCache<HTMLCanvasElement>();
+
+function createUnitBadgeStaticLayer(
   title: string,
   icon: string,
-  valueText: string,
-  ratio: number,
   isEnemy: boolean,
-  isResource = false,
-  actionText?: string,
-  isUnderAttack = false,
-  showHealthBar = true,
-  reusableCanvas?: HTMLCanvasElement
+  isResource: boolean,
+  isUnderAttack: boolean,
+  height: number,
 ): HTMLCanvasElement {
-  const canvas = reusableCanvas ?? document.createElement('canvas');
-  const desiredHeight = showHealthBar ? 80 : actionText ? 58 : 36;
-  // Setting canvas dimensions resets its 2D context even when the values are
-  // unchanged. Reused badge canvases keep their context unless layout changes.
-  if (canvas.width !== 260) canvas.width = 260;
-  if (canvas.height !== desiredHeight) canvas.height = desiredHeight;
-  const ctx = canvas.getContext('2d')!;
-  const canvasHeight = canvas.height;
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const layer = document.createElement('canvas');
+  layer.width = 260;
+  layer.height = height;
+  const ctx = layer.getContext('2d')!;
 
   if (isUnderAttack) {
     ctx.fillStyle = 'rgba(127, 29, 29, 0.95)';
@@ -6423,14 +6416,14 @@ export function createBadgeCanvas(
   }
 
   const r = 12;
-  const right = canvas.width - 4;
-  const bottom = canvasHeight - 4;
+  const right = layer.width - 4;
+  const bottom = height - 4;
   ctx.beginPath();
   ctx.moveTo(r, 4);
-  ctx.lineTo(canvas.width - r, 4);
+  ctx.lineTo(layer.width - r, 4);
   ctx.quadraticCurveTo(right, 4, right, 4 + r);
   ctx.lineTo(right, bottom - r);
-  ctx.quadraticCurveTo(right, bottom, canvas.width - r, bottom);
+  ctx.quadraticCurveTo(right, bottom, layer.width - r, bottom);
   ctx.lineTo(r, bottom);
   ctx.quadraticCurveTo(4, bottom, 4, bottom - r);
   ctx.lineTo(4, 4 + r);
@@ -6441,7 +6434,47 @@ export function createBadgeCanvas(
 
   ctx.font = 'bold 18px "Microsoft JhengHei", sans-serif';
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(`${icon} ${title}`, 14, 26);
+  ctx.fillText(\`\${icon} \${title}\`, 14, 26);
+  return layer;
+}
+
+export function createBadgeCanvas(
+  title: string,
+  icon: string,
+  valueText: string,
+  ratio: number,
+  isEnemy: boolean,
+  isResource = false,
+  actionText?: string,
+  isUnderAttack = false,
+  showHealthBar = true,
+  reusableCanvas?: HTMLCanvasElement
+): HTMLCanvasElement {
+  const canvas = reusableCanvas ?? document.createElement('canvas');
+  const desiredHeight = showHealthBar ? 80 : actionText ? 58 : 36;
+  // Setting canvas dimensions resets its 2D context even when the values are
+  // unchanged. Reused badge canvases keep their context unless layout changes.
+  if (canvas.width !== 260) canvas.width = 260;
+  if (canvas.height !== desiredHeight) canvas.height = desiredHeight;
+  const ctx = canvas.getContext('2d')!;
+
+  // The panel, border and unit identity rarely change. Reuse a bounded shared
+  // raster for those pixels; only values, action state and health are dynamic.
+  const staticLayerKey = JSON.stringify([
+    desiredHeight,
+    isEnemy,
+    isResource,
+    isUnderAttack,
+    icon,
+    title,
+  ]);
+  const staticLayer = getCachedUnitBadgeStaticLayer(
+    unitBadgeStaticLayerCache,
+    staticLayerKey,
+    () => createUnitBadgeStaticLayer(title, icon, isEnemy, isResource, isUnderAttack, desiredHeight),
+  );
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(staticLayer, 0, 0);
 
   ctx.font = 'bold 15px monospace';
   ctx.fillStyle = isUnderAttack ? '#fecaca' : isResource ? '#fbbf24' : isEnemy ? '#fca5a5' : '#93c5fd';
