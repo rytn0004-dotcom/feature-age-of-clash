@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCachedUnitBadge, getCachedUnitBadgeByName, getUnitRoleBadgeIcon } from './unitBadgeCache';
+import {
+  consumeUnitBadgeRefreshCadence,
+  getCachedUnitBadge,
+  getCachedUnitBadgeByName,
+  getUnitRoleBadgeIcon,
+} from './unitBadgeCache';
 
 test('unit badge lookup is cached after the first successful recursive search', () => {
   const badge = { visible: true };
