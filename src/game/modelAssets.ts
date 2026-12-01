@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { DEER_ASSET_FORWARD_ALIGNMENT_YAW } from './wildlifeFacing';
 
 export type KayKitTreeVariant = 'A' | 'B';
@@ -10,7 +8,38 @@ const treeAssetUrls: Record<KayKitTreeVariant, string> = {
   B: `${import.meta.env.BASE_URL}assets/models/kaykit/trees/tree_single_B.gltf`,
 };
 
-const gltfLoader = new GLTFLoader();
+type GltfLoader = InstanceType<typeof import('three/addons/loaders/GLTFLoader.js').GLTFLoader>;
+type SkeletonClone = typeof import('three/addons/utils/SkeletonUtils.js').clone;
+
+let gltfLoaderPromise: Promise<GltfLoader> | undefined;
+let skeletonClonePromise: Promise<SkeletonClone> | undefined;
+
+/** Heavy model loaders stay out of the game-start chunk until a distant GLTF is requested. */
+function getGltfLoader(): Promise<GltfLoader> {
+  let pending = gltfLoaderPromise;
+  if (!pending) {
+    pending = import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader());
+    gltfLoaderPromise = pending;
+    pending.catch(() => {
+      if (gltfLoaderPromise === pending) gltfLoaderPromise = undefined;
+    });
+  }
+  return pending;
+}
+
+/** Skinned-model cloning is only needed when the deer/fish LOD is actually attached. */
+function getSkeletonClone(): Promise<SkeletonClone> {
+  let pending = skeletonClonePromise;
+  if (!pending) {
+    pending = import('three/addons/utils/SkeletonUtils.js').then(({ clone }) => clone);
+    skeletonClonePromise = pending;
+    pending.catch(() => {
+      if (skeletonClonePromise === pending) skeletonClonePromise = undefined;
+    });
+  }
+  return pending;
+}
+
 const treePrototypeCache = new Map<KayKitTreeVariant, Promise<THREE.Group>>();
 const treeLodWorldCenter = new THREE.Vector3();
 const treeLodWorldScale = new THREE.Vector3();
@@ -28,7 +57,7 @@ const deerLodWorldScale = new THREE.Vector3();
 function loadDeerPrototype(): Promise<DeerPrototype> {
   let pending = deerPrototypeCache.current;
   if (!pending) {
-    pending = gltfLoader.loadAsync(deerAssetUrl).then((gltf) => {
+    pending = getGltfLoader().then((loader) => loader.loadAsync(deerAssetUrl)).then((gltf) => {
       gltf.scene.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
@@ -84,8 +113,8 @@ export function attachDeerAssetLod(root: THREE.Group, onReady?: () => void): voi
   if (!root.userData.deerDetailedVisual) return;
   root.userData.deerAssetLoadStarted = true;
 
-  void loadDeerPrototype()
-    .then((prototype) => {
+  void Promise.all([loadDeerPrototype(), getSkeletonClone()])
+    .then(([prototype, cloneSkeleton]) => {
       if (!root.parent || root.userData.deerAssetLod) return;
 
       const model = cloneSkeleton(prototype.scene) as THREE.Group;
@@ -192,7 +221,7 @@ export function updateDeerVisualLod(
 function loadTreePrototype(variant: KayKitTreeVariant): Promise<THREE.Group> {
   let pending = treePrototypeCache.get(variant);
   if (!pending) {
-    pending = gltfLoader.loadAsync(treeAssetUrls[variant]).then((gltf) => {
+    pending = getGltfLoader().then((loader) => loader.loadAsync(treeAssetUrls[variant])).then((gltf) => {
       const prototype = gltf.scene;
       prototype.traverse((object) => {
         const mesh = object as THREE.Mesh;
@@ -328,7 +357,7 @@ const fishLodWorldScale = new THREE.Vector3();
 function loadFishPrototype(variant: FishModelVariant): Promise<FishPrototype> {
   let pending = fishPrototypeCache.get(variant);
   if (!pending) {
-    pending = gltfLoader.loadAsync(fishAssetUrls[variant]).then((gltf) => {
+    pending = getGltfLoader().then((loader) => loader.loadAsync(fishAssetUrls[variant])).then((gltf) => {
       gltf.scene.traverse((object) => {
         const mesh = object as THREE.Mesh;
         if (!mesh.isMesh) return;
@@ -357,8 +386,11 @@ export function attachFishAssetLod(root: THREE.Group, onReady?: () => void): voi
     ? ['Fish1', 'Fish2', 'Fish3']
     : ['Shark', 'Dolphin', 'Manta_ray'];
 
-  void Promise.all(variants.map(loadFishPrototype))
-    .then((prototypes) => {
+  void Promise.all([
+    Promise.all(variants.map(loadFishPrototype)),
+    getSkeletonClone(),
+  ])
+    .then(([prototypes, cloneSkeleton]) => {
       if (!root.parent || root.userData.fishAssetLod) return;
 
       const simplifiedVisual = new THREE.Group();
