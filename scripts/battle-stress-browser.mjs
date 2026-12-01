@@ -1193,7 +1193,7 @@ async function main() {
             "    workerAliveCount: workers.filter((unit) => unit.hp > 0).length,",
             "    workerDeadCount: workers.filter((unit) => unit.hp <= 0).length,",
             "    workerBuildingCount: workers.filter((unit) => unit.state === 'building').length,",
-            "    approachIndexChanges: metrics.approachIndexChanges || 0,
+            "    approachIndexChanges: metrics.approachIndexChanges || 0,",
             "    pathRecoveryEvents: metrics.pathRecoveryEvents || 0",
             "  };",
             "})()",
