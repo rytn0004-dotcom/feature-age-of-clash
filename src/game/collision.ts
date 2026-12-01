@@ -534,6 +534,9 @@ export function resolveUnitUnitCollisions(
     const first = index.entries[i];
     const u1 = units[i];
     if (!first) continue;
+    // The first unit participates in many candidate checks; its movement/anchor
+    // state is unchanged throughout this synchronous pass, so resolve it once.
+    const firstIsStationaryBuilder = isStationaryConstructionBuilder(u1);
     const visitToken = nextCollisionVisitToken(index.entries.length);
     const reach = first.radius + index.maxRadius;
     let cachedMinCellX = Number.NaN;
@@ -600,7 +603,10 @@ export function resolveUnitUnitCollisions(
         nz = 0.7071;
       }
       const push = (minDist - dist) * pushStrength;
-      const firstDisplacementShare = getUnitCollisionFirstDisplacementShare(u1, u2);
+      const secondIsStationaryBuilder = isStationaryConstructionBuilder(u2);
+      const firstDisplacementShare = firstIsStationaryBuilder
+        ? secondIsStationaryBuilder ? 0.5 : 0.12
+        : secondIsStationaryBuilder ? 0.88 : 0.5;
       const secondDisplacementShare = 1 - firstDisplacementShare;
       const firstXBefore = u1.x;
       const firstZBefore = u1.z;
