@@ -6394,8 +6394,11 @@ export function createBadgeCanvas(
   reusableCanvas?: HTMLCanvasElement
 ): HTMLCanvasElement {
   const canvas = reusableCanvas ?? document.createElement('canvas');
-  canvas.width = 260;
-  canvas.height = showHealthBar ? 80 : actionText ? 58 : 36;
+  const desiredHeight = showHealthBar ? 80 : actionText ? 58 : 36;
+  // Setting canvas dimensions resets its 2D context even when the values are
+  // unchanged. Reused badge canvases keep their context unless layout changes.
+  if (canvas.width !== 260) canvas.width = 260;
+  if (canvas.height !== desiredHeight) canvas.height = desiredHeight;
   const ctx = canvas.getContext('2d')!;
   const canvasHeight = canvas.height;
 
