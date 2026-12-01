@@ -77,3 +77,46 @@ test('nearby target scan caches the deterministic interval for recurring updates
   assert.equal(unit.combatTargetScanIntervalSeconds, cachedInterval);
   assert.equal(unit.combatTargetScanCooldown, cachedInterval);
 });
+
+
+test('nearby target scan cached fast path matches the reference countdown at boundaries', () => {
+  const interval = 0.16;
+  const cases = [
+    { cooldown: interval, dt: 0 },
+    { cooldown: interval, dt: interval / 2 },
+    { cooldown: interval / 2, dt: interval / 2 },
+    { cooldown: 0, dt: 0 },
+    { cooldown: -0.01, dt: 0 },
+    { cooldown: interval / 2, dt: interval },
+    { cooldown: interval, dt: interval * 2 },
+  ];
+
+  for (const [index, entry] of cases.entries()) {
+    const actual: CombatTargetScanState = {
+      id: 'fast-path-' + index,
+      combatTargetScanCooldown: entry.cooldown,
+      combatTargetScanIntervalSeconds: interval,
+    };
+    const expected: CombatTargetScanState = { ...actual };
+
+    const actualReady = consumeCombatTargetScanCooldown(actual, entry.dt);
+    const safeDt = Number.isFinite(entry.dt) ? Math.max(0, entry.dt) : 0;
+    const currentCooldown = Math.max(0, expected.combatTargetScanCooldown!);
+    const remaining = Math.max(0, currentCooldown - safeDt);
+    let expectedReady = false;
+    if (remaining > 0) {
+      expected.combatTargetScanCooldown = remaining;
+    } else {
+      expected.combatTargetScanCooldown = interval;
+      expectedReady = true;
+    }
+
+    assert.equal(actualReady, expectedReady, 'readiness should match case ' + index);
+    assert.equal(
+      actual.combatTargetScanCooldown,
+      expected.combatTargetScanCooldown,
+      'countdown should match case ' + index,
+    );
+    assert.equal(actual.combatTargetScanIntervalSeconds, interval);
+  }
+});
