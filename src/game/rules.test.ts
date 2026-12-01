@@ -1514,6 +1514,14 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
     ...mkUnit('focus-ally', 'ai1', 1, 'ranged', 1, 0, 65, 65, 14, 3.4),
     targetEntityId: 'ea1',
   };
+  const secondFocusAlly = {
+    ...mkUnit('focus-ally-two', 'ai1', 1, 'ranged', 2, 0, 65, 65, 14, 3.4),
+    targetEntityId: 'ea1',
+  };
+  const outsideFocusAlly = {
+    ...mkUnit('outside-focus-ally', 'ai1', 1, 'ranged', 17, 0, 65, 65, 14, 3.4),
+    targetEntityId: 'ea1',
+  };
   const selectionScratch = createCombatTargetSelectionScratch();
   const nearbyAllyBuffer = selectionScratch.nearbyAllies;
   const focusCountMap = selectionScratch.alliesOnTargetCounts;
@@ -1521,14 +1529,19 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
     knight,
     [enemyMelee, enemyArcher],
     [],
-    [knight, focusAlly],
+    [knight, focusAlly, secondFocusAlly, outsideFocusAlly],
     {},
     selectionScratch,
   );
   assert.equal(scratchPick?.id, 'ea1');
   assert.equal(selectionScratch.nearbyAllies, nearbyAllyBuffer);
-  assert.deepEqual(selectionScratch.nearbyAllies.map((ally) => ally.id), ['focus-ally']);
-  assert.equal(selectionScratch.alliesOnTargetCounts.get('ea1'), 1);
+  assert.deepEqual(
+    selectionScratch.nearbyAllies.map((ally) => ally.id),
+    ['focus-ally', 'focus-ally-two'],
+  );
+  assert.equal(selectionScratch.alliesOnTargetCounts.get('ea1'), 2,
+    'allies inside the 16-unit focus radius must contribute exactly once');
+
 
   const nextScratchPick = selectOptimalCombatTarget(
     knight,

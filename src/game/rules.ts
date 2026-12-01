@@ -2985,20 +2985,23 @@ export function selectOptimalCombatTarget(
 
   const nearbyAllies = scratch?.nearbyAllies ?? [];
   nearbyAllies.length = 0;
+  const alliesOnTargetCounts = scratch?.alliesOnTargetCounts ?? new Map<string, number>();
+  alliesOnTargetCounts.clear();
+  // Collect local allies and their current focus counts in one pass. Both
+  // snapshots use the same alive/faction/16-unit filter, so a second traversal
+  // over nearbyAllies would repeat those checks without changing the result.
   for (const ally of alliedUnits) {
     if (ally.id === attacker.id || ally.hp <= 0 || ally.faction !== attacker.faction) continue;
     const dx = attacker.x - ally.x;
     const dz = attacker.z - ally.z;
-    if (dx * dx + dz * dz <= 256) nearbyAllies.push(ally);
-  }
-  const alliesOnTargetCounts = scratch?.alliesOnTargetCounts ?? new Map<string, number>();
-  alliesOnTargetCounts.clear();
-  for (const ally of nearbyAllies) {
-    if (ally.id === attacker.id || !ally.targetEntityId || ally.hp <= 0) continue;
-    alliesOnTargetCounts.set(
-      ally.targetEntityId,
-      (alliesOnTargetCounts.get(ally.targetEntityId) || 0) + 1,
-    );
+    if (dx * dx + dz * dz > 256) continue;
+    nearbyAllies.push(ally);
+    if (ally.targetEntityId) {
+      alliesOnTargetCounts.set(
+        ally.targetEntityId,
+        (alliesOnTargetCounts.get(ally.targetEntityId) || 0) + 1,
+      );
+    }
   }
 
   let bestTarget: UnitEntity | BuildingEntity | null = null;
