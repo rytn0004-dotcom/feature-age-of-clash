@@ -1154,7 +1154,12 @@ async function main() {
             "  return { workerCount, startSimTime: e.simTime, wallCount: walls.length, activeWorkers: workers.filter((unit) => unit.hp > 0 && unit.state === 'building' && !!unit.targetBuildingId).length };",
             "})()",
           ].join("\n"));
-          assert.ok(prepared && !prepared.error, prepared?.error || "Construction stress preparation failed.");
+          assert.ok(
+            prepared && !prepared.error,
+            prepared?.error
+              ? prepared.error + " " + JSON.stringify(prepared.missingWorkerDiagnostics || [])
+              : "Construction stress preparation failed.",
+          );
           assert.equal(prepared.activeWorkers, workerCount, "Construction worker roster setup mismatch.");
 
           const snapshotExpression = [
@@ -1184,7 +1189,11 @@ async function main() {
             "    averageCandidatesPerQuery: (metrics.reservationCandidateTotal || 0) / Math.max(1, metrics.indexQueries || 0),",
             "    maxCandidatesPerQuery: metrics.maxCandidatesPerQuery || 0,",
             "    retrySchedules: metrics.retrySchedules || 0,",
-            "    approachIndexChanges: metrics.approachIndexChanges || 0,",
+            "    workerRosterCount: workers.length,",
+            "    workerAliveCount: workers.filter((unit) => unit.hp > 0).length,",
+            "    workerDeadCount: workers.filter((unit) => unit.hp <= 0).length,",
+            "    workerBuildingCount: workers.filter((unit) => unit.state === 'building').length,",
+            "    approachIndexChanges: metrics.approachIndexChanges || 0,
             "    pathRecoveryEvents: metrics.pathRecoveryEvents || 0",
             "  };",
             "})()",
@@ -1237,10 +1246,10 @@ async function main() {
             retryWorkerSeconds,
             finalIdleWorkers: current.idleWorkers,
             finalRetryingWorkers: current.retryingWorkers,
-            workerRosterCount: workers.length,
-            workerAliveCount: workers.filter((unit) => unit.hp > 0).length,
-            workerDeadCount: workers.filter((unit) => unit.hp <= 0).length,
-            workerBuildingCount: workers.filter((unit) => unit.state === 'building').length,
+            workerRosterCount: current.workerRosterCount,
+            workerAliveCount: current.workerAliveCount,
+            workerDeadCount: current.workerDeadCount,
+            workerBuildingCount: current.workerBuildingCount,
             renderer: "headless Chromium / SwiftShader",
           };
           report.constructionStress.push(stage);
@@ -1580,7 +1589,7 @@ async function main() {
 
       }
 
-      report.scenarios.push({ count, initial, seededBuffUnits, resourceLayouts, economyPanel, telemetry, combatEngagement, wallPlacement, wallInteraction, exceptionCount: exceptions.length });
+
       console.log("[browser-stress] " + count + " units: " +
         telemetry.fps.toFixed(1) + " FPS, avg " + telemetry.frameAverageMs.toFixed(2) + " ms, P95 " + telemetry.p95Ms.toFixed(2) +
         " ms, sim " + telemetry.simulationAverageMs.toFixed(2) + " ms (units " + telemetry.unitUpdateAverageMs.toFixed(2) +
