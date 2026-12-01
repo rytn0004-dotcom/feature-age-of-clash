@@ -78,7 +78,7 @@ import {
   hasUrgentUnitBadgeChange,
   getCachedUnitBadgeByName,
   getUnitRoleBadgeIcon,
-  UNIT_BADGE_REFRESH_INTERVAL_SECONDS,
+  UNIT_BADGE_REFRESH_INTERVAL_MS,
   type UnitBadgeLookupCache,
 } from './unitBadgeCache';
 import { initializeWildlifeSimulationStateOnce } from './wildlifeInitialization';
@@ -9808,13 +9808,13 @@ export class RtsEngine {
           const shouldSyncBadge =
             badgeVisibilityChanged ||
             hasImmediateBadgeChange ||
-            consumeUnitBadgeRefreshCadence(unit as any, dt);
+            consumeUnitBadgeRefreshCadence(unit as any, unitBadgeWallClockNow);
 
           // A new badge starts on its ID-derived phase instead of synchronizing
           // every unit in the same frame. Re-enabling an existing badge remains immediate.
           if (previousBadgeVisibility !== true) badgeCache.overheadBadgesEnabled = true;
           if (shouldSyncBadge) {
-            (unit as any).badgeRefreshCooldownSeconds = UNIT_BADGE_REFRESH_INTERVAL_SECONDS;
+            (unit as any).badgeRefreshNextAtMs = unitBadgeWallClockNow + UNIT_BADGE_REFRESH_INTERVAL_MS;
             const badge = getCachedUnitBadgeByName(badgeCache, mesh);
             if (badge) {
               badge.visible = true;

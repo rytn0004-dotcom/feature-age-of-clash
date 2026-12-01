@@ -66,42 +66,39 @@ export function hasUrgentUnitBadgeChange(
 
 export interface UnitBadgeRefreshState {
   id: string;
-  badgeRefreshCooldownSeconds?: number;
+  badgeRefreshNextAtMs?: number;
 }
 
-/** Badge text/health are presentation data; refresh at 10 Hz without delaying combat simulation. */
-export const UNIT_BADGE_REFRESH_INTERVAL_SECONDS = 0.1;
+/** Badge text/health are presentation data; refresh at 10 Hz of real time. */
+export const UNIT_BADGE_REFRESH_INTERVAL_MS = 100;
 
-function getInitialUnitBadgeRefreshDelay(unitId: string): number {
+function getInitialUnitBadgeRefreshDelayMs(unitId: string): number {
   let hash = 2166136261;
   for (let index = 0; index < unitId.length; index++) {
     hash = Math.imul(hash ^ unitId.charCodeAt(index), 16777619);
   }
-  return ((hash >>> 0) / 0x100000000) * UNIT_BADGE_REFRESH_INTERVAL_SECONDS;
+  return ((hash >>> 0) / 0x100000000) * UNIT_BADGE_REFRESH_INTERVAL_MS;
 }
 
 /**
- * Spreads the first badge refresh by stable unit ID, then keeps a bounded 100ms
- * refresh interval. Missing/invalid delta time is treated as zero and never
- * creates a catch-up burst. Combat and simulation state remain frame-driven.
+ * Spreads each unit's first badge refresh across a stable 100ms phase, then
+ * schedules from monotonic wall time. Game speed cannot increase redraw work;
+ * missed intervals coalesce into one refresh instead of a catch-up burst.
  */
 export function consumeUnitBadgeRefreshCadence(
   state: UnitBadgeRefreshState,
-  deltaSeconds: number,
+  wallClockNowMs: number,
 ): boolean {
-  const elapsed = Number.isFinite(deltaSeconds) && deltaSeconds > 0 ? deltaSeconds : 0;
-  let remaining = state.badgeRefreshCooldownSeconds;
-  if (!Number.isFinite(remaining)) {
-    remaining = getInitialUnitBadgeRefreshDelay(state.id);
-  } else if ((remaining as number) < 0) {
-    remaining = 0;
+  if (!Number.isFinite(wallClockNowMs)) return false;
+
+  let nextAtMs = state.badgeRefreshNextAtMs;
+  if (!Number.isFinite(nextAtMs)) {
+    nextAtMs = wallClockNowMs + getInitialUnitBadgeRefreshDelayMs(state.id);
+    state.badgeRefreshNextAtMs = nextAtMs;
   }
 
-  if ((remaining as number) > elapsed) {
-    state.badgeRefreshCooldownSeconds = (remaining as number) - elapsed;
-    return false;
-  }
+  if (wallClockNowMs < nextAtMs) return false;
 
-  state.badgeRefreshCooldownSeconds = UNIT_BADGE_REFRESH_INTERVAL_SECONDS;
+  state.badgeRefreshNextAtMs = wallClockNowMs + UNIT_BADGE_REFRESH_INTERVAL_MS;
   return true;
 }
