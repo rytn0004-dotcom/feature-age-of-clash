@@ -1067,7 +1067,7 @@ async function main() {
           "  e.rebuildCombatEntityLookups?.();",
           "  e.rebuildCombatSpatialIndex?.();",
           "  const hostileWorksiteBuildings = e.buildings.filter((building) => building.hp > 0 && e.isHostile(building, { faction: factionId, team: participant.team })).length;",
-          "  return { factionId, centerZ, wallCount, wallIds, workerIds, gameSpeed: e.gameSpeed, terrainObstaclesDisabled: true, discardedCombatProjectileCount, hostileWorksiteBuildings };",
+          "  return { factionId, centerZ, wallCount, wallIds, workerIds, gameSpeed: e.gameSpeed, terrainObstaclesDisabled: true, discardedCombatProjectileCount, discardedGroundZoneCount, discardedDyingEffectCount, hostileWorksiteBuildings };",
           "})()",
         ].join("\n"));
         assert.ok(constructionSetup && !constructionSetup.error, constructionSetup?.error || "Construction stress scenario setup failed.");
@@ -1096,7 +1096,7 @@ async function main() {
             "    wall.hp = Math.max(1, Math.round(wall.maxHp * 0.1));",
             "    wall.wallBreached = false;",
             "  }",
-            "  const missingWorkers = workerIds.filter((id, index) => !workers[index]);",
+            "  const missingWorkers = workerIds.filter((id) => !e.units.some((unit) => unit.id === id));",
             "  if (missingWorkers.length) {",
             "    const workerById = e.__constructionStressWorkerById;",
             "    const diagnostics = missingWorkers.slice(0, 8).map((id) => {",
@@ -1105,7 +1105,7 @@ async function main() {
             "    });",
             "    return { error: 'Missing stress workers: ' + missingWorkers.slice(0, 6).join(', '), missingWorkerDiagnostics: diagnostics };",
             "  }",
-            "  const workerDef = e.findUnitDef('villager', factionId);"
+            "  const workerDef = e.findUnitDef('villager', factionId);",
             "  if (!workerDef) return { error: 'Missing villager definition for construction stress.' };",
             "  const workerById = e.__constructionStressWorkerById || (e.__constructionStressWorkerById = new Map());",
             "  while (workerIds.length < workerCount) {",
@@ -1122,7 +1122,6 @@ async function main() {
             "    workerById.set(unit.id, unit);",
             "  }",
             "  const workers = workerIds.map((id) => e.units.find((unit) => unit.id === id));",
-__WORKER_MISSING_CHECK__
             "  for (let index = 0; index < workers.length; index++) {",
             "    const unit = workers[index];",
             "    const column = index % wallCount;",
