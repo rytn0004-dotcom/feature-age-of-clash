@@ -957,6 +957,8 @@ async function main() {
           "  const centerCandidates = [0, 22, -22, 44, -44, 66, -66];",
           "  const centerZ = centerCandidates.find((z) => !e.buildings.some((building) => building.hp > 0 && Math.abs(building.x) < 46 && building.z >= z - 24 && building.z <= z + 24)) ?? 0;",
           "  for (const entry of e.participants) { entry.controller = 'human'; entry.team = participant.team; }",
+          "  for (const unit of e.units) unit.team = participant.team;",
+          "  for (const building of e.buildings) building.team = participant.team;",
           "  e.humanPlayerId = factionId;",
           "  e.humanTeam = participant.team;",
           "  e.observedFactionId = factionId;",
