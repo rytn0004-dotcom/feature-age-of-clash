@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   consumeUnitBadgeRefreshCadence,
+  hasUrgentUnitBadgeChange,
   getCachedUnitBadge,
   getCachedUnitBadgeByName,
   getUnitRoleBadgeIcon,
@@ -83,6 +84,17 @@ test('named unit badge lookup retries when a child is attached after initializat
   assert.equal(lookups, 2);
 });
 
+
+test('urgent badge refreshes are limited to damage and level events', () => {
+  assert.equal(hasUrgentUnitBadgeChange(true, false, false), false,
+    'ordinary action-text changes should wait for the normal 10 Hz cadence');
+  assert.equal(hasUrgentUnitBadgeChange(true, true, false), true,
+    'new damage must refresh immediately');
+  assert.equal(hasUrgentUnitBadgeChange(true, false, true), true,
+    'level changes must refresh immediately');
+  assert.equal(hasUrgentUnitBadgeChange(false, true, true), false,
+    'a badge that was not enabled must keep its ID-staggered initial cadence');
+});
 
 test('unit badge refresh cadence distributes the initial refresh across deterministic ID phases', () => {
   const states = Array.from({ length: 40 }, (_, index) => ({

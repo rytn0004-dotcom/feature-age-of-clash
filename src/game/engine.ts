@@ -75,6 +75,7 @@ import {
 } from './wildlifeBadge';
 import {
   consumeUnitBadgeRefreshCadence,
+  hasUrgentUnitBadgeChange,
   getCachedUnitBadgeByName,
   getUnitRoleBadgeIcon,
   UNIT_BADGE_REFRESH_INTERVAL_SECONDS,
@@ -9797,13 +9798,15 @@ export class RtsEngine {
             badgeCache.overheadBadgesEnabled = false;
           }
         } else {
-          const lastAction = (unit as any)._lastAction;
           const lastBadgeDamageTime = (unit as any)._lastBadgeDamageTime;
           const currentLevel = unit.level || 1;
-          const hasImmediateBadgeChange =
-            (badgeWasEnabled && lastAction !== undefined && lastAction !== unit.currentActionText) ||
-            (badgeWasEnabled && lastBadgeDamageTime !== unit.lastDamagedTime) ||
-            (badgeWasEnabled && (unit as any)._lastLvl !== undefined && (unit as any)._lastLvl !== currentLevel);
+          const hasImmediateBadgeChange = hasUrgentUnitBadgeChange(
+            badgeWasEnabled,
+            lastBadgeDamageTime !== unit.lastDamagedTime,
+            (unit as any)._lastLvl !== undefined && (unit as any)._lastLvl !== currentLevel,
+          );
+          // Ordinary action-text changes are coalesced to the existing 10 Hz
+          // cadence. Damage, level and visibility changes remain immediate.
           const shouldSyncBadge =
             badgeVisibilityChanged ||
             hasImmediateBadgeChange ||
