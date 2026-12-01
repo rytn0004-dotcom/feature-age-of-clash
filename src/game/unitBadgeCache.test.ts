@@ -77,3 +77,42 @@ test('named unit badge lookup retries when a child is attached after initializat
   assert.equal(getCachedUnitBadgeByName(cache, root), badge);
   assert.equal(lookups, 2);
 });
+
+
+test('unit badge refresh cadence distributes the initial refresh across deterministic ID phases', () => {
+  const states = Array.from({ length: 40 }, (_, index) => ({
+    id: 'badge-unit-' + index,
+  }));
+  const frameRefreshes = Array(12).fill(0) as number[];
+  for (let frame = 0; frame < frameRefreshes.length; frame++) {
+    for (const state of states) {
+      if (consumeUnitBadgeRefreshCadence(state, 0.01)) frameRefreshes[frame]++;
+    }
+  }
+
+  assert.equal(frameRefreshes.reduce((total, count) => total + count, 0), states.length);
+  assert.ok(
+    Math.max(...frameRefreshes) < states.length,
+    'initial badge refreshes should not all land in one simulation frame',
+  );
+});
+
+test('unit badge refresh cadence repeats within the configured interval without catch-up bursts', () => {
+  const state = { id: 'badge-cadence-repeat', badgeRefreshCooldownSeconds: 0 };
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 0.01), true);
+  assert.equal(state.badgeRefreshCooldownSeconds, 0.1);
+
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 0.05), false);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 0.049), false);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 0.002), true);
+  assert.equal(state.badgeRefreshCooldownSeconds, 0.1);
+});
+
+test('unit badge refresh cadence treats invalid or negative delta time as zero', () => {
+  const state = { id: 'badge-cadence-invalid', badgeRefreshCooldownSeconds: 0.04 };
+  assert.equal(consumeUnitBadgeRefreshCadence(state, Number.NaN), false);
+  assert.equal(state.badgeRefreshCooldownSeconds, 0.04);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, -1), false);
+  assert.equal(state.badgeRefreshCooldownSeconds, 0.04);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 0.05), true);
+});

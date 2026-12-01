@@ -50,3 +50,46 @@ export function getUnitRoleBadgeIcon(modelType: string, isSiege: boolean): strin
   if (modelType === 'golem') return isSiege ? '🪨' : '🪵';
   return UNIT_ROLE_BADGE_ICONS[modelType] || '⚔️';
 }
+
+
+export interface UnitBadgeRefreshState {
+  id: string;
+  badgeRefreshCooldownSeconds?: number;
+}
+
+/** Badge text/health are presentation data; refresh at 10 Hz without delaying combat simulation. */
+export const UNIT_BADGE_REFRESH_INTERVAL_SECONDS = 0.1;
+
+function getInitialUnitBadgeRefreshDelay(unitId: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < unitId.length; index++) {
+    hash = Math.imul(hash ^ unitId.charCodeAt(index), 16777619);
+  }
+  return ((hash >>> 0) / 0x100000000) * UNIT_BADGE_REFRESH_INTERVAL_SECONDS;
+}
+
+/**
+ * Spreads the first badge refresh by stable unit ID, then keeps a bounded 100ms
+ * refresh interval. Missing/invalid delta time is treated as zero and never
+ * creates a catch-up burst. Combat and simulation state remain frame-driven.
+ */
+export function consumeUnitBadgeRefreshCadence(
+  state: UnitBadgeRefreshState,
+  deltaSeconds: number,
+): boolean {
+  const elapsed = Number.isFinite(deltaSeconds) && deltaSeconds > 0 ? deltaSeconds : 0;
+  let remaining = state.badgeRefreshCooldownSeconds;
+  if (!Number.isFinite(remaining)) {
+    remaining = getInitialUnitBadgeRefreshDelay(state.id);
+  } else if ((remaining as number) < 0) {
+    remaining = 0;
+  }
+
+  if ((remaining as number) > elapsed) {
+    state.badgeRefreshCooldownSeconds = (remaining as number) - elapsed;
+    return false;
+  }
+
+  state.badgeRefreshCooldownSeconds = UNIT_BADGE_REFRESH_INTERVAL_SECONDS;
+  return true;
+}

@@ -74,8 +74,10 @@ import {
   shouldComputeWildlifeBadgePresentation,
 } from './wildlifeBadge';
 import {
+  consumeUnitBadgeRefreshCadence,
   getCachedUnitBadgeByName,
   getUnitRoleBadgeIcon,
+  UNIT_BADGE_REFRESH_INTERVAL_SECONDS,
   type UnitBadgeLookupCache,
 } from './unitBadgeCache';
 import { initializeWildlifeSimulationStateOnce } from './wildlifeInitialization';
@@ -9743,90 +9745,117 @@ export class RtsEngine {
         unitSubphaseStartedAt = performance.now();
       }
 
-      // Overhead Badge Visibility, Exclusive Saiyan Level badge, Action Status, and HP sync
+      // Badge presentation is sampled at 10 Hz per unit, with stable phase offsets.
+      // Damage/action/level events and the visibility toggle still force an immediate sync.
       const mesh = unitMesh;
       if (mesh) {
-        const badge = getCachedUnitBadgeByName(
-          mesh.userData as UnitBadgeLookupCache<THREE.Sprite>,
-          mesh,
-        );
-        if (badge) {
-          const badgesEnabled = this.showOverheadBadges;
-          mesh.userData.overheadBadgesEnabled = badgesEnabled;
-          if (!badgesEnabled) {
-            badge.visible = false;
-          } else {
-  
-            const isUnderAttack = !!(
-              unit.lastDamagedTime &&
-              unitBadgeWallClockNow - unit.lastDamagedTime < 2500
-            );
-            let xpEligible = (unit as any)._xpEligible;
-            if (typeof xpEligible !== 'boolean') {
-              xpEligible = canUnitGainXp(unit.unitDefId, this.getCivilizationForFaction(unit.faction));
-              (unit as any)._xpEligible = xpEligible;
-            }
-            const lvl = xpEligible ? unit.level || 1 : 1;
-            const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)));
-            const hpBucket = Math.ceil(hpRatio * 40);
-            const isDamaged = shouldShowUnitHealthBar(unit.hp, unit.maxHp);
-            const lastHpBucket = (unit as any)._lastHpBucket;
-            const lastDamageState = (unit as any)._lastDamageState;
-            const lastAction = (unit as any)._lastAction;
-            const lastAttack = (unit as any)._lastAttack;
-            const lastLvl = (unit as any)._lastLvl;
-  
-            if (
-              lastHpBucket !== hpBucket ||
-              lastDamageState !== isDamaged ||
-              lastAction !== unit.currentActionText ||
-              lastAttack !== isUnderAttack ||
-              lastLvl !== lvl
-            ) {
-              (unit as any)._lastHpBucket = hpBucket;
-              (unit as any)._lastDamageState = isDamaged;
-              (unit as any)._lastAction = unit.currentActionText;
-              (unit as any)._lastAttack = isUnderAttack;
-              (unit as any)._lastLvl = lvl;
-  
-              const icon =
-                unit.unitDefId === 'transport_boat'
-                  ? '🚢'
-                  : unit.unitDefId === 'war_galley'
-                  ? '⛵'
-                  : unit.unitDefId === 'greek_fire_siphon'
-                  ? '🔥'
-                  : unit.unitDefId === 'scout_rider'
-                  ? '🔭'
-                  : unit.unitDefId === 'anime_katana_shinigami'
-                  ? '🗡️'
-                  : unit.unitDefId === 'fantasy_paladin'
-                  ? '🛡️'
-                  : getUnitRoleBadgeIcon(unit.unitDef.visual.modelType, unit.unitDef.category === 'siege');
-              const hostile = this.isHostileToPlayer(unit);
-              const pName = this.getParticipant(unit.faction)?.name || '';
-              const prefix = this.isHumanControlled(unit.faction)
-                ? ''
-                : this.isSpectatorMode || hostile
-                ? `${pName}·`
-                : '友軍·';
-              const lvlSuffix = xpEligible && lvl >= 2 ? ` ★Lv.${lvl}` : '';
-              const displayName = `${prefix}${unit.unitDef.name.split(' ')[0]}${lvlSuffix}`;
-              const actionText = isUnderAttack
-                ? '⚠️ 遭受攻擊!'
-                : unit.currentActionText || (unit.state === 'idle' ? '💤 待命中' : '');
-              updateBadgeSprite(
-                badge,
-                displayName,
-                icon,
-                isDamaged ? `${Math.ceil(Math.max(0, unit.hp))}/${unit.maxHp}` : '',
-                hpRatio,
-                hostile,
-                false,
-                actionText,
-                isUnderAttack,
-                isDamaged
+        const badgeCache = mesh.userData as UnitBadgeLookupCache<THREE.Sprite> & {
+          overheadBadgesEnabled?: boolean;
+        };
+        const badgesEnabled = this.showOverheadBadges;
+        const badgeWasEnabled = badgeCache.overheadBadgesEnabled === true;
+
+        if (!badgesEnabled) {
+          if (badgeCache.overheadBadgesEnabled !== false || !badgeCache.unitBadge) {
+            const badge = getCachedUnitBadgeByName(badgeCache, mesh);
+            if (badge) badge.visible = false;
+            badgeCache.overheadBadgesEnabled = false;
+          }
+        } else {
+          const lastAction = (unit as any)._lastAction;
+          const lastBadgeDamageTime = (unit as any)._lastBadgeDamageTime;
+          const currentLevel = unit.level || 1;
+          const hasImmediateBadgeChange =
+            (badgeWasEnabled && lastAction !== undefined && lastAction !== unit.currentActionText) ||
+            (badgeWasEnabled && lastBadgeDamageTime !== unit.lastDamagedTime) ||
+            (badgeWasEnabled && (unit as any)._lastLvl !== undefined && (unit as any)._lastLvl !== currentLevel) ||
+            (unit.hitFlashTimer ?? 0) > 0 ||
+            (unit.recoilTimer ?? 0) > 0;
+          const shouldSyncBadge = !badgeWasEnabled ||
+            hasImmediateBadgeChange ||
+            consumeUnitBadgeRefreshCadence(unit as any, dt);
+
+          if (shouldSyncBadge) {
+            badgeCache.overheadBadgesEnabled = true;
+            (unit as any).badgeRefreshCooldownSeconds = UNIT_BADGE_REFRESH_INTERVAL_SECONDS;
+            const badge = getCachedUnitBadgeByName(badgeCache, mesh);
+            if (badge) {
+              badge.visible = true;
+              const isUnderAttack = !!(
+                unit.lastDamagedTime &&
+                unitBadgeWallClockNow - unit.lastDamagedTime < 2500
               );
+              let xpEligible = (unit as any)._xpEligible;
+              if (typeof xpEligible !== 'boolean') {
+                xpEligible = canUnitGainXp(unit.unitDefId, this.getCivilizationForFaction(unit.faction));
+                (unit as any)._xpEligible = xpEligible;
+              }
+              const lvl = xpEligible ? currentLevel : 1;
+              const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)));
+              const hpBucket = Math.ceil(hpRatio * 40);
+              const isDamaged = shouldShowUnitHealthBar(unit.hp, unit.maxHp);
+              const lastHpBucket = (unit as any)._lastHpBucket;
+              const lastDamageState = (unit as any)._lastDamageState;
+              const lastActionText = (unit as any)._lastAction;
+              const lastAttack = (unit as any)._lastAttack;
+              const lastLvl = (unit as any)._lastLvl;
+
+              if (
+                lastHpBucket !== hpBucket ||
+                lastDamageState !== isDamaged ||
+                lastActionText !== unit.currentActionText ||
+                lastAttack !== isUnderAttack ||
+                lastLvl !== lvl
+              ) {
+                (unit as any)._lastHpBucket = hpBucket;
+                (unit as any)._lastDamageState = isDamaged;
+                (unit as any)._lastAction = unit.currentActionText;
+                (unit as any)._lastAttack = isUnderAttack;
+                (unit as any)._lastLvl = lvl;
+                (unit as any)._lastBadgeDamageTime = unit.lastDamagedTime;
+
+                const icon =
+                  unit.unitDefId === 'transport_boat'
+                    ? '🚢'
+                    : unit.unitDefId === 'war_galley'
+                    ? '⛵'
+                    : unit.unitDefId === 'greek_fire_siphon'
+                    ? '🔥'
+                    : unit.unitDefId === 'scout_rider'
+                    ? '🔭'
+                    : unit.unitDefId === 'anime_katana_shinigami'
+                    ? '🗡️'
+                    : unit.unitDefId === 'fantasy_paladin'
+                    ? '🛡️'
+                    : getUnitRoleBadgeIcon(unit.unitDef.visual.modelType, unit.unitDef.category === 'siege');
+                const hostile = this.isHostileToPlayer(unit);
+                const pName = this.getParticipant(unit.faction)?.name || '';
+                const prefix = this.isHumanControlled(unit.faction)
+                  ? ''
+                  : this.isSpectatorMode || hostile
+                  ? `${pName}·`
+                  : '友軍·';
+                const lvlSuffix = xpEligible && lvl >= 2 ? ` ★Lv.${lvl}` : '';
+                const displayName = `${prefix}${unit.unitDef.name.split(' ')[0]}${lvlSuffix}`;
+                const actionText = isUnderAttack
+                  ? '⚠️ 遭受攻擊!'
+                  : unit.currentActionText || (unit.state === 'idle' ? '💤 待命中' : '');
+                updateBadgeSprite(
+                  badge,
+                  displayName,
+                  icon,
+                  isDamaged ? `${Math.ceil(Math.max(0, unit.hp))}/${unit.maxHp}` : '',
+                  hpRatio,
+                  hostile,
+                  false,
+                  actionText,
+                  isUnderAttack,
+                  isDamaged
+                );
+              } else {
+                // Damage time still advances even when a changed timer does not alter the label.
+                (unit as any)._lastBadgeDamageTime = unit.lastDamagedTime;
+              }
             }
           }
         }
