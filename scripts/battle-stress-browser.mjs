@@ -126,7 +126,13 @@ async function main() {
       const result = await send("Runtime.evaluate", {
         expression, returnByValue: true, awaitPromise: true,
       }, sessionId);
-      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text || "Browser evaluation failed.");
+      if (result.exceptionDetails) {
+        const details = result.exceptionDetails;
+        const exception = details.exception;
+        const description = exception?.description ||
+          (exception?.value !== undefined ? String(exception.value) : "");
+        throw new Error([details.text, exception?.className, description].filter(Boolean).join("\n"));
+      }
       return result.result?.value;
     };
 
@@ -999,7 +1005,7 @@ async function main() {
           "    const column = index % wallCount;",
           "    const row = Math.floor(index / wallCount);",
           "    const worker = e.addUnit(workerDef, factionId, 240 + index * 2, 240, 'construction-stress-worker-' + index);",
-          "    worker.hp = 1;",
+          "    worker.hp = Math.max(1, worker.maxHp || 1);",
           "    const mesh = e.unitMeshes.get(worker.id);",
           "    if (mesh) mesh.visible = false;",
           "    workerIds.push(worker.id);",
@@ -1062,6 +1068,8 @@ async function main() {
             "  const centerZ = " + constructionSetup.centerZ + ";",
             "  const spacing = 2.7;",
             "  const walls = wallIds.map((id) => e.buildings.find((building) => building.id === id));",
+            "  const missingWalls = wallIds.filter((id, index) => !walls[index]);",
+            "  if (missingWalls.length) return { error: 'Missing stress walls: ' + missingWalls.slice(0, 4).join(', ') };",
             "  for (const wall of walls) {",
             "    wall.isConstructed = false;",
             "    wall.buildProgress = 0.1;",
@@ -1069,6 +1077,8 @@ async function main() {
             "    wall.wallBreached = false;",
             "  }",
             "  const workers = workerIds.map((id) => e.units.find((unit) => unit.id === id));",
+            "  const missingWorkers = workerIds.filter((id, index) => !workers[index]);",
+            "  if (missingWorkers.length) return { error: 'Missing stress workers: ' + missingWorkers.slice(0, 6).join(', ') };",
             "  for (let index = 0; index < workers.length; index++) {",
             "    const unit = workers[index];",
             "    const column = index % wallCount;",
@@ -1076,7 +1086,7 @@ async function main() {
             "    const active = index < workerCount;",
             "    unit.x = active ? startX + column * spacing : 240 + index * 2;",
             "    unit.z = active ? centerZ + (row % 2 === 0 ? 1 : -1) * (14 + Math.floor(row / 2) * 2.2) : 240;",
-            "    unit.hp = active ? unit.maxHp : 1;",
+            "    unit.hp = Math.max(1, unit.maxHp || 1);",
             "    unit.faction = factionId;",
             "    unit.state = active ? 'building' : 'idle';",
             "    unit.targetBuildingId = active ? wallIds[column] : undefined;",
@@ -1113,6 +1123,7 @@ async function main() {
             "  return { workerCount, startSimTime: e.simTime, wallCount: walls.length, activeWorkers: workers.filter((unit) => unit.hp > 0 && unit.state === 'building' && !!unit.targetBuildingId).length };",
             "})()",
           ].join("\n"));
+          assert.ok(prepared && !prepared.error, prepared?.error || "Construction stress preparation failed.");
           assert.equal(prepared.activeWorkers, workerCount, "Construction worker roster setup mismatch.");
 
           const snapshotExpression = [
