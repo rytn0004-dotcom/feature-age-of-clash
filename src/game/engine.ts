@@ -10610,8 +10610,12 @@ export class RtsEngine {
       return;
     }
 
-    let targetUnit = this.combatUnitLookupById.get(unit.targetEntityId);
-    let targetBuilding = this.combatBuildingLookupById.get(unit.targetEntityId);
+    // Unit targets are much more common in live battles. Preserve unit-first
+    // resolution semantics while avoiding a second Map lookup for those attacks.
+    const targetUnit = this.combatUnitLookupById.get(unit.targetEntityId);
+    const targetBuilding = targetUnit
+      ? undefined
+      : this.combatBuildingLookupById.get(unit.targetEntityId);
     if (
       targetUnit &&
       targetUnit.unitDefId === 'transport_boat' &&
