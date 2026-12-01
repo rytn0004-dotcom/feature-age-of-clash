@@ -20,7 +20,7 @@ const report = {
   note: "Headless Chromium measurements; no hardware-independent FPS threshold is applied.",
   scenarios: [],
   constructionStress: [],
-  constructionStressNote: "Live RtsEngine construction runs in an isolated open corridor with resources/terrain disabled; pathfinding still uses the live navigation grid and wall/building collision data. Headless Chromium uses SwiftShader, not player GPU hardware.",
+  constructionStressNote: "Live RtsEngine construction runs in an isolated open corridor with resources, terrain and prior-combat projectiles disabled; pathfinding still uses the live navigation grid and wall/building collision data. Headless Chromium uses SwiftShader, not player GPU hardware.",
   wildlifeCarcassStress: [],
   wildlifeCarcassStressNote: "Live RtsEngine checks cover per-animal harvest caps, deterministic overflow queues, worker handoff, AI food-source fallback, and concurrent carcass rosters. Timings are headless Chromium measurements.",
   highSpeedStress: [],
@@ -987,7 +987,14 @@ async function main() {
           "    }",
           "  }",
           "  e.getTerrainNavObstacles = () => ({ rects: [], discs: [], bridges: [] });",
-          "  for (const node of e.resourceNodes) node.amount = 0;",
+          "  for (const node of e.resourceNodes) {",
+          "    node.amount = 0;",
+          "    if (node.animalAlive !== undefined) node.animalAlive = false;",
+          "    if (node.animalHp !== undefined) node.animalHp = 0;",
+          "  }",
+          "  const discardedCombatProjectileCount = e.projectiles.length;",
+          "  for (const projectile of e.projectiles) e.releaseProjectileMesh?.(projectile.id);",
+          "  e.projectiles.length = 0;",
           "  const wallCount = 32;",
           "  const spacing = 2.7;",
           "  const startX = -((wallCount - 1) * spacing) / 2;",
@@ -1048,7 +1055,7 @@ async function main() {
           "  e.waterNavGridDirty = true;",
           "  e.rebuildCombatEntityLookups?.();",
           "  e.rebuildCombatSpatialIndex?.();",
-          "  return { factionId, centerZ, wallCount, wallIds, workerIds, gameSpeed: e.gameSpeed, terrainObstaclesDisabled: true };",
+          "  return { factionId, centerZ, wallCount, wallIds, workerIds, gameSpeed: e.gameSpeed, terrainObstaclesDisabled: true, discardedCombatProjectileCount };",
           "})()",
         ].join("\n"));
         assert.ok(constructionSetup && !constructionSetup.error, constructionSetup?.error || "Construction stress scenario setup failed.");
@@ -1183,6 +1190,7 @@ async function main() {
           const elapsedGameSeconds = Math.max(0, current.simTime - prepared.startSimTime);
           const stage = {
             workerCount,
+            discardedCombatProjectileCount: constructionSetup.discardedCombatProjectileCount,
             wallSegments: current.wallCount,
             completedWallSegments: current.completedWalls,
             completed: current.completedWalls === current.wallCount,
