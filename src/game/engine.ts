@@ -9803,8 +9803,8 @@ export class RtsEngine {
             badgeWasEnabled,
             (unit as any)._lastLvl !== undefined && (unit as any)._lastLvl !== currentLevel,
           );
-          // Ordinary action-text changes are coalesced to the existing 10 Hz
-          // cadence. Damage, level and visibility changes remain immediate.
+          // Damage/health labels and ordinary action text share the 10 Hz cadence.
+          // Level and visibility changes remain immediate; hit-flash stays frame-driven.
           const shouldSyncBadge =
             badgeVisibilityChanged ||
             hasImmediateBadgeChange ||
@@ -9849,7 +9849,6 @@ export class RtsEngine {
                 (unit as any)._lastAction = unit.currentActionText;
                 (unit as any)._lastAttack = isUnderAttack;
                 (unit as any)._lastLvl = lvl;
-                (unit as any)._lastBadgeDamageTime = unit.lastDamagedTime;
 
                 const icon =
                   unit.unitDefId === 'transport_boat'
@@ -9889,9 +9888,6 @@ export class RtsEngine {
                   isUnderAttack,
                   isDamaged
                 );
-              } else {
-                // Damage time still advances even when a changed timer does not alter the label.
-                (unit as any)._lastBadgeDamageTime = unit.lastDamagedTime;
               }
             }
           }
