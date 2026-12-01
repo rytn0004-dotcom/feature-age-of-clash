@@ -402,6 +402,7 @@ import {
 } from './performanceTelemetry';
 import {
   advanceMovementStallDuration,
+  getMovementStallSampleDistance,
   MOVEMENT_STALL_SAMPLE_INTERVAL_SECONDS,
   MOVEMENT_STALL_RECOVERY_COOLDOWN_SECONDS,
   MOVEMENT_STALL_RECOVERY_SECONDS,
@@ -9885,8 +9886,14 @@ export class RtsEngine {
     if (unit.stuckAccumulator >= MOVEMENT_STALL_SAMPLE_INTERVAL_SECONDS) {
       const elapsed = unit.stuckAccumulator;
       if (unit.lastProgressCheckPos) {
-        const moved = getDistance(unit.x, unit.z, unit.lastProgressCheckPos.x, unit.lastProgressCheckPos.z);
-        unit.stuckDuration = advanceMovementStallDuration(unit.stuckDuration, moved, elapsed);
+        const movedX = unit.x - unit.lastProgressCheckPos.x;
+        const movedZ = unit.z - unit.lastProgressCheckPos.z;
+        const movedForStallSample = getMovementStallSampleDistance(movedX, movedZ);
+        unit.stuckDuration = advanceMovementStallDuration(
+          unit.stuckDuration,
+          movedForStallSample,
+          elapsed,
+        );
       } else {
         unit.stuckDuration = 0;
       }
