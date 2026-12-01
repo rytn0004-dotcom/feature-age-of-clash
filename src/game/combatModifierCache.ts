@@ -66,3 +66,25 @@ export function updateUnitCombatModifierCache(
   }
   return dirty;
 }
+
+/** Shared read-only fallback for units that have never left neutral morale/pressure. */
+export const NEUTRAL_UNIT_COMBAT_MODIFIER_CACHE: Readonly<UnitCombatModifierCache> = Object.freeze({
+  moraleBand: 0,
+  suppressionBand: 0,
+  moraleMovementSpeedMultiplier: 1,
+  moraleAttackRateMultiplier: 1,
+  suppressionMovementSpeedMultiplier: 1,
+  suppressionAttackRateMultiplier: 1,
+});
+
+/**
+ * A per-unit mutable cache is only needed once a score crosses a gameplay
+ * modifier threshold. NaN/infinities keep the same neutral fallback as the
+ * authoritative band helpers.
+ */
+export function requiresUnitCombatModifierCache(morale: number, suppression: number): boolean {
+  return (
+    (Number.isFinite(morale) && morale < 70) ||
+    (Number.isFinite(suppression) && suppression >= 20)
+  );
+}

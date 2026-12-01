@@ -82,3 +82,25 @@ test('unit combat modifier cache treats NaN as steady/clear neutral fallback', (
   assert.equal(cache.moraleMovementSpeedMultiplier, 1);
   assert.equal(cache.suppressionMovementSpeedMultiplier, 1);
 });
+
+test('neutral units do not require a per-unit modifier cache until a gameplay threshold is crossed', async () => {
+  const { requiresUnitCombatModifierCache, NEUTRAL_UNIT_COMBAT_MODIFIER_CACHE } = await import('./combatModifierCache');
+  for (const morale of [100, 99, 85, 70, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    for (const suppression of [0, 5, 19.99, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      assert.equal(requiresUnitCombatModifierCache(morale, suppression), false);
+    }
+  }
+
+  assert.equal(requiresUnitCombatModifierCache(69.99, 0), true);
+  assert.equal(requiresUnitCombatModifierCache(100, 20), true);
+  assert.equal(requiresUnitCombatModifierCache(69.99, 20), true);
+  assert.equal(Object.isFrozen(NEUTRAL_UNIT_COMBAT_MODIFIER_CACHE), true);
+  assert.deepEqual(NEUTRAL_UNIT_COMBAT_MODIFIER_CACHE, {
+    moraleBand: 0,
+    suppressionBand: 0,
+    moraleMovementSpeedMultiplier: 1,
+    moraleAttackRateMultiplier: 1,
+    suppressionMovementSpeedMultiplier: 1,
+    suppressionAttackRateMultiplier: 1,
+  });
+});

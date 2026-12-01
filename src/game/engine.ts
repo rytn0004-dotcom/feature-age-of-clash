@@ -212,7 +212,13 @@ import {
   shouldUnitRout,
 } from './combatMorale';
 import { applySuppressionImpact, decaySuppression, getSuppressionCombatModifiers, getSuppressionImpact } from './combatSuppression';
-import { createUnitCombatModifierCache, updateUnitCombatModifierCache, type UnitCombatModifierCache } from './combatModifierCache';
+import {
+  createUnitCombatModifierCache,
+  updateUnitCombatModifierCache,
+  requiresUnitCombatModifierCache,
+  NEUTRAL_UNIT_COMBAT_MODIFIER_CACHE,
+  type UnitCombatModifierCache,
+} from './combatModifierCache';
 import {
   createResourceGatherTechMultiplierCache,
   getCachedResourceGatherTechMultiplier,
@@ -9574,17 +9580,26 @@ export class RtsEngine {
       this.refreshUnitMorale(unit, dt);
       this.refreshUnitSuppression(unit, dt);
       const modifierRuntime = unit as UnitEntity & { _combatModifierCache?: UnitCombatModifierCache };
-      const combatModifierCache =
-        modifierRuntime._combatModifierCache ??
-        (modifierRuntime._combatModifierCache = createUnitCombatModifierCache());
-      updateUnitCombatModifierCache(combatModifierCache, unit.morale ?? 100, unit.suppression ?? 0);
+      const moraleScore = unit.morale ?? 100;
+      const suppressionScore = unit.suppression ?? 0;
+      let combatModifierCache = modifierRuntime._combatModifierCache;
+      if (combatModifierCache) {
+        updateUnitCombatModifierCache(combatModifierCache, moraleScore, suppressionScore);
+      } else if (requiresUnitCombatModifierCache(moraleScore, suppressionScore)) {
+        // Healthy/unsuppressed units use one shared immutable neutral cache.
+        // Allocate a mutable per-unit cache only after crossing a combat threshold.
+        combatModifierCache = createUnitCombatModifierCache();
+        modifierRuntime._combatModifierCache = combatModifierCache;
+        updateUnitCombatModifierCache(combatModifierCache, moraleScore, suppressionScore);
+      }
+      const combatModifiers = combatModifierCache ?? NEUTRAL_UNIT_COMBAT_MODIFIER_CACHE;
       const attackRateBuff = unit.buffAttackRateUntil && unit.buffAttackRateUntil > this.simTime ? 1.3 : 1;
       const attackRateSlow = unit.slowUntil && unit.slowUntil > this.simTime
         ? Math.max(0.35, Math.min(1, unit.slowFactor ?? 0.65))
         : 1;
       if (unit.attackCooldown > 0) {
         unit.attackCooldown -= dt * attackRateBuff * attackRateSlow *
-          combatModifierCache.moraleAttackRateMultiplier * combatModifierCache.suppressionAttackRateMultiplier;
+          combatModifiers.moraleAttackRateMultiplier * combatModifiers.suppressionAttackRateMultiplier;
       }
       if (unit.attackRecoveryRemaining !== undefined) {
         const recoveryRemaining = advanceUnitAttackRecovery(unit.attackRecoveryRemaining, dt);
@@ -10066,12 +10081,7 @@ export class RtsEngine {
     // so only initialize here as a defensive fallback; never re-evaluate the same
     // morale/suppression bands again during the same simulation step.
     const modifierRuntime = unit as UnitEntity & { _combatModifierCache?: UnitCombatModifierCache };
-    let combatModifierCache = modifierRuntime._combatModifierCache;
-    if (!combatModifierCache) {
-      combatModifierCache = createUnitCombatModifierCache();
-      modifierRuntime._combatModifierCache = combatModifierCache;
-      updateUnitCombatModifierCache(combatModifierCache, unit.morale ?? 100, unit.suppression ?? 0);
-    }
+    const combatModifierCache = modifierRuntime._combatModifierCache ?? NEUTRAL_UNIT_COMBAT_MODIFIER_CACHE;
     const moraleSpeed = unit.moraleRoutGoal ? 1 : combatModifierCache.moraleMovementSpeedMultiplier;
     const suppressionSpeed = unit.moraleRoutGoal ? 1 : combatModifierCache.suppressionMovementSpeedMultiplier;
     const routSpeed = unit.moraleRoutGoal ? 1.12 : 1;
