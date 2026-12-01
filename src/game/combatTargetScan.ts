@@ -36,10 +36,31 @@ export function consumeCombatTargetScanCooldown(
   unit: CombatTargetScanState,
   dt: number,
 ): boolean {
-  const safeDt = Number.isFinite(dt) ? Math.max(0, dt) : 0;
   const storedCooldown = unit.combatTargetScanCooldown;
-  const hasStoredCooldown = Number.isFinite(storedCooldown);
   const storedInterval = unit.combatTargetScanIntervalSeconds;
+
+  // The normal per-frame path has an already validated interval and countdown.
+  // Keep this branch branch-light: large moving armies call it much more often
+  // than they actually acquire a new target.
+  if (
+    Number.isFinite(dt) &&
+    dt >= 0 &&
+    Number.isFinite(storedCooldown) &&
+    Number.isFinite(storedInterval) &&
+    storedInterval! >= MIN_TARGET_SCAN_INTERVAL_SECONDS &&
+    storedInterval! <= COMBAT_TARGET_SCAN_INTERVAL_SECONDS
+  ) {
+    const remaining = storedCooldown! > dt ? storedCooldown! - dt : 0;
+    if (remaining > 0) {
+      unit.combatTargetScanCooldown = remaining;
+      return false;
+    }
+    unit.combatTargetScanCooldown = storedInterval!;
+    return true;
+  }
+
+  const safeDt = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+  const hasStoredCooldown = Number.isFinite(storedCooldown);
   const hasCachedInterval =
     Number.isFinite(storedInterval) &&
     storedInterval! >= MIN_TARGET_SCAN_INTERVAL_SECONDS &&
