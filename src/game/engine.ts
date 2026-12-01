@@ -33,6 +33,11 @@ import {
 } from './unitAttackTiming';
 import { consumeCombatTargetScanCooldown } from './combatTargetScan';
 import {
+  isCombatActionLabelCacheCurrent,
+  updateCombatActionLabelCache,
+  type CombatActionLabelCache,
+} from './combatActionLabelCache';
+import {
   BOMBARD_CANNON_SPLASH_RADIUS,
   getBombardCannonSplashDamage,
 } from './artilleryBalance';
@@ -10695,10 +10700,38 @@ export class RtsEngine {
       targetAlive: target.hp > 0,
     });
 
-    const targetName = target.type === 'unit'
-      ? getDisplayFirstWord((target as UnitEntity).unitDef.name)
-      : getDisplayFirstWord((target as BuildingEntity).buildingDef.name);
-    unit.currentActionText = `⚔️ 交戰中: ${this.isHostileToPlayer(target) ? '敵軍·' : ''}${targetName}`;
+    const targetNameSource = target.type === 'unit'
+      ? (target as UnitEntity).unitDef.name
+      : (target as BuildingEntity).buildingDef.name;
+    const observedFactionId = this.getObservedFactionId();
+    const observedTeam = this.getParticipant(observedFactionId)?.team ?? this.humanTeam;
+    const targetTeam = target.team ?? this.getParticipant(target.faction)?.team;
+    const actionLabelCache = ((unit as any)._combatActionLabelCache ??= {}) as CombatActionLabelCache<UnitEntity | BuildingEntity>;
+    if (!isCombatActionLabelCacheCurrent(
+      actionLabelCache,
+      target,
+      target.faction,
+      targetTeam,
+      observedFactionId,
+      observedTeam,
+      targetNameSource,
+    )) {
+      updateCombatActionLabelCache(
+        actionLabelCache,
+        target,
+        target.faction,
+        targetTeam,
+        observedFactionId,
+        observedTeam,
+        targetNameSource,
+        getDisplayFirstWord(targetNameSource),
+        this.isHostileToPlayer(target),
+      );
+    }
+    const targetName = actionLabelCache.targetName!;
+    if (unit.currentActionText !== actionLabelCache.actionText) {
+      unit.currentActionText = actionLabelCache.actionText!;
+    }
 
     const dist = getDistance(unit.x, unit.z, target.x, target.z);
     const range = unit.unitDef.stats.range;
