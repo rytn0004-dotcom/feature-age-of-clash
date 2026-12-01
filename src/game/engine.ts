@@ -9910,7 +9910,11 @@ export class RtsEngine {
       }
     }
 
-    unit.pathRecoveryCooldown = Math.max(0, (unit.pathRecoveryCooldown || 0) - dt);
+    // Most moving units have no active recovery cooldown. Keep that hot path
+    // branch-only; positive cooldowns retain the same linear countdown semantics.
+    const recoveryCooldown = unit.pathRecoveryCooldown;
+    unit.pathRecoveryCooldown =
+      recoveryCooldown && recoveryCooldown > dt ? recoveryCooldown - dt : 0;
     unit.stuckAccumulator = (unit.stuckAccumulator || 0) + dt;
     if (unit.stuckAccumulator >= MOVEMENT_STALL_SAMPLE_INTERVAL_SECONDS) {
       const elapsed = unit.stuckAccumulator;
@@ -10001,7 +10005,11 @@ export class RtsEngine {
     }
 
     const activeTarget = unit.waypoints[0];
-    const distToWp = getDistance(unit.x, unit.z, activeTarget.x, activeTarget.z);
+    // Reuse the waypoint vector for both distance and normalized direction.
+    // This avoids a helper call and a second pair of coordinate subtractions.
+    const waypointDx = activeTarget.x - unit.x;
+    const waypointDz = activeTarget.z - unit.z;
+    const distToWp = Math.sqrt(waypointDx * waypointDx + waypointDz * waypointDz);
     if (distToWp <= 0.001) return;
 
     const hasteMult = unit.buffSpeedUntil && unit.buffSpeedUntil > this.simTime ? 1.35 : 1;
@@ -10058,8 +10066,8 @@ export class RtsEngine {
       }
     }
     speed *= trafficScale;
-    const dx = (activeTarget.x - unit.x) / distToWp;
-    const dz = (activeTarget.z - unit.z) / distToWp;
+    const dx = waypointDx / distToWp;
+    const dz = waypointDz / distToWp;
     const stepLen = Math.min(distToWp, speed * dt);
 
     setUnitVelocity(unit, dx, dz);
