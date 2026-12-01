@@ -41,6 +41,12 @@ export interface CombatSpatialBuilding {
   hp: number;
 }
 
+interface CombatSpatialLocation<T> {
+  key: CombatSpatialBucketKey;
+  bucket: T[];
+  index: number;
+}
+
 export interface CombatSpatialIndex<
   Unit extends CombatSpatialUnit = CombatSpatialUnit,
   Building extends CombatSpatialBuilding = CombatSpatialBuilding,
@@ -50,9 +56,17 @@ export interface CombatSpatialIndex<
   buildings: Building[];
   unitBuckets: Map<CombatSpatialBucketKey, Unit[]>;
   buildingBuckets: Map<CombatSpatialBucketKey, Building[]>;
-  /** Empty bucket arrays recycled between rebuilds to reduce per-step garbage. */
+  /** Empty bucket arrays recycled when an entity changes cell or the roster changes. */
   reusableUnitBuckets: Unit[][];
   reusableBuildingBuckets: Building[][];
+  /** Raw roster identity snapshots distinguish normal movement from lifecycle changes. */
+  unitRosterSnapshot: Unit[];
+  buildingRosterSnapshot: Building[];
+  /** Stable per-entity locations let unchanged cells skip bucket clear/reinsert work. */
+  unitLocations: Map<Unit, CombatSpatialLocation<Unit>>;
+  buildingLocations: Map<Building, CombatSpatialLocation<Building>>;
+  reusableUnitLocations: CombatSpatialLocation<Unit>[];
+  reusableBuildingLocations: CombatSpatialLocation<Building>[];
 }
 
 export interface CombatSpatialCandidates<
@@ -167,19 +181,144 @@ function recycleBuckets<T>(
   buckets.clear();
 }
 
-function addToBucket<T extends CombatSpatialUnit | CombatSpatialBuilding>(
+function hasSameRoster<T>(previous: readonly T[], current: readonly T[]): boolean {
+  if (previous.length !== current.length) return false;
+  for (let index = 0; index < current.length; index++) {
+    if (previous[index] !== current[index]) return false;
+  }
+  return true;
+}
+
+function copyRosterSnapshot<T>(snapshot: T[], current: readonly T[]): void {
+  snapshot.length = current.length;
+  for (let index = 0; index < current.length; index++) snapshot[index] = current[index];
+}
+
+function recycleSpatialLocations<T>(
+  locations: Map<T, CombatSpatialLocation<T>>,
+  reusableLocations: CombatSpatialLocation<T>[],
+): void {
+  for (const location of locations.values()) reusableLocations.push(location);
+  locations.clear();
+}
+
+function resetSpatialIndex<T>(
   buckets: Map<CombatSpatialBucketKey, T[]>,
   reusableBuckets: T[][],
+  locations: Map<T, CombatSpatialLocation<T>>,
+  reusableLocations: CombatSpatialLocation<T>[],
+): void {
+  recycleBuckets(buckets, reusableBuckets);
+  recycleSpatialLocations(locations, reusableLocations);
+}
+
+function attachSpatialEntry<T extends CombatSpatialUnit | CombatSpatialBuilding>(
+  buckets: Map<CombatSpatialBucketKey, T[]>,
+  reusableBuckets: T[][],
+  locations: Map<T, CombatSpatialLocation<T>>,
+  entity: T,
+  key: CombatSpatialBucketKey,
+  location: CombatSpatialLocation<T>,
+): void {
+  let bucket = buckets.get(key);
+  if (!bucket) {
+    bucket = reusableBuckets.pop() ?? [];
+    bucket.length = 0;
+    buckets.set(key, bucket);
+  }
+  location.key = key;
+  location.bucket = bucket;
+  location.index = bucket.length;
+  bucket.push(entity);
+  locations.set(entity, location);
+}
+
+function appendSpatialEntry<T extends CombatSpatialUnit | CombatSpatialBuilding>(
+  buckets: Map<CombatSpatialBucketKey, T[]>,
+  reusableBuckets: T[][],
+  locations: Map<T, CombatSpatialLocation<T>>,
+  reusableLocations: CombatSpatialLocation<T>[],
+  entity: T,
+  key: CombatSpatialBucketKey,
+): CombatSpatialLocation<T> {
+  let bucket = buckets.get(key);
+  if (!bucket) {
+    bucket = reusableBuckets.pop() ?? [];
+    bucket.length = 0;
+    buckets.set(key, bucket);
+  }
+  const location = reusableLocations.pop() ?? {
+    key,
+    bucket,
+    index: bucket.length,
+  };
+  attachSpatialEntry(buckets, reusableBuckets, locations, entity, key, location);
+  return location;
+}
+
+/** Remove one indexed entity in O(1), recycling an emptied spatial bucket. */
+function detachSpatialEntry<T extends CombatSpatialUnit | CombatSpatialBuilding>(
+  buckets: Map<CombatSpatialBucketKey, T[]>,
+  reusableBuckets: T[][],
+  locations: Map<T, CombatSpatialLocation<T>>,
+  entity: T,
+  location: CombatSpatialLocation<T>,
+): void {
+  const bucket = location.bucket;
+  const lastIndex = bucket.length - 1;
+  if (location.index >= 0 && location.index <= lastIndex && bucket[location.index] === entity) {
+    const lastEntity = bucket[lastIndex];
+    bucket.pop();
+    if (location.index < lastIndex) {
+      bucket[location.index] = lastEntity;
+      const movedLocation = locations.get(lastEntity);
+      if (movedLocation) movedLocation.index = location.index;
+    }
+  } else {
+    // Defensive recovery for externally mutated/stale indexes.
+    const fallbackIndex = bucket.indexOf(entity);
+    if (fallbackIndex >= 0) bucket.splice(fallbackIndex, 1);
+  }
+  if (bucket.length === 0) {
+    buckets.delete(location.key);
+    bucket.length = 0;
+    reusableBuckets.push(bucket);
+  }
+}
+
+/** Keep an entity's location record when it crosses cells; only its bucket slot changes. */
+function upsertSpatialEntry<T extends CombatSpatialUnit | CombatSpatialBuilding>(
+  buckets: Map<CombatSpatialBucketKey, T[]>,
+  reusableBuckets: T[][],
+  locations: Map<T, CombatSpatialLocation<T>>,
+  reusableLocations: CombatSpatialLocation<T>[],
   entity: T,
   cellSize: number,
 ): void {
   const key = spatialKey(entity.x, entity.z, cellSize);
-  let bucket = buckets.get(key);
-  if (!bucket) {
-    bucket = reusableBuckets.pop() ?? [];
-    buckets.set(key, bucket);
+  const location = locations.get(entity);
+  if (!location) {
+    appendSpatialEntry(buckets, reusableBuckets, locations, reusableLocations, entity, key);
+    return;
   }
-  bucket.push(entity);
+  if (location.key === key) return;
+
+  detachSpatialEntry(buckets, reusableBuckets, locations, entity, location);
+  attachSpatialEntry(buckets, reusableBuckets, locations, entity, key, location);
+}
+
+function removeSpatialEntry<T extends CombatSpatialUnit | CombatSpatialBuilding>(
+  buckets: Map<CombatSpatialBucketKey, T[]>,
+  reusableBuckets: T[][],
+  locations: Map<T, CombatSpatialLocation<T>>,
+  reusableLocations: CombatSpatialLocation<T>[],
+  entity: T,
+): void {
+  const location = locations.get(entity);
+  if (!location) return;
+  detachSpatialEntry(buckets, reusableBuckets, locations, entity, location);
+  locations.delete(entity);
+  reusableLocations.push(location);
 }
 
 /**
@@ -206,6 +345,12 @@ export function createCombatSpatialIndex<
     buildingBuckets: new Map<CombatSpatialBucketKey, Building[]>(),
     reusableUnitBuckets: [],
     reusableBuildingBuckets: [],
+    unitRosterSnapshot: [],
+    buildingRosterSnapshot: [],
+    unitLocations: new Map<Unit, CombatSpatialLocation<Unit>>(),
+    buildingLocations: new Map<Building, CombatSpatialLocation<Building>>(),
+    reusableUnitLocations: [],
+    reusableBuildingLocations: [],
   };
   return rebuildCombatSpatialIndexInPlace(index, units, buildings);
 }
@@ -223,32 +368,91 @@ export function rebuildCombatSpatialIndexInPlace<
   units: readonly Unit[],
   buildings: readonly Building[],
 ): CombatSpatialIndex<Unit, Building> {
-  index.units.length = 0;
-  index.buildings.length = 0;
-  recycleBuckets(index.unitBuckets, index.reusableUnitBuckets);
-  recycleBuckets(index.buildingBuckets, index.reusableBuildingBuckets);
+  const unitRosterChanged = !hasSameRoster(index.unitRosterSnapshot, units);
+  const buildingRosterChanged = !hasSameRoster(index.buildingRosterSnapshot, buildings);
 
-  for (const unit of units) {
-    if (
-      unit.hp <= 0 ||
-      unit.garrisonedInBuildingId ||
-      !Number.isFinite(unit.x) ||
-      !Number.isFinite(unit.z)
-    ) continue;
-
-    index.units.push(unit);
-    addToBucket(index.unitBuckets, index.reusableUnitBuckets, unit, index.cellSize);
+  // Full rebuilds are reserved for roster/lifecycle changes. During ordinary
+  // movement, stable entities retain their bucket and location record unless
+  // they cross a cell boundary.
+  if (unitRosterChanged) {
+    resetSpatialIndex(
+      index.unitBuckets,
+      index.reusableUnitBuckets,
+      index.unitLocations,
+      index.reusableUnitLocations,
+    );
+    copyRosterSnapshot(index.unitRosterSnapshot, units);
+  }
+  if (buildingRosterChanged) {
+    resetSpatialIndex(
+      index.buildingBuckets,
+      index.reusableBuildingBuckets,
+      index.buildingLocations,
+      index.reusableBuildingLocations,
+    );
+    copyRosterSnapshot(index.buildingRosterSnapshot, buildings);
   }
 
+  index.units.length = 0;
+  for (const unit of units) {
+    // Preserve the prior <= 0 filtering semantics even for malformed NaN HP.
+    const active =
+      !(unit.hp <= 0) &&
+      !unit.garrisonedInBuildingId &&
+      Number.isFinite(unit.x) &&
+      Number.isFinite(unit.z);
+    if (!active) {
+      if (!unitRosterChanged) {
+        removeSpatialEntry(
+          index.unitBuckets,
+          index.reusableUnitBuckets,
+          index.unitLocations,
+          index.reusableUnitLocations,
+          unit,
+        );
+      }
+      continue;
+    }
+
+    index.units.push(unit);
+    upsertSpatialEntry(
+      index.unitBuckets,
+      index.reusableUnitBuckets,
+      index.unitLocations,
+      index.reusableUnitLocations,
+      unit,
+      index.cellSize,
+    );
+  }
+
+  index.buildings.length = 0;
   for (const building of buildings) {
-    if (
-      building.hp <= 0 ||
-      !Number.isFinite(building.x) ||
-      !Number.isFinite(building.z)
-    ) continue;
+    const active =
+      !(building.hp <= 0) &&
+      Number.isFinite(building.x) &&
+      Number.isFinite(building.z);
+    if (!active) {
+      if (!buildingRosterChanged) {
+        removeSpatialEntry(
+          index.buildingBuckets,
+          index.reusableBuildingBuckets,
+          index.buildingLocations,
+          index.reusableBuildingLocations,
+          building,
+        );
+      }
+      continue;
+    }
 
     index.buildings.push(building);
-    addToBucket(index.buildingBuckets, index.reusableBuildingBuckets, building, index.cellSize);
+    upsertSpatialEntry(
+      index.buildingBuckets,
+      index.reusableBuildingBuckets,
+      index.buildingLocations,
+      index.reusableBuildingLocations,
+      building,
+      index.cellSize,
+    );
   }
 
   return index;

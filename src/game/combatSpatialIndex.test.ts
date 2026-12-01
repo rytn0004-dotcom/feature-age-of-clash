@@ -345,6 +345,150 @@ test('combat spatial index: rebuild reuses maps, active arrays and bucket arrays
   assert.equal(cleared.buildingBuckets.size, 0);
 });
 
+test('combat spatial index: stable rosters retain bucket and location records between snapshots', () => {
+  const first = { id: 'stable-first', x: 1, z: 1, hp: 100 };
+  const second = { id: 'stable-second', x: 3, z: 2, hp: 100 };
+  const building = { id: 'stable-building', x: 2, z: 1, hp: 500 };
+  const units = [first, second];
+  const buildings = [building];
+  const index = createCombatSpatialIndex(units, buildings, 16);
+  const unitBucket = index.unitBuckets.get(0)!;
+  const buildingBucket = index.buildingBuckets.get(0)!;
+  const firstLocation = index.unitLocations.get(first)!;
+  const buildingLocation = index.buildingLocations.get(building)!;
+  const unitMap = index.unitBuckets;
+  const buildingMap = index.buildingBuckets;
+
+  first.x = 4;
+  building.z = 3;
+  rebuildCombatSpatialIndexInPlace(index, units, buildings);
+
+  assert.equal(index.unitBuckets, unitMap);
+  assert.equal(index.buildingBuckets, buildingMap);
+  assert.equal(index.unitBuckets.get(0), unitBucket, 'same-cell units should not leave and re-enter their bucket');
+  assert.equal(index.buildingBuckets.get(0), buildingBucket);
+  assert.equal(index.unitLocations.get(first), firstLocation);
+  assert.equal(index.buildingLocations.get(building), buildingLocation);
+  assert.deepEqual(queryCombatSpatialUnits(index, 4, 1, 0).map((unit) => unit.id), ['stable-first']);
+  assert.deepEqual(queryCombatSpatialBuildings(index, 2, 3, 0).map((item) => item.id), ['stable-building']);
+});
+
+test('combat spatial index: cross-cell movement reuses the same location record and removes stale cells', () => {
+  const moving = { id: 'cross-cell', x: 1, z: 1, hp: 100 };
+  const staying = { id: 'stay-put', x: 2, z: 1, hp: 100 };
+  const units = [moving, staying];
+  const index = createCombatSpatialIndex(units, [], 16);
+  const location = index.unitLocations.get(moving)!;
+  const oldBucket = index.unitBuckets.get(0)!;
+
+  moving.x = 33;
+  moving.z = 1;
+  rebuildCombatSpatialIndexInPlace(index, units, []);
+
+  assert.equal(index.unitLocations.get(moving), location);
+  assert.equal(oldBucket.includes(moving), false);
+  assert.equal(index.unitBuckets.get(2)?.includes(moving), true);
+  assert.deepEqual(queryCombatSpatialUnits(index, 1, 1, 0).map((unit) => unit.id), ['stay-put']);
+  assert.deepEqual(queryCombatSpatialUnits(index, 33, 1, 0).map((unit) => unit.id), ['cross-cell']);
+});
+
+test('combat spatial index: inactive entities release and later reuse their location records', () => {
+  const unit = { id: 'toggle-active', x: 1, z: 1, hp: 100 };
+  const units = [unit];
+  const index = createCombatSpatialIndex(units, [], 16);
+  const location = index.unitLocations.get(unit)!;
+
+  unit.hp = 0;
+  rebuildCombatSpatialIndexInPlace(index, units, []);
+  assert.equal(index.unitLocations.has(unit), false);
+  assert.equal(index.units.length, 0);
+  assert.equal(index.reusableUnitLocations.includes(location), true);
+  assert.deepEqual(queryCombatSpatialUnits(index, 1, 1, 0), []);
+
+  unit.hp = 100;
+  rebuildCombatSpatialIndexInPlace(index, units, []);
+  assert.equal(index.unitLocations.get(unit), location);
+  assert.equal(index.units[0], unit);
+  assert.deepEqual(queryCombatSpatialUnits(index, 1, 1, 0).map((item) => item.id), ['toggle-active']);
+});
+
+test('combat spatial index: incremental snapshots match brute-force results after roster and lifecycle changes', () => {
+  const units = Array.from({ length: 72 }, (_, index) => ({
+    id: 'incremental-unit-' + index,
+    x: ((index * 17) % 101) - 50,
+    z: ((index * 29) % 97) - 48,
+    hp: 100,
+    garrisonedInBuildingId: undefined as string | undefined,
+  }));
+  const buildings = Array.from({ length: 24 }, (_, index) => ({
+    id: 'incremental-building-' + index,
+    x: ((index * 23) % 89) - 44,
+    z: ((index * 31) % 83) - 41,
+    hp: 500,
+  }));
+  const index = createCombatSpatialIndex(units, buildings, 16);
+  const queries = [
+    { x: -30, z: -20, radius: 12 },
+    { x: 0, z: 0, radius: 24 },
+    { x: 33, z: 21, radius: 18 },
+    { x: 60, z: -60, radius: 30 },
+  ];
+
+  const assertMatchesReference = () => {
+    for (const query of queries) {
+      const expectedUnits = units.filter((unit) =>
+        !(unit.hp <= 0) &&
+        !unit.garrisonedInBuildingId &&
+        Number.isFinite(unit.x) &&
+        Number.isFinite(unit.z) &&
+        (unit.x - query.x) ** 2 + (unit.z - query.z) ** 2 <= query.radius ** 2
+      ).map((unit) => unit.id).sort();
+      const expectedBuildings = buildings.filter((building) =>
+        !(building.hp <= 0) &&
+        Number.isFinite(building.x) &&
+        Number.isFinite(building.z) &&
+        (building.x - query.x) ** 2 + (building.z - query.z) ** 2 <= query.radius ** 2
+      ).map((building) => building.id).sort();
+      const actual = queryCombatSpatialIndex(index, query.x, query.z, query.radius);
+      assert.deepEqual(actual.units.map((unit) => unit.id).sort(), expectedUnits);
+      assert.deepEqual(actual.buildings.map((building) => building.id).sort(), expectedBuildings);
+    }
+  };
+
+  assertMatchesReference();
+  for (let pass = 1; pass <= 5; pass++) {
+    for (let unitIndex = 0; unitIndex < units.length; unitIndex++) {
+      const unit = units[unitIndex];
+      unit.x += ((unitIndex + pass) % 5) - 2;
+      unit.z += ((unitIndex * 3 + pass) % 7) - 3;
+      if ((unitIndex + pass) % 17 === 0) unit.hp = 0;
+      else if ((unitIndex + pass) % 19 === 0) unit.garrisonedInBuildingId = 'keep';
+      else {
+        unit.hp = 100;
+        unit.garrisonedInBuildingId = undefined;
+      }
+    }
+    for (let buildingIndex = 0; buildingIndex < buildings.length; buildingIndex++) {
+      const building = buildings[buildingIndex];
+      building.x += ((buildingIndex + pass) % 3) - 1;
+      building.z += ((buildingIndex * 2 + pass) % 5) - 2;
+      if ((buildingIndex + pass) % 13 === 0) building.hp = 0;
+      else building.hp = 500;
+    }
+    rebuildCombatSpatialIndexInPlace(index, units, buildings);
+    assertMatchesReference();
+  }
+
+  const replacement = { id: 'incremental-new-unit', x: -1, z: 1, hp: 100, garrisonedInBuildingId: undefined as string | undefined };
+  const changedRoster = [...units.slice(1), replacement];
+  rebuildCombatSpatialIndexInPlace(index, changedRoster, buildings);
+  assert.equal(index.unitRosterSnapshot.length, changedRoster.length);
+  assert.deepEqual(
+    queryCombatSpatialIndex(index, replacement.x, replacement.z, 0).units.map((unit) => unit.id),
+    ['incremental-new-unit'],
+  );
+});
+
 test('combat spatial index: reusable query outputs retain identity and clear previous candidates', () => {
   type TestUnit = { id: string; x: number; z: number; hp: number };
   type TestBuilding = { id: string; x: number; z: number; hp: number };
