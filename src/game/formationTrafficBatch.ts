@@ -109,6 +109,12 @@ export function buildFormationNarrowPassageTrafficScales(
   scratch: FormationTrafficBatchScratch,
 ): void {
   output.clear();
+  const byId = scratch.byId;
+  const byAlong = scratch.byAlong;
+  const queuedMemberIds = scratch.queuedMemberIds;
+  byId.length = 0;
+  byAlong.length = 0;
+  queuedMemberIds.length = 0;
 
   if (members.length <= SMALL_FORMATION_TRAFFIC_BATCH_THRESHOLD) {
     for (const member of members) {
@@ -126,13 +132,6 @@ export function buildFormationNarrowPassageTrafficScales(
   const capacity = Math.max(1, Math.floor((passage.width + 0.2) / 1.35));
 
   const projectionPool = scratch.projectionPool;
-  const byId = scratch.byId;
-  const byAlong = scratch.byAlong;
-  const queuedMemberIds = scratch.queuedMemberIds;
-  byId.length = 0;
-  byAlong.length = 0;
-  queuedMemberIds.length = 0;
-
   let projectionCount = 0;
   for (const member of members) {
     if (

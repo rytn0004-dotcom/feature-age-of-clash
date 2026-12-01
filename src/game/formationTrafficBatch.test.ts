@@ -160,6 +160,13 @@ test('formation traffic batch reuses output maps and projection records between 
   assert.equal(output.has('stale-entry'), false);
   assert.deepEqual(sortedEntries(output), sortedEntries(referenceBlockedIds(members, passage)));
 
+  // A small squad uses the reference path, but must not retain the previous
+  // large squad's sorted projection arrays between group refreshes.
+  buildFormationNarrowPassageTrafficScales(members.slice(0, 8), passage, output, scratch);
+  assert.equal(scratch.byId.length, 0);
+  assert.equal(scratch.byAlong.length, 0);
+  assert.equal(scratch.queuedMemberIds.length, 0);
+
   clearFormationTrafficBatchScratch(scratch);
   assert.equal(scratch.projectionPool.length, 0);
   assert.equal(scratch.byId.length, 0);
