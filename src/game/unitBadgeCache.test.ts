@@ -9,6 +9,10 @@ import {
   getUnitRoleBadgeIcon,
   getUnitBadgeHealthBucket,
   UNIT_BADGE_HEALTH_BUCKET_COUNT,
+  UNIT_BADGE_REFRESH_INTERVAL_MS,
+  UNIT_BADGE_LARGE_ROSTER_THRESHOLD,
+  UNIT_BADGE_LARGE_ROSTER_REFRESH_INTERVAL_MS,
+  getUnitBadgeRefreshIntervalMs,
 } from './unitBadgeCache';
 
 test('unit badge lookup is cached after the first successful recursive search', () => {
@@ -139,7 +143,7 @@ test('unit badge static presentation remains cached until unit or observer conte
 
 test('badge damage and action labels are coalesced while level changes remain urgent', () => {
   assert.equal(hasUrgentUnitBadgeChange(true, false), false,
-    'damage and ordinary action-text changes should wait for the normal 5 Hz cadence');
+    'damage and ordinary action-text changes should wait for the selected badge cadence');
   assert.equal(hasUrgentUnitBadgeChange(true, true), true,
     'level changes must refresh immediately');
   assert.equal(hasUrgentUnitBadgeChange(false, true), false,
@@ -188,4 +192,58 @@ test('unit badge refresh cadence ignores invalid time and safely waits for a val
   assert.equal(consumeUnitBadgeRefreshCadence(state, -1), false);
   assert.equal(consumeUnitBadgeRefreshCadence(state, 200), true);
   assert.equal(state.badgeRefreshNextAtMs, 400);
+});
+
+
+test('large unit rosters use a slightly slower badge-only refresh cadence', () => {
+  assert.equal(UNIT_BADGE_REFRESH_INTERVAL_MS, 200);
+  assert.equal(UNIT_BADGE_LARGE_ROSTER_THRESHOLD, 200);
+  assert.equal(UNIT_BADGE_LARGE_ROSTER_REFRESH_INTERVAL_MS, 250);
+  assert.equal(getUnitBadgeRefreshIntervalMs(199), 200);
+  assert.equal(getUnitBadgeRefreshIntervalMs(200), 250);
+  assert.equal(getUnitBadgeRefreshIntervalMs(400), 250);
+  assert.equal(getUnitBadgeRefreshIntervalMs(Number.NaN), 200);
+  assert.equal(getUnitBadgeRefreshIntervalMs(Number.POSITIVE_INFINITY), 200);
+});
+
+test('large-roster badge cadence keeps ID-phased updates distributed across 250ms', () => {
+  const intervalMs = getUnitBadgeRefreshIntervalMs(400);
+  const states = Array.from({ length: 40 }, (_, index) => ({
+    id: 'large-badge-unit-' + index,
+  }));
+  const frameRefreshes = Array(6).fill(0) as number[];
+  const timestamps = [0, 50, 100, 150, 200, 250];
+
+  for (let frame = 0; frame < timestamps.length; frame++) {
+    for (const state of states) {
+      if (consumeUnitBadgeRefreshCadence(state, timestamps[frame], intervalMs)) {
+        frameRefreshes[frame]++;
+      }
+    }
+  }
+
+  assert.equal(frameRefreshes.reduce((total, count) => total + count, 0), states.length);
+  assert.ok(Math.max(...frameRefreshes) < states.length);
+});
+
+test('large-roster badge cadence repeats every 250ms without catch-up bursts', () => {
+  const intervalMs = getUnitBadgeRefreshIntervalMs(400);
+  const state: { id: string; badgeRefreshNextAtMs?: number } = {
+    id: 'large-badge-cadence-repeat',
+    badgeRefreshNextAtMs: 250,
+  };
+
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 250, intervalMs), true);
+  assert.equal(state.badgeRefreshNextAtMs, 500);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 499.9, intervalMs), false);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 500, intervalMs), true);
+  assert.equal(state.badgeRefreshNextAtMs, 750);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 1000, intervalMs), true);
+  assert.equal(state.badgeRefreshNextAtMs, 1250);
+});
+
+test('invalid badge cadence intervals safely fall back to the normal cadence', () => {
+  const state = { id: 'large-badge-cadence-invalid' };
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 0, Number.NaN), true);
+  assert.equal(state.badgeRefreshNextAtMs, UNIT_BADGE_REFRESH_INTERVAL_MS);
 });

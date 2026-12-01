@@ -89,7 +89,7 @@ export function getUnitRoleBadgeIcon(modelType: string, isSiege: boolean): strin
 
 /**
  * Level changes are urgent. Damage/health labels and ordinary action text are
- * sampled by the normal 5 Hz cadence; hit-flash and combat simulation remain
+ * sampled by the selected badge refresh cadence; hit-flash and combat simulation remain
  * frame-driven, so presentation coalescing cannot delay damage application.
  */
 export function hasUrgentUnitBadgeChange(
@@ -124,36 +124,49 @@ export function getUnitBadgeHealthBucket(
   return Math.ceil(safeRatio * safeBucketCount);
 }
 
-/** Badge text/health are presentation data; refresh at 5 Hz of real time. */
+/** Normal badge text/health refresh cadence: five updates per second. */
 export const UNIT_BADGE_REFRESH_INTERVAL_MS = 200;
+export const UNIT_BADGE_LARGE_ROSTER_THRESHOLD = 200;
+export const UNIT_BADGE_LARGE_ROSTER_REFRESH_INTERVAL_MS = 250;
 
-function getInitialUnitBadgeRefreshDelayMs(unitId: string): number {
+/** Reduce CanvasTexture refresh work only in large battles; combat stays frame-driven. */
+export function getUnitBadgeRefreshIntervalMs(unitCount: number): number {
+  return Number.isFinite(unitCount) && unitCount >= UNIT_BADGE_LARGE_ROSTER_THRESHOLD
+    ? UNIT_BADGE_LARGE_ROSTER_REFRESH_INTERVAL_MS
+    : UNIT_BADGE_REFRESH_INTERVAL_MS;
+}
+
+function getInitialUnitBadgeRefreshDelayMs(unitId: string, intervalMs: number): number {
   let hash = 2166136261;
   for (let index = 0; index < unitId.length; index++) {
     hash = Math.imul(hash ^ unitId.charCodeAt(index), 16777619);
   }
-  return ((hash >>> 0) / 0x100000000) * UNIT_BADGE_REFRESH_INTERVAL_MS;
+  return ((hash >>> 0) / 0x100000000) * intervalMs;
 }
 
 /**
- * Spreads each unit's first badge refresh across a stable 200ms phase, then
- * schedules from monotonic wall time. Game speed cannot increase redraw work;
- * missed intervals coalesce into one refresh instead of a catch-up burst.
+ * Spreads each unit's first badge refresh across a stable phase of the selected
+ * interval, then schedules from monotonic wall time. Game speed cannot increase
+ * redraw work; missed intervals coalesce into one refresh instead of a catch-up burst.
  */
 export function consumeUnitBadgeRefreshCadence(
   state: UnitBadgeRefreshState,
   wallClockNowMs: number,
+  intervalMs = UNIT_BADGE_REFRESH_INTERVAL_MS,
 ): boolean {
   if (!Number.isFinite(wallClockNowMs)) return false;
+  const refreshIntervalMs = Number.isFinite(intervalMs) && intervalMs > 0
+    ? intervalMs
+    : UNIT_BADGE_REFRESH_INTERVAL_MS;
 
   let nextAtMs = state.badgeRefreshNextAtMs;
   if (typeof nextAtMs !== 'number' || !Number.isFinite(nextAtMs)) {
-    nextAtMs = wallClockNowMs + getInitialUnitBadgeRefreshDelayMs(state.id);
+    nextAtMs = wallClockNowMs + getInitialUnitBadgeRefreshDelayMs(state.id, refreshIntervalMs);
   }
   state.badgeRefreshNextAtMs = nextAtMs;
 
   if (wallClockNowMs < nextAtMs) return false;
 
-  state.badgeRefreshNextAtMs = wallClockNowMs + UNIT_BADGE_REFRESH_INTERVAL_MS;
+  state.badgeRefreshNextAtMs = wallClockNowMs + refreshIntervalMs;
   return true;
 }

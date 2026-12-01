@@ -87,7 +87,7 @@ import {
   type UnitBadgePresentationCache,
   getUnitRoleBadgeIcon,
   getUnitBadgeHealthBucket,
-  UNIT_BADGE_REFRESH_INTERVAL_MS,
+  getUnitBadgeRefreshIntervalMs,
   type UnitBadgeLookupCache,
 } from './unitBadgeCache';
 import { initializeWildlifeSimulationStateOnce } from './wildlifeInitialization';
@@ -9519,6 +9519,7 @@ export class RtsEngine {
     // A reusable dead-ID set avoids copying the entire living roster just to prune references.
     const currentUnits = this.units;
     const unitBadgeWallClockNow = performance.now();
+    const unitBadgeRefreshIntervalMs = getUnitBadgeRefreshIntervalMs(currentUnits.length);
     const deadUnitIds = this.deadUnitIdsScratch;
     deadUnitIds.clear();
     let survivingUnitWriteIndex = 0;
@@ -9814,8 +9815,8 @@ export class RtsEngine {
         unitSubphaseStartedAt = performance.now();
       }
 
-      // Badge presentation is sampled at 5 Hz per unit, with stable phase offsets.
-      // Damage/action/level events and the visibility toggle still force an immediate sync.
+      // Badge presentation is 5 Hz normally and 4 Hz for rosters of 200+ units.
+      // Combat/hit-flash stays frame-driven; level and visibility changes stay immediate.
       const mesh = unitMesh;
       if (mesh) {
         const badgeCache = mesh.userData as UnitBadgeLookupCache<THREE.Sprite> & {
@@ -9841,18 +9842,22 @@ export class RtsEngine {
             badgeWasEnabled,
             (unit as any)._lastLvl !== undefined && (unit as any)._lastLvl !== currentLevel,
           );
-          // Damage/health labels and ordinary action text share the 5 Hz cadence.
+          // Damage/health labels and ordinary action text use the selected badge cadence.
           // Level and visibility changes remain immediate; hit-flash stays frame-driven.
           const shouldSyncBadge =
             badgeVisibilityChanged ||
             hasImmediateBadgeChange ||
-            consumeUnitBadgeRefreshCadence(unit as any, unitBadgeWallClockNow);
+            consumeUnitBadgeRefreshCadence(
+              unit as any,
+              unitBadgeWallClockNow,
+              unitBadgeRefreshIntervalMs,
+            );
 
           // A new badge starts on its ID-derived phase instead of synchronizing
           // every unit in the same frame. Re-enabling an existing badge remains immediate.
           if (previousBadgeVisibility !== true) badgeCache.overheadBadgesEnabled = true;
           if (shouldSyncBadge) {
-            (unit as any).badgeRefreshNextAtMs = unitBadgeWallClockNow + UNIT_BADGE_REFRESH_INTERVAL_MS;
+            (unit as any).badgeRefreshNextAtMs = unitBadgeWallClockNow + unitBadgeRefreshIntervalMs;
             const badge = getCachedUnitBadgeByName(badgeCache, mesh);
             if (badge) {
               badge.visible = true;
