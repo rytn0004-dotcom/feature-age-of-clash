@@ -9940,7 +9940,7 @@ export class RtsEngine {
                 updateBadgeSprite(
                   badge,
                   displayName,
-                  icon,
+                  presentation.icon,
                   isDamaged ? `${Math.ceil(Math.max(0, unit.hp))}/${unit.maxHp}` : '',
                   hpRatio,
                   presentation.hostile,
