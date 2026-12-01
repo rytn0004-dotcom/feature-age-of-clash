@@ -1,4 +1,5 @@
 import {
+  FORMATION_REGROUP_ABANDON_STALL_SECONDS,
   getFormationNarrowPassageTrafficScaleForMember,
   type FormationNarrowPassage,
   type FormationTrafficMember,
@@ -138,7 +139,7 @@ export function buildFormationNarrowPassageTrafficScales(
       !Number.isFinite(member.x) ||
       !Number.isFinite(member.z) ||
       (Number.isFinite(member.stuckDuration) &&
-        (member.stuckDuration as number) >= 4.5)
+        (member.stuckDuration as number) >= FORMATION_REGROUP_ABANDON_STALL_SECONDS)
     ) continue;
 
     const dx = member.x - passage.x;
