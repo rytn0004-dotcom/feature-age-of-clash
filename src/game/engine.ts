@@ -416,7 +416,6 @@ import {
   getFormationCohesionSpeedScale,
   getFormationMoveProgress,
   getFormationNarrowPassageTrafficScale,
-  getFormationNarrowPassageTrafficScaleForMember,
   getFormationTacticalSlot,
   measureFormationRegroup,
   FORMATION_REGROUP_STALL_SECONDS,
@@ -429,6 +428,11 @@ import {
   type FormationNarrowPassage,
   type FormationRegroupState,
 } from './formationMovement';
+import {
+  buildFormationNarrowPassageTrafficScales,
+  clearFormationTrafficBatchScratch,
+  createFormationTrafficBatchScratch,
+} from './formationTrafficBatch';
 const EMPTY_FORMATION_TRAFFIC_SCALES = new Map<string, number>();
 type FormationRegroupRuntimeState = FormationRegroupState & {
   members: FormationMovementMember[];
@@ -973,6 +977,7 @@ export class RtsEngine {
     role: FormationTacticalRole;
     shieldWall: boolean;
   } = { x: 0, z: 0, role: 'frontline', shieldWall: false };
+  private formationTrafficBatchScratch = createFormationTrafficBatchScratch();
   private formationTrafficScaleByGroup = new Map<string, Map<string, number>>();
   private formationPassageCacheByGroup = new Map<
     string,
@@ -2135,6 +2140,22 @@ export class RtsEngine {
     this.combatTargetQueryScratch.buildings.length = 0;
     this.cavalryRetreatQueryScratch.units.length = 0;
     this.cavalryRetreatQueryScratch.buildings.length = 0;
+    this.formationRegroupByGroup.clear();
+    for (const members of this.formationMovementMembersByGroup.values()) members.length = 0;
+    for (const members of this.formationTacticalMembersByGroup.values()) members.length = 0;
+    for (const members of this.formationStalledUnitsByGroup.values()) members.length = 0;
+    this.formationMovementMembersByGroup.clear();
+    this.formationTacticalMembersByGroup.clear();
+    this.formationStalledUnitsByGroup.clear();
+    this.formationTacticalShieldWallByGroup.clear();
+    this.formationTrafficScaleByGroup.clear();
+    this.formationPassageCacheByGroup.clear();
+    this.formationMovementMemberPool.length = 0;
+    this.formationTacticalMemberPool.length = 0;
+    this.formationMovementMemberArrayPool.length = 0;
+    this.formationTacticalMemberArrayPool.length = 0;
+    this.formationStalledUnitArrayPool.length = 0;
+    clearFormationTrafficBatchScratch(this.formationTrafficBatchScratch);
     this.moraleShockQueryScratch.length = 0;
     this.moraleRoutQueryScratch.length = 0;
     this.resourceNodes = [];
@@ -8817,12 +8838,12 @@ export class RtsEngine {
         } else {
           trafficScaleByMemberId.clear();
         }
-        for (const member of members) {
-          trafficScaleByMemberId.set(
-            member.id,
-            getFormationNarrowPassageTrafficScaleForMember(member, members, passage),
-          );
-        }
+        buildFormationNarrowPassageTrafficScales(
+          members,
+          passage,
+          trafficScaleByMemberId,
+          this.formationTrafficBatchScratch,
+        );
       } else {
         trafficScaleByMemberId?.clear();
       }
