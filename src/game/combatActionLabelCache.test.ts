@@ -34,18 +34,21 @@ test('combat action label cache invalidates when target, faction, team, observer
   updateCombatActionLabelCache(cache, target, 'red', 2, 'blue', 1, 'Elite Spearman', 'Elite', true);
 
   const base = [target, 'red', 2, 'blue', 1, 'Elite Spearman'] as const;
-  const changed = [
+  const changed: Array<[typeof target, string, number, string, number, string]> = [
     [otherTarget, 'red', 2, 'blue', 1, 'Elite Spearman'],
     [target, 'green', 2, 'blue', 1, 'Elite Spearman'],
     [target, 'red', 3, 'blue', 1, 'Elite Spearman'],
     [target, 'red', 2, 'fantasy', 1, 'Elite Spearman'],
     [target, 'red', 2, 'blue', 4, 'Elite Spearman'],
     [target, 'red', 2, 'blue', 1, 'Elite Cavalry'],
-  ] as const;
+  ];
 
   assert.equal(isCombatActionLabelCacheCurrent(cache, ...base), true);
-  for (const entry of changed) {
-    assert.equal(isCombatActionLabelCacheCurrent(cache, ...entry), false);
+  for (const [entryTarget, faction, team, observer, observerTeam, name] of changed) {
+    assert.equal(
+      isCombatActionLabelCacheCurrent(cache, entryTarget, faction, team, observer, observerTeam, name),
+      false,
+    );
   }
 });
 
