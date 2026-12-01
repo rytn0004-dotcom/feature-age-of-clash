@@ -386,9 +386,11 @@ test('combat spatial index: cross-cell movement reuses the same location record 
   rebuildCombatSpatialIndexInPlace(index, units, []);
 
   assert.equal(index.unitLocations.get(moving), location);
+  assert.equal(index.unitBuckets.get(0), oldBucket);
   assert.equal(oldBucket.includes(moving), false);
+  assert.equal(oldBucket.includes(staying), true);
   assert.equal(index.unitBuckets.get(2 * (2 ** 26))?.includes(moving), true);
-  assert.deepEqual(queryCombatSpatialUnits(index, 1, 1, 0).map((unit) => unit.id), ['stay-put']);
+  assert.deepEqual(queryCombatSpatialUnits(index, 1, 1, 2).map((unit) => unit.id), ['stay-put']);
   assert.deepEqual(queryCombatSpatialUnits(index, 33, 1, 0).map((unit) => unit.id), ['cross-cell']);
 });
 
