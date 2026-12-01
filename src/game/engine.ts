@@ -9890,8 +9890,6 @@ export class RtsEngine {
    * Moves a unit toward (goalX, goalZ) along obstacle-free A* waypoints with automatic re-routing if blocked.
    */
   private moveUnitAlongPath(unit: UnitEntity, goalX: number, goalZ: number, dt: number) {
-    const isNaval = !!unit.unitDef.isNaval || unit.unitDefId === 'fishing_boat';
-    const navGrid = isNaval ? this.getWaterNavGrid() : this.getNavGrid();
     const goalShifted = !unit.pathGoal || hasMovementGoalShifted(
       unit.pathGoal.x,
       unit.pathGoal.z,
@@ -9959,6 +9957,11 @@ export class RtsEngine {
       const measurePathSearch = this.performanceOverlayVisible;
       const isAiPathSearch = measurePathSearch && this.aiFactionIds.has(unit.faction);
       const pathSearchStartedAt = measurePathSearch ? performance.now() : 0;
+      // Existing waypoint movement does not consume a nav grid. Resolve (and
+      // lazily rebuild) the matching land/water grid only when A* is requested.
+      const navGrid = unit.unitDef.isNaval || unit.unitDefId === 'fishing_boat'
+        ? this.getWaterNavGrid()
+        : this.getNavGrid();
       const nextWaypoints = findPath(unit.x, unit.z, goalX, goalZ, navGrid, this.pathfindingScratch);
       if (measurePathSearch) {
         this.pathSearchTiming = recordPathSearchTiming(
