@@ -243,7 +243,7 @@ test('large-roster badge cadence repeats every 250ms without catch-up bursts', (
 });
 
 test('invalid badge cadence intervals safely fall back to the normal cadence', () => {
-  const state = { id: 'large-badge-cadence-invalid' };
+  const state: { id: string; badgeRefreshNextAtMs?: number } = { id: 'large-badge-cadence-invalid' };
   assert.equal(consumeUnitBadgeRefreshCadence(state, 0, Number.NaN), true);
   assert.equal(state.badgeRefreshNextAtMs, UNIT_BADGE_REFRESH_INTERVAL_MS);
 });
