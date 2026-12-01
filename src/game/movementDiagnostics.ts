@@ -3,6 +3,8 @@ export const MOVEMENT_STALL_PROGRESS_DISTANCE = 0.25;
 export const MOVEMENT_STALL_RECOVERY_SECONDS = 1.8;
 export const MOVEMENT_STALL_RECOVERY_COOLDOWN_SECONDS = 2.4;
 export const MAX_TRACKED_MOVEMENT_STALL_SECONDS = 60;
+const MOVEMENT_STALL_PROGRESS_DISTANCE_SQUARED =
+  MOVEMENT_STALL_PROGRESS_DISTANCE * MOVEMENT_STALL_PROGRESS_DISTANCE;
 
 /**
  * Reduces a displacement vector to the only value the stall timer needs:
@@ -11,8 +13,7 @@ export const MAX_TRACKED_MOVEMENT_STALL_SECONDS = 60;
  */
 export function getMovementStallSampleDistance(deltaX: number, deltaZ: number): number {
   if (!Number.isFinite(deltaX) || !Number.isFinite(deltaZ)) return Number.NaN;
-  const thresholdSquared = MOVEMENT_STALL_PROGRESS_DISTANCE * MOVEMENT_STALL_PROGRESS_DISTANCE;
-  return deltaX * deltaX + deltaZ * deltaZ >= thresholdSquared
+  return deltaX * deltaX + deltaZ * deltaZ >= MOVEMENT_STALL_PROGRESS_DISTANCE_SQUARED
     ? MOVEMENT_STALL_PROGRESS_DISTANCE
     : 0;
 }
