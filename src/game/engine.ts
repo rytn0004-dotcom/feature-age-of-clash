@@ -10442,14 +10442,15 @@ export class RtsEngine {
       unit.suppression = 0;
       return;
     }
-    if (suppression <= 0) {
+    const currentSuppression = suppression as number;
+    if (currentSuppression <= 0) {
       // Neutral units spend most simulation steps at exactly zero pressure.
       // Avoid rewriting the same value for every unit on every substep.
-      if (suppression !== 0) unit.suppression = 0;
+      if (currentSuppression !== 0) unit.suppression = 0;
       return;
     }
     if (this.simTime - (unit.suppressionLastHitAt ?? -Infinity) <= 1.2) return;
-    unit.suppression = decaySuppression(suppression, dt);
+    unit.suppression = decaySuppression(currentSuppression, dt);
     if ((unit.suppression ?? 0) < 0.5) unit.suppression = 0;
   }
 
@@ -10546,13 +10547,14 @@ export class RtsEngine {
     // Full-morale and already-routed units cannot recover. Most living units
     // remain at 100 morale, so skip the recovery helper and avoid a redundant
     // source-field write on every simulation substep.
-    if (morale === 100 || unit.moraleRoutGoal) {
+    const currentMorale = morale as number;
+    if (currentMorale === 100 || unit.moraleRoutGoal) {
       if (unit.leadershipAuraSourceId !== undefined) unit.leadershipAuraSourceId = undefined;
       return;
     }
     if (
       !shouldRecoverUnitMorale(
-        morale,
+        currentMorale,
         unit.moraleLastHitAt,
         this.simTime,
         false,
@@ -10567,7 +10569,7 @@ export class RtsEngine {
     const isEngaged = unit.state === 'attacking' && !!unit.targetEntityId;
     const baseRecoveryRate = isEngaged ? 0.7 : unit.state === 'idle' ? 4.2 : 2.8;
     const recoveryRate = baseRecoveryRate + (leadership?.unitDef.leadershipAura?.moraleRecoveryPerSecond ?? 0);
-    unit.morale = Math.min(100, morale + recoveryRate * dt);
+    unit.morale = Math.min(100, currentMorale + recoveryRate * dt);
   }
 
   private cancelUnitAttackWindup(unit: UnitEntity): void {
