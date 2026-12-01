@@ -1625,7 +1625,8 @@ async function main() {
         telemetry.unitUpdateOtherAverageMs.toFixed(2) +
         ", collisions U/B/R " + telemetry.unitCollisionAverageMs.toFixed(2) + "/" +
         telemetry.buildingCollisionAverageMs.toFixed(2) + "/" + telemetry.resourceCollisionAverageMs.toFixed(2) +
-        ", visual " + telemetry.unitVisualSyncAverageMs.toFixed(2) + "), AI " + telemetry.aiDecisionAverageMs.toFixed(2) +
+        ", index " + telemetry.combatSpatialIndexAverageMs.toFixed(3) +
+        " ms, visual " + telemetry.unitVisualSyncAverageMs.toFixed(2) + "), AI " + telemetry.aiDecisionAverageMs.toFixed(2) +
         " ms, render " + telemetry.renderAverageMs.toFixed(2) + " ms, hitch " + telemetry.hitchMs.toFixed(2) + " ms, " +
         telemetry.drawCalls + " draws, wall validation P95 " + wallPlacement.p95Ms.toFixed(3) +
         " ms (" + wallPlacement.buildingCandidates + "/" + wallPlacement.totalBuildings + " building candidates, " +

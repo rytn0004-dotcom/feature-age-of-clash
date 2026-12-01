@@ -34,6 +34,7 @@ function makeSample(overrides: Partial<PerformanceSample> = {}): PerformanceSamp
     unitCollisionAverageMs: 1.3,
     buildingCollisionAverageMs: 0.6,
     resourceCollisionAverageMs: 0.4,
+    combatSpatialIndexAverageMs: 0.37,
     unitVisualSyncAverageMs: 1.5,
     simulationOtherAverageMs: 2,
     renderCallAverageMs: 3.7,
@@ -92,7 +93,7 @@ function makeSample(overrides: Partial<PerformanceSample> = {}): PerformanceSamp
 test('performance telemetry: exports stable columns and numeric samples', () => {
   const csv = formatPerformanceTelemetryCsv([makeSample()]);
   const [header, row] = csv.replace(/^\uFEFF/, '').split('\r\n');
-  assert.match(header, /^elapsedSeconds,wallTime,fps,frameAverageMs,frameP95Ms,maxHitchMs,simulationUpdateAverageMs,simulationUpdateMaxMs,unitUpdateAverageMs,unitUpdatePreparationAverageMs,unitUpdateLoopAverageMs,unitUpdateCleanupAverageMs,unitUpdateMaintenanceAverageMs,unitUpdateBehaviorAverageMs,unitUpdateBadgeAverageMs,unitUpdateOtherAverageMs,fieldSiegeAverageMs,unitCollisionAverageMs,buildingCollisionAverageMs,resourceCollisionAverageMs,unitVisualSyncAverageMs,simulationOtherAverageMs,renderCallAverageMs,renderCallMaxMs,/);
+  assert.match(header, /^elapsedSeconds,wallTime,fps,frameAverageMs,frameP95Ms,maxHitchMs,simulationUpdateAverageMs,simulationUpdateMaxMs,unitUpdateAverageMs,unitUpdatePreparationAverageMs,unitUpdateLoopAverageMs,unitUpdateCleanupAverageMs,unitUpdateMaintenanceAverageMs,unitUpdateBehaviorAverageMs,unitUpdateBadgeAverageMs,unitUpdateOtherAverageMs,fieldSiegeAverageMs,unitCollisionAverageMs,buildingCollisionAverageMs,resourceCollisionAverageMs,combatSpatialIndexAverageMs,unitVisualSyncAverageMs,simulationOtherAverageMs,renderCallAverageMs,renderCallMaxMs,/);
   assert.match(header, /aiAliveUnits,aiStalledUnits,aiPathRecoveryCount,aiMaxStuckSeconds/);
   assert.match(header, /aiDecisionCount,aiDecisionAccumulatorSeconds,aiDecisionTimingSamples,aiDecisionLastMs,aiDecisionAverageMs,aiDecisionMaxMs/);
   assert.ok(row.includes('59.8'));
@@ -102,6 +103,7 @@ test('performance telemetry: exports stable columns and numeric samples', () => 
   assert.ok(row.includes('17.4'));
   assert.ok(row.includes('2.2'));
   assert.ok(row.includes('1.3'));
+  assert.ok(row.includes('0.37'));
   assert.ok(row.includes('6.2'));
   assert.ok(row.includes('2.1'));
 });

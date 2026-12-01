@@ -23,6 +23,7 @@ function makeSample(overrides = {}) {
     unitCollisionAverageMs: 1,
     buildingCollisionAverageMs: 0.5,
     resourceCollisionAverageMs: 0.25,
+    combatSpatialIndexAverageMs: 1,
     unitVisualSyncAverageMs: 1.25,
     simulationOtherAverageMs: 3,
     renderCallAverageMs: 3,
@@ -99,6 +100,7 @@ test("battle stress report aggregates all F3 windows with bounded weighted stati
       unitCollisionAverageMs: 4,
       buildingCollisionAverageMs: 2,
       resourceCollisionAverageMs: 1,
+      combatSpatialIndexAverageMs: 4,
       unitVisualSyncAverageMs: 5,
       simulationOtherAverageMs: 3.6,
       renderCallAverageMs: 9,
@@ -137,6 +139,7 @@ test("battle stress report aggregates all F3 windows with bounded weighted stati
   assert.equal(report.unitCollisionAverageMs, 2.5);
   assert.equal(report.buildingCollisionAverageMs, 1.25);
   assert.equal(report.resourceCollisionAverageMs, 0.625);
+  assert.equal(report.combatSpatialIndexAverageMs, 2.5);
   assert.equal(report.unitVisualSyncAverageMs, 3.125);
   assert.equal(report.simulationOtherAverageMs, 3.3);
   assert.equal(report.renderAverageMs, 6);

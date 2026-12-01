@@ -83,6 +83,7 @@ export function aggregateBattleStressSamples(samples) {
     unitCollisionAverageMs: weightedAverage("unitCollisionAverageMs", frameWeights),
     buildingCollisionAverageMs: weightedAverage("buildingCollisionAverageMs", frameWeights),
     resourceCollisionAverageMs: weightedAverage("resourceCollisionAverageMs", frameWeights),
+    combatSpatialIndexAverageMs: weightedAverage("combatSpatialIndexAverageMs", frameWeights),
     unitVisualSyncAverageMs: weightedAverage("unitVisualSyncAverageMs", frameWeights),
     simulationOtherAverageMs: weightedAverage("simulationOtherAverageMs", frameWeights),
     renderAverageMs: weightedAverage("renderCallAverageMs", frameWeights),
