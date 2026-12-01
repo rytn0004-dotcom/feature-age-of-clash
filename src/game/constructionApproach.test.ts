@@ -666,8 +666,7 @@ test('construction approach spatial index reuses worker location records across 
   index.insert(first, 4, 4);
   index.insert(second, 20, 20);
   const locations = (index as any).locations as Map<typeof first, object>;
-  const firstLocation = locations.get(first);
-  const secondLocation = locations.get(second);
+  const previousLocations = new Set([locations.get(first), locations.get(second)]);
 
   index.beginRebuild();
   assert.equal(index.size, 0);
@@ -675,8 +674,11 @@ test('construction approach spatial index reuses worker location records across 
 
   index.insert(first, 4.5, 4.5);
   index.insert(second, 20.5, 20.5);
-  assert.equal(locations.get(first), firstLocation);
-  assert.equal(locations.get(second), secondLocation);
+  const firstRebuiltLocation = locations.get(first);
+  const secondRebuiltLocation = locations.get(second);
+  assert.ok(previousLocations.has(firstRebuiltLocation), 'the first rebuilt worker should reuse a pooled record');
+  assert.ok(previousLocations.has(secondRebuiltLocation), 'the second rebuilt worker should reuse a pooled record');
+  assert.notEqual(firstRebuiltLocation, secondRebuiltLocation, 'each worker must own a distinct location record');
   assert.equal(index.size, 2);
   assert.deepEqual(index.collect(4, 4, 2, []), [first]);
   assert.deepEqual(index.collect(20, 20, 2, []), [second]);
