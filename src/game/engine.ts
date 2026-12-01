@@ -14711,8 +14711,9 @@ export class RtsEngine {
     for (let projectileIndex = 0; projectileIndex < activeProjectiles.length; projectileIndex++) {
       const proj = activeProjectiles[projectileIndex];
       const targetUnit = unitsById.get(proj.targetEntityId);
-      const targetBldg = buildingsById.get(proj.targetEntityId);
-      const target = targetUnit || targetBldg;
+      // Unit targets dominate live volleys; avoid a second Map lookup unless
+      // the unit roster does not contain this target ID.
+      const target = targetUnit || buildingsById.get(proj.targetEntityId);
 
       if (!target || target.hp <= 0 || (target.type === 'unit' && (target as UnitEntity).garrisonedInBuildingId)) {
         this.releaseProjectileMesh(proj.id);
