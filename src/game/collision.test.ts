@@ -7,6 +7,7 @@ import {
   resolveUnitUnitCollisions,
   getUnitColliderRadius,
   getResourceColliderRadius,
+  sortCollisionEntriesByIndex,
   getUnitCollisionFirstDisplacementShare,
   extendMaximumBuildingCollisionRadius,
   createCollisionResolutionScratch,
@@ -84,6 +85,29 @@ function makeResource(
     subtype,
   } as ResourceNode;
 }
+
+test('collision candidate sorting preserves stable roster order for small and large batches', () => {
+  const smallOrder = [9, 1, 7, 0, 11, 3, 8, 2, 10, 4, 6, 5];
+  const smallEntries = smallOrder.map((index) => ({
+    item: { id: index },
+    index,
+    radius: 0.4,
+    key: index,
+    bucketIndex: 0,
+  }));
+  sortCollisionEntriesByIndex(smallEntries);
+  assert.deepEqual(smallEntries.map((entry) => entry.index), Array.from({ length: 12 }, (_, index) => index));
+
+  const largeEntries = Array.from({ length: 80 }, (_, index) => ({
+    item: { id: 79 - index },
+    index: 79 - index,
+    radius: 0.4,
+    key: index,
+    bucketIndex: 0,
+  }));
+  sortCollisionEntriesByIndex(largeEntries);
+  assert.deepEqual(largeEntries.map((entry) => entry.index), Array.from({ length: 80 }, (_, index) => index));
+});
 
 test('collision index: bucket slots remain valid after repeated cross-cell swap-removal', () => {
   const scratch = createCollisionResolutionScratch();

@@ -164,6 +164,32 @@ function compareCollisionEntriesByIndex<T>(
   return first.index - second.index;
 }
 
+/**
+ * Small broad-phase candidate lists are usually almost ordered by roster index:
+ * buckets are filled in roster order and only cross-cell moves disturb a few
+ * entries. Use in-place insertion sort for these batches; retain native sort
+ * for larger, less predictable lists.
+ */
+const COLLISION_INSERTION_SORT_LIMIT = 48;
+
+export function sortCollisionEntriesByIndex<T>(entries: CollisionEntry<T>[]): void {
+  if (entries.length < 2) return;
+  if (entries.length > COLLISION_INSERTION_SORT_LIMIT) {
+    entries.sort(compareCollisionEntriesByIndex);
+    return;
+  }
+
+  for (let index = 1; index < entries.length; index++) {
+    const current = entries[index];
+    let insertAt = index - 1;
+    while (insertAt >= 0 && entries[insertAt].index > current.index) {
+      entries[insertAt + 1] = entries[insertAt];
+      insertAt--;
+    }
+    entries[insertAt + 1] = current;
+  }
+}
+
 export interface CollisionIndex<T> {
   buckets: Map<CollisionBucketKey, CollisionEntry<T>[]>;
   entries: Array<CollisionEntry<T> | undefined>;
@@ -479,7 +505,7 @@ function nearbyCollisionEntries<T extends { x: number; z: number }>(
   }
   // Cell buckets are already ordered only when a single bucket is visited;
   // zero/one candidates are inherently ordered and need no native sort call.
-  if (found.length > 1) found.sort(compareCollisionEntriesByIndex);
+  sortCollisionEntriesByIndex(found);
   return found;
 }
 
