@@ -656,3 +656,53 @@ test('construction work-ring selection treats exact preferred spacing as clear',
   assert.equal(selected, 0, 'a reservation exactly at the preferred spacing must not receive an overlap penalty');
   assert.ok(Math.hypot(oppositeSlot.x - firstSlot.x, oppositeSlot.z - firstSlot.z) > 1.35);
 });
+
+
+test('construction approach spatial index reuses worker location records across full rebuilds', () => {
+  const index = new ConstructionApproachSpatialIndex<{ id: string; x: number; z: number }>();
+  const first = { id: 'worker-first', x: 4, z: 4 };
+  const second = { id: 'worker-second', x: 20, z: 20 };
+
+  index.insert(first, 4, 4);
+  index.insert(second, 20, 20);
+  const locations = (index as any).locations as Map<typeof first, object>;
+  const firstLocation = locations.get(first);
+  const secondLocation = locations.get(second);
+
+  index.beginRebuild();
+  assert.equal(index.size, 0);
+  assert.equal((index as any).reusableLocations.length, 2);
+
+  index.insert(first, 4.5, 4.5);
+  index.insert(second, 20.5, 20.5);
+  assert.equal(locations.get(first), firstLocation);
+  assert.equal(locations.get(second), secondLocation);
+  assert.equal(index.size, 2);
+  assert.deepEqual(index.collect(4, 4, 2, []), [first]);
+  assert.deepEqual(index.collect(20, 20, 2, []), [second]);
+});
+
+test('construction approach spatial index recycles location records on remove and cell changes', () => {
+  const index = new ConstructionApproachSpatialIndex<{ id: string; x: number; z: number }>();
+  const worker = { id: 'worker-moving', x: 1, z: 1 };
+
+  index.insert(worker, 1, 1);
+  const locations = (index as any).locations as Map<typeof worker, object>;
+  const location = locations.get(worker);
+
+  worker.x = 40;
+  worker.z = 40;
+  index.upsert(worker, 40, 40);
+  assert.equal(locations.get(worker), location, 'cross-cell movement should reuse the same location record');
+  assert.equal(index.size, 1);
+  assert.deepEqual(index.collect(1, 1, 2, []), []);
+  assert.deepEqual(index.collect(40, 40, 2, []), [worker]);
+
+  assert.equal(index.remove(worker), true);
+  assert.equal(index.size, 0);
+  assert.equal((index as any).reusableLocations.length, 1);
+  index.insert(worker, 41, 41);
+  assert.equal(locations.get(worker), location, 'remove/insert should recycle the released record');
+  assert.equal(index.size, 1);
+  assert.deepEqual(index.collect(41, 41, 2, []), [worker]);
+});

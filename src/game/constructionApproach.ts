@@ -534,10 +534,17 @@ const CONSTRUCTION_APPROACH_SPATIAL_CELL_SIZE = 8;
  * Per-simulation-step broad phase for occupied construction work points.
  * Entries are indexed at planned slots, not at the builder's current position.
  */
+interface ConstructionApproachSpatialLocation<T> {
+  key: number | string;
+  bucket: T[];
+  index: number;
+}
+
 export class ConstructionApproachSpatialIndex<T extends ConstructionApproachSpatialItem> {
   private readonly buckets = new Map<number | string, T[]>();
   private readonly reusableBuckets: T[][] = [];
-  private readonly locations = new Map<T, { key: number | string; bucket: T[]; index: number }>();
+  private readonly locations = new Map<T, ConstructionApproachSpatialLocation<T>>();
+  private readonly reusableLocations: ConstructionApproachSpatialLocation<T>[] = [];
   private _size = 0;
 
   public get size(): number {
@@ -550,6 +557,12 @@ export class ConstructionApproachSpatialIndex<T extends ConstructionApproachSpat
       this.reusableBuckets.push(bucket);
     }
     this.buckets.clear();
+    // Recycle per-worker location records along with their buckets. The same
+    // construction roster is rebuilt every simulation step, so allocating one
+    // { key, bucket, index } object per builder per step is unnecessary.
+    for (const location of this.locations.values()) {
+      this.reusableLocations.push(location);
+    }
     this.locations.clear();
     this._size = 0;
   }
@@ -580,7 +593,15 @@ export class ConstructionApproachSpatialIndex<T extends ConstructionApproachSpat
     }
     const index = bucket.length;
     bucket.push(item);
-    this.locations.set(item, { key, bucket, index });
+    const location = previous ?? this.reusableLocations.pop() ?? {
+      key,
+      bucket,
+      index,
+    };
+    location.key = key;
+    location.bucket = bucket;
+    location.index = index;
+    this.locations.set(item, location);
     if (!previous) this._size++;
     return true;
   }
@@ -589,13 +610,14 @@ export class ConstructionApproachSpatialIndex<T extends ConstructionApproachSpat
     const location = this.locations.get(item);
     if (!location) return false;
     this.removeFromBucket(item, location);
+    this.reusableLocations.push(location);
     this._size = Math.max(0, this._size - 1);
     return true;
   }
 
   private removeFromBucket(
     item: T,
-    location: { key: number | string; bucket: T[]; index: number },
+    location: ConstructionApproachSpatialLocation<T>,
   ): void {
     const lastIndex = location.bucket.length - 1;
     const lastItem = location.bucket[lastIndex];
