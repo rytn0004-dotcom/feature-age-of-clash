@@ -114,7 +114,10 @@ test('unit badge refresh cadence distributes the initial real-time refresh acros
 });
 
 test('unit badge refresh cadence repeats every 100ms of wall time without catch-up bursts', () => {
-  const state: { id: string; badgeRefreshNextAtMs?: number } = { id: 'badge-cadence-repeat' };
+  const state: { id: string; badgeRefreshNextAtMs?: number } = {
+    id: 'badge-cadence-repeat',
+    badgeRefreshNextAtMs: 100,
+  };
   assert.equal(consumeUnitBadgeRefreshCadence(state, 100), true);
   assert.equal(state.badgeRefreshNextAtMs, 200);
 
