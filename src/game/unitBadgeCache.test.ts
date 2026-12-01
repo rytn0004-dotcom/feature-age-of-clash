@@ -118,7 +118,7 @@ test('unit badge static presentation remains cached until unit or observer conte
 
 test('badge damage and action labels are coalesced while level changes remain urgent', () => {
   assert.equal(hasUrgentUnitBadgeChange(true, false), false,
-    'damage and ordinary action-text changes should wait for the normal 10 Hz cadence');
+    'damage and ordinary action-text changes should wait for the normal 5 Hz cadence');
   assert.equal(hasUrgentUnitBadgeChange(true, true), true,
     'level changes must refresh immediately');
   assert.equal(hasUrgentUnitBadgeChange(false, true), false,
@@ -130,7 +130,7 @@ test('unit badge refresh cadence distributes the initial real-time refresh acros
     id: 'badge-unit-' + index,
   }));
   const frameRefreshes = Array(5).fill(0) as number[];
-  const timestamps = [0, 25, 50, 75, 100];
+  const timestamps = [0, 50, 100, 150, 200];
   for (let frame = 0; frame < timestamps.length; frame++) {
     for (const state of states) {
       if (consumeUnitBadgeRefreshCadence(state, timestamps[frame])) frameRefreshes[frame]++;
@@ -144,27 +144,27 @@ test('unit badge refresh cadence distributes the initial real-time refresh acros
   );
 });
 
-test('unit badge refresh cadence repeats every 100ms of wall time without catch-up bursts', () => {
+test('unit badge refresh cadence repeats every 200ms of wall time without catch-up bursts', () => {
   const state: { id: string; badgeRefreshNextAtMs?: number } = {
     id: 'badge-cadence-repeat',
-    badgeRefreshNextAtMs: 100,
+    badgeRefreshNextAtMs: 200,
   };
-  assert.equal(consumeUnitBadgeRefreshCadence(state, 100), true);
-  assert.equal(state.badgeRefreshNextAtMs, 200);
-
-  assert.equal(consumeUnitBadgeRefreshCadence(state, 150), false);
-  assert.equal(consumeUnitBadgeRefreshCadence(state, 199.9), false);
   assert.equal(consumeUnitBadgeRefreshCadence(state, 200), true);
-  assert.equal(state.badgeRefreshNextAtMs, 300);
+  assert.equal(state.badgeRefreshNextAtMs, 400);
+
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 300), false);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 399.9), false);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 400), true);
+  assert.equal(state.badgeRefreshNextAtMs, 600);
   assert.equal(consumeUnitBadgeRefreshCadence(state, 900), true);
-  assert.equal(state.badgeRefreshNextAtMs, 1000);
+  assert.equal(state.badgeRefreshNextAtMs, 1100);
 });
 
 test('unit badge refresh cadence ignores invalid time and safely waits for a valid clock', () => {
-  const state = { id: 'badge-cadence-invalid', badgeRefreshNextAtMs: 100 };
+  const state = { id: 'badge-cadence-invalid', badgeRefreshNextAtMs: 200 };
   assert.equal(consumeUnitBadgeRefreshCadence(state, Number.NaN), false);
-  assert.equal(state.badgeRefreshNextAtMs, 100);
-  assert.equal(consumeUnitBadgeRefreshCadence(state, -1), false);
-  assert.equal(consumeUnitBadgeRefreshCadence(state, 100), true);
   assert.equal(state.badgeRefreshNextAtMs, 200);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, -1), false);
+  assert.equal(consumeUnitBadgeRefreshCadence(state, 200), true);
+  assert.equal(state.badgeRefreshNextAtMs, 400);
 });

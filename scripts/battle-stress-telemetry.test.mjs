@@ -13,11 +13,12 @@ function makeSample(overrides = {}) {
     simulationUpdateMaxMs: 9,
     unitUpdateAverageMs: 2,
     unitUpdatePreparationAverageMs: 0.5,
-    unitUpdateRosterAverageMs: 1.3,
+    unitUpdateLoopAverageMs: 2,
     unitUpdateCleanupAverageMs: 0.2,
     unitUpdateMaintenanceAverageMs: 0.6,
     unitUpdateBehaviorAverageMs: 0.9,
     unitUpdateBadgeAverageMs: 0.2,
+    unitUpdateOtherAverageMs: 0.3,
     fieldSiegeAverageMs: 0.1,
     unitCollisionAverageMs: 1,
     buildingCollisionAverageMs: 0.5,
@@ -88,11 +89,12 @@ test("battle stress report aggregates all F3 windows with bounded weighted stati
       simulationUpdateMaxMs: 30,
       unitUpdateAverageMs: 8,
       unitUpdatePreparationAverageMs: 1,
-      unitUpdateRosterAverageMs: 6.2,
+      unitUpdateLoopAverageMs: 7,
       unitUpdateCleanupAverageMs: 0.8,
       unitUpdateMaintenanceAverageMs: 1.4,
       unitUpdateBehaviorAverageMs: 4.8,
       unitUpdateBadgeAverageMs: 0.3,
+      unitUpdateOtherAverageMs: 0.5,
       fieldSiegeAverageMs: 0.4,
       unitCollisionAverageMs: 4,
       buildingCollisionAverageMs: 2,
@@ -125,11 +127,12 @@ test("battle stress report aggregates all F3 windows with bounded weighted stati
   assert.equal(report.simulationMaxMs, 30);
   assert.equal(report.unitUpdateAverageMs, 5);
   assert.equal(report.unitUpdatePreparationAverageMs, 0.75);
-  assert.equal(report.unitUpdateRosterAverageMs, 3.75);
+  assert.equal(report.unitUpdateLoopAverageMs, 4.5);
   assert.equal(report.unitUpdateCleanupAverageMs, 0.5);
   assert.equal(report.unitUpdateMaintenanceAverageMs, 1);
   assert.equal(report.unitUpdateBehaviorAverageMs, 2.85);
   assert.equal(report.unitUpdateBadgeAverageMs, 0.25);
+  assert.equal(report.unitUpdateOtherAverageMs, 0.4);
   assert.equal(report.fieldSiegeAverageMs, 0.25);
   assert.equal(report.unitCollisionAverageMs, 2.5);
   assert.equal(report.buildingCollisionAverageMs, 1.25);

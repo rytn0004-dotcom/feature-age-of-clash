@@ -89,7 +89,7 @@ export function getUnitRoleBadgeIcon(modelType: string, isSiege: boolean): strin
 
 /**
  * Level changes are urgent. Damage/health labels and ordinary action text are
- * sampled by the normal 10 Hz cadence; hit-flash and combat simulation remain
+ * sampled by the normal 5 Hz cadence; hit-flash and combat simulation remain
  * frame-driven, so presentation coalescing cannot delay damage application.
  */
 export function hasUrgentUnitBadgeChange(
@@ -104,8 +104,8 @@ export interface UnitBadgeRefreshState {
   badgeRefreshNextAtMs?: number;
 }
 
-/** Badge text/health are presentation data; refresh at 10 Hz of real time. */
-export const UNIT_BADGE_REFRESH_INTERVAL_MS = 100;
+/** Badge text/health are presentation data; refresh at 5 Hz of real time. */
+export const UNIT_BADGE_REFRESH_INTERVAL_MS = 200;
 
 function getInitialUnitBadgeRefreshDelayMs(unitId: string): number {
   let hash = 2166136261;
@@ -116,7 +116,7 @@ function getInitialUnitBadgeRefreshDelayMs(unitId: string): number {
 }
 
 /**
- * Spreads each unit's first badge refresh across a stable 100ms phase, then
+ * Spreads each unit's first badge refresh across a stable 200ms phase, then
  * schedules from monotonic wall time. Game speed cannot increase redraw work;
  * missed intervals coalesce into one refresh instead of a catch-up burst.
  */
