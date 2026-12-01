@@ -485,19 +485,19 @@ function moveCollisionEntry<T extends { x: number; z: number }>(
 
 function nearbyCollisionEntries<T extends { x: number; z: number }>(
   index: CollisionIndex<T>,
-  x: number,
-  z: number,
-  reach: number,
+  minCellX: number,
+  maxCellX: number,
+  minCellZ: number,
+  maxCellZ: number,
   output: CollisionEntry<T>[] = [],
 ): CollisionEntry<T>[] {
-  const minX = Math.floor((x - reach) / COLLISION_CELL_SIZE);
-  const maxX = Math.floor((x + reach) / COLLISION_CELL_SIZE);
-  const minZ = Math.floor((z - reach) / COLLISION_CELL_SIZE);
-  const maxZ = Math.floor((z + reach) / COLLISION_CELL_SIZE);
+  // Callers already calculate and cache this AABB to detect when a moved
+  // entity crosses a cell boundary. Reuse those exact bounds instead of doing
+  // four additional floor operations for every candidate refresh.
   const found = output;
   found.length = 0;
-  for (let cx = minX; cx <= maxX; cx++) {
-    for (let cz = minZ; cz <= maxZ; cz++) {
+  for (let cx = minCellX; cx <= maxCellX; cx++) {
+    for (let cz = minCellZ; cz <= maxCellZ; cz++) {
       const bucket = index.buckets.get(collisionCellKey(cx, cz));
       if (!bucket) continue;
       for (const entry of bucket) found.push(entry);
@@ -597,7 +597,7 @@ export function resolveUnitUnitCollisions(
           minCellZ !== cachedMinCellZ ||
           maxCellZ !== cachedMaxCellZ
         ) {
-          nearbyCollisionEntries(index, u1.x, u1.z, reach, candidates);
+          nearbyCollisionEntries(index, minCellX, maxCellX, minCellZ, maxCellZ, candidates);
           candidateCursor = 0;
           cachedMinCellX = minCellX;
           cachedMaxCellX = maxCellX;
@@ -700,7 +700,7 @@ export function resolveUnitBuildingCollisions(
           minCellZ !== cachedMinCellZ ||
           maxCellZ !== cachedMaxCellZ
         ) {
-          nearbyCollisionEntries(index, unit.x, unit.z, reach, candidates);
+          nearbyCollisionEntries(index, minCellX, maxCellX, minCellZ, maxCellZ, candidates);
           candidateCursor = 0;
           cachedMinCellX = minCellX;
           cachedMaxCellX = maxCellX;
@@ -781,7 +781,7 @@ export function resolveUnitResourceCollisions(
           minCellZ !== cachedMinCellZ ||
           maxCellZ !== cachedMaxCellZ
         ) {
-          nearbyCollisionEntries(index, unit.x, unit.z, reach, candidates);
+          nearbyCollisionEntries(index, minCellX, maxCellX, minCellZ, maxCellZ, candidates);
           candidateCursor = 0;
           cachedMinCellX = minCellX;
           cachedMaxCellX = maxCellX;
