@@ -946,6 +946,7 @@ async function main() {
       }
 
 
+            report.scenarios.push({ count, initial, seededBuffUnits, resourceLayouts, economyPanel, telemetry, combatEngagement, wallPlacement, wallInteraction, exceptionCount: exceptions.length });
       if (count === counts[counts.length - 1]) {
         const constructionSetup = await evaluate([
           "(() => {",
@@ -1019,6 +1020,7 @@ async function main() {
           "    wallIds.push(wall.id);",
           "  }",
           "  const workerIds = [];",
+          "  const workerById = new Map();",
           "  for (let index = 0; index < 200; index++) {",
           "    const column = index % wallCount;",
           "    const row = Math.floor(index / wallCount);",
@@ -1027,7 +1029,9 @@ async function main() {
           "    const mesh = e.unitMeshes.get(worker.id);",
           "    if (mesh) mesh.visible = false;",
           "    workerIds.push(worker.id);",
+          "    workerById.set(worker.id, worker);",
           "  }",
+          "  e.__constructionStressWorkerById = workerById;",
           "  const metrics = { indexRebuilds: 0, indexQueries: 0, reservationCandidateTotal: 0, maxCandidatesPerQuery: 0, retrySchedules: 0, approachIndexChanges: 0, pathRecoveryEvents: 0 };",
           "  e.__constructionStressMetrics = metrics;",
           "  const originalOccupiedQuery = e.getOccupiedConstructionApproachPoints.bind(e);",
@@ -1098,7 +1102,14 @@ async function main() {
             "  }",
             "  const workers = workerIds.map((id) => e.units.find((unit) => unit.id === id));",
             "  const missingWorkers = workerIds.filter((id, index) => !workers[index]);",
-            "  if (missingWorkers.length) return { error: 'Missing stress workers: ' + missingWorkers.slice(0, 6).join(', ') };",
+            "  if (missingWorkers.length) {",
+            "    const workerById = e.__constructionStressWorkerById;",
+            "    const diagnostics = missingWorkers.slice(0, 8).map((id) => {",
+            "      const unit = workerById?.get(id);",
+            "      return { id, retainedReference: !!unit, hp: unit?.hp, maxHp: unit?.maxHp, state: unit?.state, x: unit?.x, z: unit?.z, action: unit?.currentActionText };",
+            "    });",
+            "    return { error: 'Missing stress workers: ' + missingWorkers.slice(0, 6).join(', '), missingWorkerDiagnostics: diagnostics };",
+            "  }",
             "  for (let index = 0; index < workers.length; index++) {",
             "    const unit = workers[index];",
             "    const column = index % wallCount;",
@@ -1226,6 +1237,10 @@ async function main() {
             retryWorkerSeconds,
             finalIdleWorkers: current.idleWorkers,
             finalRetryingWorkers: current.retryingWorkers,
+            workerRosterCount: workers.length,
+            workerAliveCount: workers.filter((unit) => unit.hp > 0).length,
+            workerDeadCount: workers.filter((unit) => unit.hp <= 0).length,
+            workerBuildingCount: workers.filter((unit) => unit.state === 'building').length,
             renderer: "headless Chromium / SwiftShader",
           };
           report.constructionStress.push(stage);
