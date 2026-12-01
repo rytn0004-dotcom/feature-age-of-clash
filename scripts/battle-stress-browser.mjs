@@ -522,7 +522,7 @@ async function main() {
       // The first scenario measures long-range movement and path acquisition.
       // Reposition the same deterministic armies into a compact four-way front
       // to exercise real target locking, melee contact, ranged fire and collisions.
-      const combatSetup = await evaluate(\`
+      const combatSetup = await evaluate(`
         (() => {
           const e = window.__rtsEngine;
           if (!e || !Array.isArray(e.units) || !Array.isArray(e.participants)) return null;
@@ -620,16 +620,16 @@ async function main() {
             gameState: e.gameState,
           };
         })()
-      \`);
+      `);
       assert.ok(combatSetup && combatSetup.assignedAttackers >= count - 20, "Could not prepare the four-way combat engagement.");
       assert.equal(combatSetup.gameState, "playing");
 
       const combatCapture = await waitFor(
-        async () => evaluate(\`
+        async () => evaluate(`
           (() => {
             const e = window.__rtsEngine;
             const samples = Array.isArray(e?.performanceSamples) ? e.performanceSamples : [];
-            if (!e || samples.length < \${minCaptureSamples}) return null;
+            if (!e || samples.length < ${minCaptureSamples}) return null;
             const attackingUnits = samples.map((sample) => sample.aiAttackingUnits || 0);
             const projectileCounts = samples.map((sample) => sample.projectileCount || 0);
             const currentHp = e.units.reduce((total, unit) => total + (unit.hp > 0 ? unit.hp : 0), 0);
@@ -642,7 +642,7 @@ async function main() {
               currentHp,
             };
           })()
-        \`),
+        `),
         45000,
         count + "-unit live combat engagement",
       );
