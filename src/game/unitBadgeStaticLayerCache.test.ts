@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createUnitBadgeStaticLayerCache,
+  createUnitBadgeStaticLayerKey,
   getCachedUnitBadgeStaticLayer,
   UNIT_BADGE_STATIC_LAYER_CACHE_LIMIT,
 } from './unitBadgeStaticLayerCache';
@@ -58,4 +59,21 @@ test('zero-capacity badge cache disables retention without skipping layer creati
 test('invalid badge cache capacity falls back to the shared safe limit', () => {
   const cache = createUnitBadgeStaticLayerCache<object>(Number.NaN);
   assert.equal(cache.maxEntries, UNIT_BADGE_STATIC_LAYER_CACHE_LIMIT);
+});
+
+test('unit badge static-layer keys preserve all flags and arbitrary text without collisions', () => {
+  const base = createUnitBadgeStaticLayerKey(58, false, false, false, '⚔️', '騎士');
+  assert.equal(base, createUnitBadgeStaticLayerKey(58, false, false, false, '⚔️', '騎士'));
+  assert.notEqual(base, createUnitBadgeStaticLayerKey(80, false, false, false, '⚔️', '騎士'));
+  assert.notEqual(base, createUnitBadgeStaticLayerKey(58, true, false, false, '⚔️', '騎士'));
+  assert.notEqual(base, createUnitBadgeStaticLayerKey(58, false, true, false, '⚔️', '騎士'));
+  assert.notEqual(base, createUnitBadgeStaticLayerKey(58, false, false, true, '⚔️', '騎士'));
+  assert.notEqual(
+    createUnitBadgeStaticLayerKey(58, false, false, false, 'a:b', 'c'),
+    createUnitBadgeStaticLayerKey(58, false, false, false, 'a', 'b:c'),
+  );
+  assert.notEqual(
+    createUnitBadgeStaticLayerKey(58, false, false, false, '⚔️', 'A|B'),
+    createUnitBadgeStaticLayerKey(58, false, false, false, '⚔️', 'A'),
+  );
 });
