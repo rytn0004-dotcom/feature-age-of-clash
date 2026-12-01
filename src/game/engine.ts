@@ -710,6 +710,9 @@ export class RtsEngine {
   public humanPlayerId: string = 'player';
   public humanTeam: number = 1;
   public observedFactionId: FactionId = 'player';
+  /** Observer label context is constant across one unit update pass; resolve it once, not per attacker. */
+  private combatActionLabelObserverFactionId: FactionId = 'player';
+  private combatActionLabelObserverTeam = 1;
   public resourcesByFaction: Record<string, Resources> = {};
   private aiEconomyFlowByFaction = new Map<string, AiEconomyFlowState>();
   private aiWorkerRebalanceReadyAt = new Map<string, number>();
@@ -9471,6 +9474,9 @@ export class RtsEngine {
     let unitPhaseStartedAt = measureUnitPhases ? performance.now() : 0;
     this.rebuildCombatEntityLookups();
     this.rebuildResourceNodeLookup();
+    this.combatActionLabelObserverFactionId = this.getObservedFactionId();
+    this.combatActionLabelObserverTeam =
+      this.getParticipant(this.combatActionLabelObserverFactionId)?.team ?? this.humanTeam;
     this.wildlifeCarcassAssignmentRefreshAccumulator += Number.isFinite(dt) ? Math.max(0, dt) : 0;
     if (this.wildlifeCarcassAssignmentRefreshAccumulator >= WILDLIFE_CARCASS_ASSIGNMENT_REFRESH_SECONDS) {
       this.wildlifeCarcassAssignmentRefreshAccumulator %= WILDLIFE_CARCASS_ASSIGNMENT_REFRESH_SECONDS;
@@ -10704,8 +10710,8 @@ export class RtsEngine {
     const targetNameSource = target.type === 'unit'
       ? (target as UnitEntity).unitDef.name
       : (target as BuildingEntity).buildingDef.name;
-    const observedFactionId = this.getObservedFactionId();
-    const observedTeam = this.getParticipant(observedFactionId)?.team ?? this.humanTeam;
+    const observedFactionId = this.combatActionLabelObserverFactionId;
+    const observedTeam = this.combatActionLabelObserverTeam;
     const targetTeam = target.team ?? this.getParticipant(target.faction)?.team;
     const actionLabelCache = ((unit as any)._combatActionLabelCache ??= {}) as CombatActionLabelCache<UnitEntity | BuildingEntity>;
     if (!isCombatActionLabelCacheCurrent(
