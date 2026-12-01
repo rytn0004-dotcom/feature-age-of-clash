@@ -4,6 +4,19 @@ export const MOVEMENT_STALL_RECOVERY_SECONDS = 1.8;
 export const MOVEMENT_STALL_RECOVERY_COOLDOWN_SECONDS = 2.4;
 export const MAX_TRACKED_MOVEMENT_STALL_SECONDS = 60;
 
+/**
+ * Reduces a displacement vector to the only value the stall timer needs:
+ * below-threshold (0), at/above-threshold, or NaN for invalid coordinates.
+ * Squared comparison avoids a square root / hypot call in the unit movement loop.
+ */
+export function getMovementStallSampleDistance(deltaX: number, deltaZ: number): number {
+  if (!Number.isFinite(deltaX) || !Number.isFinite(deltaZ)) return Number.NaN;
+  const thresholdSquared = MOVEMENT_STALL_PROGRESS_DISTANCE * MOVEMENT_STALL_PROGRESS_DISTANCE;
+  return deltaX * deltaX + deltaZ * deltaZ >= thresholdSquared
+    ? MOVEMENT_STALL_PROGRESS_DISTANCE
+    : 0;
+}
+
 /** Accumulates only sustained low-displacement intervals while a unit has a pathing goal. */
 export function advanceMovementStallDuration(
   previousDuration: number | undefined,
