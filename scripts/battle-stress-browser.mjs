@@ -519,7 +519,151 @@ async function main() {
       assert.ok(telemetry.pixelRatio > 0, "Renderer pixel ratio must be positive.");
       assert.equal(exceptions.length, 0, "Uncaught browser exceptions: " + exceptions.join("; "));
 
-      const wallPlacement = await evaluate(`
+      // The first scenario measures long-range movement and path acquisition.
+      // Reposition the same deterministic armies into a compact four-way front
+      // to exercise real target locking, melee contact, ranged fire and collisions.
+      const combatSetup = await evaluate(\`
+        (() => {
+          const e = window.__rtsEngine;
+          if (!e || !Array.isArray(e.units) || !Array.isArray(e.participants)) return null;
+          const factions = e.participants.map((participant) => participant.id);
+          const armies = factions.map(() => []);
+          const factionIndex = new Map(factions.map((id, index) => [id, index]));
+          let baselineHp = 0;
+
+          for (const unit of e.units) {
+            if (
+              unit.hp <= 0 ||
+              unit.garrisonedInBuildingId ||
+              unit.unitDef.category === "worker" ||
+              unit.unitDef.isNaval
+            ) continue;
+            const index = factionIndex.get(unit.faction);
+            if (index === undefined) continue;
+            armies[index].push(unit);
+            baselineHp += unit.hp;
+          }
+
+          const assigned = [];
+          for (let faction = 0; faction < armies.length; faction++) {
+            const army = armies[faction];
+            const angle = faction * Math.PI * 0.5;
+            const centerX = Math.cos(angle) * 5.2;
+            const centerZ = Math.sin(angle) * 5.2;
+            const columns = Math.ceil(Math.sqrt(army.length));
+            const rows = Math.ceil(army.length / Math.max(1, columns));
+            for (let index = 0; index < army.length; index++) {
+              const row = Math.floor(index / columns);
+              const column = index % columns;
+              const rowWidth = Math.min(columns, army.length - row * columns);
+              const lateral = (column - (rowWidth - 1) * 0.5) * 0.55;
+              const depth = (row - (rows - 1) * 0.5) * 0.55;
+              const unit = army[index];
+              unit.x = centerX - Math.sin(angle) * lateral + Math.cos(angle) * depth;
+              unit.z = centerZ + Math.cos(angle) * lateral + Math.sin(angle) * depth;
+              if (unit.velocity) {
+                unit.velocity.x = 0;
+                unit.velocity.z = 0;
+              }
+            }
+          }
+
+          for (let faction = 0; faction < armies.length; faction++) {
+            for (const unit of armies[faction]) {
+              let nearest = null;
+              let nearestDistanceSquared = Infinity;
+              for (let enemyFaction = 0; enemyFaction < armies.length; enemyFaction++) {
+                if (enemyFaction === faction) continue;
+                for (const enemy of armies[enemyFaction]) {
+                  const dx = enemy.x - unit.x;
+                  const dz = enemy.z - unit.z;
+                  const distanceSquared = dx * dx + dz * dz;
+                  if (distanceSquared < nearestDistanceSquared) {
+                    nearest = enemy;
+                    nearestDistanceSquared = distanceSquared;
+                  }
+                }
+              }
+              if (!nearest) continue;
+              unit.targetEntityId = nearest.id;
+              unit.targetX = undefined;
+              unit.targetZ = undefined;
+              unit.targetResourceNodeId = undefined;
+              unit.targetBuildingId = undefined;
+              unit.attackMoveGoal = null;
+              unit.wallPatrolRoute = undefined;
+              unit.wallPatrolIndex = undefined;
+              unit.commandQueue = undefined;
+              unit.waypoints = undefined;
+              unit.pathGoal = undefined;
+              unit.pathCooldown = 0;
+              unit.attackCooldown = 0;
+              unit.attackWindupTargetId = undefined;
+              unit.attackWindupRemaining = undefined;
+              unit.attackRecoveryRemaining = undefined;
+              unit.state = "attacking";
+              unit.currentActionText = "⚔️ 實戰交鋒壓測";
+              assigned.push(unit.id);
+            }
+          }
+
+          e.rebuildCombatEntityLookups?.();
+          e.rebuildCombatSpatialIndex?.();
+          e.performanceSamples.length = 0;
+          e.performanceFrameCount = 0;
+          e.performanceFrameTimes.length = 0;
+          e.performanceWindowStart = performance.now();
+          return {
+            factionArmySizes: armies.map((army) => army.length),
+            assignedAttackers: assigned.length,
+            baselineHp,
+            gameState: e.gameState,
+          };
+        })()
+      \`);
+      assert.ok(combatSetup && combatSetup.assignedAttackers >= count - 20, "Could not prepare the four-way combat engagement.");
+      assert.equal(combatSetup.gameState, "playing");
+
+      const combatCapture = await waitFor(
+        async () => evaluate(\`
+          (() => {
+            const e = window.__rtsEngine;
+            const samples = Array.isArray(e?.performanceSamples) ? e.performanceSamples : [];
+            if (!e || samples.length < \${minCaptureSamples}) return null;
+            const attackingUnits = samples.map((sample) => sample.aiAttackingUnits || 0);
+            const projectileCounts = samples.map((sample) => sample.projectileCount || 0);
+            const currentHp = e.units.reduce((total, unit) => total + (unit.hp > 0 ? unit.hp : 0), 0);
+            return {
+              samples,
+              simulatedSeconds: e.stats.gameDuration,
+              gameState: e.gameState,
+              maxAttackingUnits: Math.max(0, ...attackingUnits),
+              maxProjectiles: Math.max(0, ...projectileCounts),
+              currentHp,
+            };
+          })()
+        \`),
+        45000,
+        count + "-unit live combat engagement",
+      );
+      const combatTelemetry = aggregateBattleStressSamples(combatCapture.samples);
+      const combatEngagement = {
+        factionArmySizes: combatSetup.factionArmySizes,
+        assignedAttackers: combatSetup.assignedAttackers,
+        simulatedSeconds: combatCapture.simulatedSeconds,
+        maxAttackingUnits: combatCapture.maxAttackingUnits,
+        maxProjectiles: combatCapture.maxProjectiles,
+        estimatedHpLost: Math.max(0, combatSetup.baselineHp - combatCapture.currentHp),
+        telemetry: combatTelemetry,
+      };
+      assert.equal(combatCapture.gameState, "playing", "Live combat left the playing state.");
+      assert.ok(combatEngagement.maxAttackingUnits > 0, "No attacking units were observed in the engagement capture.");
+      assert.ok(
+        combatEngagement.maxProjectiles > 0 || combatEngagement.estimatedHpLost > 0,
+        "Combat produced neither projectiles nor unit damage.",
+      );
+
+      const wallPlacement = await evaluate(\`
         (() => {
           const e = window.__rtsEngine;
           if (!e || typeof e.validateWallPlacementSection !== "function") return null;
@@ -1389,7 +1533,7 @@ async function main() {
 
       }
 
-      report.scenarios.push({ count, initial, seededBuffUnits, resourceLayouts, economyPanel, telemetry, wallPlacement, wallInteraction, exceptionCount: exceptions.length });
+      report.scenarios.push({ count, initial, seededBuffUnits, resourceLayouts, economyPanel, telemetry, combatEngagement, wallPlacement, wallInteraction, exceptionCount: exceptions.length });
       console.log("[browser-stress] " + count + " units: " +
         telemetry.fps.toFixed(1) + " FPS, avg " + telemetry.frameAverageMs.toFixed(2) + " ms, P95 " + telemetry.p95Ms.toFixed(2) +
         " ms, sim " + telemetry.simulationAverageMs.toFixed(2) + " ms (units " + telemetry.unitUpdateAverageMs.toFixed(2) +
