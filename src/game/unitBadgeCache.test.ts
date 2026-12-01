@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   consumeUnitBadgeRefreshCadence,
   hasUrgentUnitBadgeChange,
+  isUnitBadgePresentationCacheCurrent,
   getCachedUnitBadge,
   getCachedUnitBadgeByName,
   getUnitRoleBadgeIcon,
@@ -84,6 +85,36 @@ test('named unit badge lookup retries when a child is attached after initializat
   assert.equal(lookups, 2);
 });
 
+
+test('unit badge static presentation remains cached until unit or observer context changes', () => {
+  const unitDefinition = {};
+  const cache = {
+    unitDefinition,
+    factionId: 'blue',
+    observerFactionId: 'player',
+    observerTeam: 1,
+    humanPlayerId: 'player',
+    humanTeam: 1,
+    spectatorMode: false,
+    shortName: 'Knight',
+    icon: '🐎',
+    prefix: '',
+    hostile: false,
+  };
+
+  assert.equal(isUnitBadgePresentationCacheCurrent(
+    cache, unitDefinition, 'blue', 'player', 1, 'player', 1, false,
+  ), true);
+  assert.equal(isUnitBadgePresentationCacheCurrent(
+    cache, unitDefinition, 'blue', 'enemy', 2, 'player', 1, false,
+  ), false, 'changing the observed faction/team must invalidate hostile prefix state');
+  assert.equal(isUnitBadgePresentationCacheCurrent(
+    cache, {}, 'blue', 'player', 1, 'player', 1, false,
+  ), false, 'a transformed unit definition must invalidate the cached short name/icon');
+  assert.equal(isUnitBadgePresentationCacheCurrent(
+    cache, unitDefinition, 'blue', 'player', 1, 'player', 1, true,
+  ), false, 'switching spectator mode must invalidate the cached faction prefix');
+});
 
 test('badge damage and action labels are coalesced while level changes remain urgent', () => {
   assert.equal(hasUrgentUnitBadgeChange(true, false), false,

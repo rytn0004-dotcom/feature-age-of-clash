@@ -2,6 +2,41 @@ export interface UnitBadgeLookupCache<T> {
   unitBadge?: T | null;
 }
 
+export interface UnitBadgePresentationCache {
+  unitDefinition: object;
+  factionId: string;
+  observerFactionId: string;
+  observerTeam: number;
+  humanPlayerId: string;
+  humanTeam: number;
+  spectatorMode: boolean;
+  shortName: string;
+  icon: string;
+  prefix: string;
+  hostile: boolean;
+}
+
+/** Reuse static badge presentation until the unit or observer context changes. */
+export function isUnitBadgePresentationCacheCurrent(
+  cache: UnitBadgePresentationCache | undefined,
+  unitDefinition: object,
+  factionId: string,
+  observerFactionId: string,
+  observerTeam: number,
+  humanPlayerId: string,
+  humanTeam: number,
+  spectatorMode: boolean,
+): cache is UnitBadgePresentationCache {
+  return !!cache &&
+    cache.unitDefinition === unitDefinition &&
+    cache.factionId === factionId &&
+    cache.observerFactionId === observerFactionId &&
+    cache.observerTeam === observerTeam &&
+    cache.humanPlayerId === humanPlayerId &&
+    cache.humanTeam === humanTeam &&
+    cache.spectatorMode === spectatorMode;
+}
+
 /**
  * Unit badges are stable children of their unit mesh. Resolve the recursive
  * Object3D lookup once and reuse the reference; if a mesh has no badge yet,

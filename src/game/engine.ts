@@ -83,6 +83,8 @@ import {
   consumeUnitBadgeRefreshCadence,
   hasUrgentUnitBadgeChange,
   getCachedUnitBadgeByName,
+  isUnitBadgePresentationCacheCurrent,
+  type UnitBadgePresentationCache,
   getUnitRoleBadgeIcon,
   UNIT_BADGE_REFRESH_INTERVAL_MS,
   type UnitBadgeLookupCache,
@@ -9810,6 +9812,7 @@ export class RtsEngine {
       if (mesh) {
         const badgeCache = mesh.userData as UnitBadgeLookupCache<THREE.Sprite> & {
           overheadBadgesEnabled?: boolean;
+          unitBadgePresentation?: UnitBadgePresentationCache;
         };
         const badgesEnabled = this.showOverheadBadges;
         const previousBadgeVisibility = badgeCache.overheadBadgesEnabled;
@@ -9877,29 +9880,60 @@ export class RtsEngine {
                 (unit as any)._lastAttack = isUnderAttack;
                 (unit as any)._lastLvl = lvl;
 
-                const icon =
-                  unit.unitDefId === 'transport_boat'
-                    ? '🚢'
-                    : unit.unitDefId === 'war_galley'
-                    ? '⛵'
-                    : unit.unitDefId === 'greek_fire_siphon'
-                    ? '🔥'
-                    : unit.unitDefId === 'scout_rider'
-                    ? '🔭'
-                    : unit.unitDefId === 'anime_katana_shinigami'
-                    ? '🗡️'
-                    : unit.unitDefId === 'fantasy_paladin'
-                    ? '🛡️'
-                    : getUnitRoleBadgeIcon(unit.unitDef.visual.modelType, unit.unitDef.category === 'siege');
-                const hostile = this.isHostileToPlayer(unit);
-                const pName = this.getParticipant(unit.faction)?.name || '';
-                const prefix = this.isHumanControlled(unit.faction)
-                  ? ''
-                  : this.isSpectatorMode || hostile
-                  ? `${pName}·`
-                  : '友軍·';
+                const observerFactionId = this.combatActionLabelObserverFactionId;
+                const observerTeam = this.combatActionLabelObserverTeam;
+                let presentation = badgeCache.unitBadgePresentation;
+                if (!isUnitBadgePresentationCacheCurrent(
+                  presentation,
+                  unit.unitDef,
+                  unit.faction,
+                  observerFactionId,
+                  observerTeam,
+                  this.humanPlayerId,
+                  this.humanTeam,
+                  this.isSpectatorMode,
+                )) {
+                  const hostile = this.isHostileToPlayer(unit);
+                  const participantName = this.getParticipant(unit.faction)?.name || '';
+                  const prefix = this.isHumanControlled(unit.faction)
+                    ? ''
+                    : this.isSpectatorMode || hostile
+                    ? `${participantName}·`
+                    : '友軍·';
+                  const unitName = unit.unitDef.name;
+                  const firstSpace = unitName.indexOf(' ');
+                  const shortName = firstSpace < 0 ? unitName : unitName.slice(0, firstSpace);
+                  const icon =
+                    unit.unitDefId === 'transport_boat'
+                      ? '🚢'
+                      : unit.unitDefId === 'war_galley'
+                      ? '⛵'
+                      : unit.unitDefId === 'greek_fire_siphon'
+                      ? '🔥'
+                      : unit.unitDefId === 'scout_rider'
+                      ? '🔭'
+                      : unit.unitDefId === 'anime_katana_shinigami'
+                      ? '🗡️'
+                      : unit.unitDefId === 'fantasy_paladin'
+                      ? '🛡️'
+                      : getUnitRoleBadgeIcon(unit.unitDef.visual.modelType, unit.unitDef.category === 'siege');
+                  presentation = {
+                    unitDefinition: unit.unitDef,
+                    factionId: unit.faction,
+                    observerFactionId,
+                    observerTeam,
+                    humanPlayerId: this.humanPlayerId,
+                    humanTeam: this.humanTeam,
+                    spectatorMode: this.isSpectatorMode,
+                    shortName,
+                    icon,
+                    prefix,
+                    hostile,
+                  };
+                  badgeCache.unitBadgePresentation = presentation;
+                }
                 const lvlSuffix = xpEligible && lvl >= 2 ? ` ★Lv.${lvl}` : '';
-                const displayName = `${prefix}${unit.unitDef.name.split(' ')[0]}${lvlSuffix}`;
+                const displayName = `${presentation.prefix}${presentation.shortName}${lvlSuffix}`;
                 const actionText = isUnderAttack
                   ? '⚠️ 遭受攻擊!'
                   : unit.currentActionText || (unit.state === 'idle' ? '💤 待命中' : '');
@@ -9909,7 +9943,7 @@ export class RtsEngine {
                   icon,
                   isDamaged ? `${Math.ceil(Math.max(0, unit.hp))}/${unit.maxHp}` : '',
                   hpRatio,
-                  hostile,
+                  presentation.hostile,
                   false,
                   actionText,
                   isUnderAttack,
