@@ -8062,7 +8062,7 @@ export class RtsEngine {
     this.frameTimeoutController.schedule(poll, 5);
   }
 
-  private updateSimulation(dt: number, updateUnitBadges = true) {
+  private updateSimulation(dt: number, updateFramePresentation = true) {
     this.simTime += dt;
 
     // Purely ambient scene details do not need a full simulation-step refresh.
@@ -8129,7 +8129,7 @@ export class RtsEngine {
     // 2. Units simulation
     const measurePhases = this.performanceOverlayVisible;
     let phaseStartedAt = measurePhases ? performance.now() : 0;
-    this.updateUnits(dt, updateUnitBadges);
+    this.updateUnits(dt, updateFramePresentation);
     if (measurePhases) this.performanceCurrentSimulationPhases.unitUpdateMs += performance.now() - phaseStartedAt;
 
     phaseStartedAt = measurePhases ? performance.now() : 0;
@@ -8351,24 +8351,27 @@ export class RtsEngine {
     // 7. Check Victory / Defeat
     this.checkWinLossConditions();
 
-    // 8. Update Selection rings & throttled live HUD bars (research, training, skill cooldowns, clock)
-    this.updateSelectionVisuals();
-    const curSec = Math.floor(this.stats.gameDuration);
-    if (curSec !== this.lastTimerSec) {
-      this.lastTimerSec = curSec;
-      this.onResourcesChange?.(this.playerResources);
-    }
-    const nowMs = performance.now();
-    if (nowMs - this.lastHudSelectionSyncTime >= 200) {
-      const selBldg = this.selectedBuildingId ? this.getBuildingById(this.selectedBuildingId) : null;
-      const bldgBusy = !!(selBldg && (selBldg.queue.length > 0 || selBldg.activeTechId));
-      const unitBusy = this.selectedUnitIds.some((uid) => {
-        const u = this.getUnitById(uid);
-        return !!u && (u.abilityCooldown > 0 || (u.buffSpeedUntil && u.buffSpeedUntil > this.simTime));
-      });
-      if (bldgBusy || unitBusy) {
-        this.lastHudSelectionSyncTime = nowMs;
-        this.onSelectionChange?.();
+    // 8. Frame-bound selection/HUD presentation runs once after the final simulation substep.
+    // Victory checks and all gameplay state updates above still run on every substep.
+    if (updateFramePresentation) {
+      this.updateSelectionVisuals();
+      const curSec = Math.floor(this.stats.gameDuration);
+      if (curSec !== this.lastTimerSec) {
+        this.lastTimerSec = curSec;
+        this.onResourcesChange?.(this.playerResources);
+      }
+      const nowMs = performance.now();
+      if (nowMs - this.lastHudSelectionSyncTime >= 200) {
+        const selBldg = this.selectedBuildingId ? this.getBuildingById(this.selectedBuildingId) : null;
+        const bldgBusy = !!(selBldg && (selBldg.queue.length > 0 || selBldg.activeTechId));
+        const unitBusy = this.selectedUnitIds.some((uid) => {
+          const u = this.getUnitById(uid);
+          return !!u && (u.abilityCooldown > 0 || (u.buffSpeedUntil && u.buffSpeedUntil > this.simTime));
+        });
+        if (bldgBusy || unitBusy) {
+          this.lastHudSelectionSyncTime = nowMs;
+          this.onSelectionChange?.();
+        }
       }
     }
   }
