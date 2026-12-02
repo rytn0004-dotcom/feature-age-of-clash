@@ -43,7 +43,7 @@ import {
   getBombardCannonSplashDamage,
 } from './artilleryBalance';
 import { hasAmbientBuildingAnimation } from './ambientBuildingAnimation';
-import { advanceVisualUpdateCadence } from './visualUpdateCadence';
+import { advanceVisualUpdateCadence, isFinalSimulationSubstep } from './visualUpdateCadence';
 import {
   activateParticlePoolEntry,
   deactivateParticlePoolEntry,
@@ -7993,7 +7993,7 @@ export class RtsEngine {
         const { stepDt, steps } = computeSimulationSubsteps(rawDt, this.gameSpeed, this.isSoftwareGl);
         const simulationStartedAt = measureSimulation ? performance.now() : 0;
         for (let s = 0; s < steps; s++) {
-          this.updateSimulation(stepDt);
+          this.updateSimulation(stepDt, isFinalSimulationSubstep(s, steps));
           this.stats.gameDuration += stepDt;
         }
         if (measureSimulation) simulationUpdateMs = performance.now() - simulationStartedAt;
@@ -8062,7 +8062,7 @@ export class RtsEngine {
     this.frameTimeoutController.schedule(poll, 5);
   }
 
-  private updateSimulation(dt: number) {
+  private updateSimulation(dt: number, updateUnitBadges = true) {
     this.simTime += dt;
 
     // Purely ambient scene details do not need a full simulation-step refresh.
@@ -8129,7 +8129,7 @@ export class RtsEngine {
     // 2. Units simulation
     const measurePhases = this.performanceOverlayVisible;
     let phaseStartedAt = measurePhases ? performance.now() : 0;
-    this.updateUnits(dt);
+    this.updateUnits(dt, updateUnitBadges);
     if (measurePhases) this.performanceCurrentSimulationPhases.unitUpdateMs += performance.now() - phaseStartedAt;
 
     phaseStartedAt = measurePhases ? performance.now() : 0;
@@ -9500,7 +9500,7 @@ export class RtsEngine {
     this.wildlifeCarcassAssignmentsActive = hasHarvestableCarcassNodes;
   }
 
-  private updateUnits(dt: number) {
+  private updateUnits(dt: number, updateBadgePresentation = true) {
     const measureUnitPhases = this.performanceOverlayVisible;
     let unitPhaseStartedAt = measureUnitPhases ? performance.now() : 0;
     this.rebuildCombatEntityLookups();
@@ -9533,7 +9533,7 @@ export class RtsEngine {
     // Preserve the roster array and compact survivors in place only when casualties occur.
     // A reusable dead-ID set avoids copying the entire living roster just to prune references.
     const currentUnits = this.units;
-    const unitBadgeWallClockNow = performance.now();
+    const unitBadgeWallClockNow = updateBadgePresentation ? performance.now() : 0;
     const deadUnitIds = this.deadUnitIdsScratch;
     deadUnitIds.clear();
     let survivingUnitWriteIndex = 0;
@@ -9832,7 +9832,7 @@ export class RtsEngine {
       // Badge presentation is sampled at 5 Hz per unit, with stable phase offsets.
       // Damage/action/level events and the visibility toggle still force an immediate sync.
       const mesh = unitMesh;
-      if (mesh) {
+      if (updateBadgePresentation && mesh) {
         const badgeCache = mesh.userData as UnitBadgeLookupCache<THREE.Sprite> & {
           overheadBadgesEnabled?: boolean;
           unitBadgePresentation?: UnitBadgePresentationCache;

@@ -24,3 +24,12 @@ export function advanceVisualUpdateCadence(
   state.accumulatedSeconds = remainder;
   return accumulated;
 }
+
+
+/** Frame-bound visual work should run once, on the last simulation substep of a rendered frame. */
+export function isFinalSimulationSubstep(substepIndex: number, substepCount: number): boolean {
+  return Number.isInteger(substepIndex) &&
+    Number.isInteger(substepCount) &&
+    substepCount > 0 &&
+    substepIndex === substepCount - 1;
+}
