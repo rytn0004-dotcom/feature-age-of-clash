@@ -394,6 +394,55 @@ test('combat spatial index: cross-cell movement reuses the same location record 
   assert.deepEqual(queryCombatSpatialUnits(index, 33, 1, 0).map((unit) => unit.id), ['cross-cell']);
 });
 
+test('combat spatial index: stale location recovery preserves neighboring bucket indexes for later moves', () => {
+  const first = { id: 'stale-first', x: 1, z: 1, hp: 100 };
+  const second = { id: 'stale-second', x: 2, z: 1, hp: 100 };
+  const third = { id: 'stale-third', x: 3, z: 1, hp: 100 };
+  const firstBuilding = { id: 'stale-building-first', x: 1, z: 1, hp: 500 };
+  const secondBuilding = { id: 'stale-building-second', x: 2, z: 1, hp: 500 };
+  const thirdBuilding = { id: 'stale-building-third', x: 3, z: 1, hp: 500 };
+  const units = [first, second, third];
+  const buildings = [firstBuilding, secondBuilding, thirdBuilding];
+  const index = createCombatSpatialIndex(units, buildings, 16);
+  const oldUnitBucket = index.unitBuckets.get(0)!;
+  const oldBuildingBucket = index.buildingBuckets.get(0)!;
+  const firstLocation = index.unitLocations.get(first)!;
+  const secondLocation = index.unitLocations.get(second)!;
+  const thirdLocation = index.unitLocations.get(third)!;
+  const firstBuildingLocation = index.buildingLocations.get(firstBuilding)!;
+  const secondBuildingLocation = index.buildingLocations.get(secondBuilding)!;
+  const thirdBuildingLocation = index.buildingLocations.get(thirdBuilding)!;
+
+  // Simulate a stale slot from external index mutation. The defensive lookup
+  // must remove by swap-with-last and repair the neighbor's location record.
+  (firstLocation as { index: number }).index = 99;
+  (firstBuildingLocation as { index: number }).index = 99;
+  first.x = 33;
+  firstBuilding.x = 33;
+  rebuildCombatSpatialIndexInPlace(index, units, buildings);
+
+  assert.equal(oldUnitBucket.length, 2);
+  assert.equal(oldUnitBucket.includes(first), false);
+  assert.equal(oldUnitBucket[thirdLocation.index], third);
+  assert.equal(oldUnitBucket[secondLocation.index], second);
+  assert.equal(oldBuildingBucket.length, 2);
+  assert.equal(oldBuildingBucket.includes(firstBuilding), false);
+  assert.equal(oldBuildingBucket[thirdBuildingLocation.index], thirdBuilding);
+  assert.equal(oldBuildingBucket[secondBuildingLocation.index], secondBuilding);
+
+  // The next normal cross-cell removal should use the repaired O(1) location.
+  second.x = 49;
+  secondBuilding.x = 49;
+  rebuildCombatSpatialIndexInPlace(index, units, buildings);
+  assert.equal(oldUnitBucket.length, 1);
+  assert.equal(oldUnitBucket[thirdLocation.index], third);
+  assert.equal(oldBuildingBucket.length, 1);
+  assert.equal(oldBuildingBucket[thirdBuildingLocation.index], thirdBuilding);
+
+  assert.deepEqual(queryCombatSpatialUnits(index, 49, 1, 0).map((unit) => unit.id), ['stale-second']);
+  assert.deepEqual(queryCombatSpatialBuildings(index, 49, 1, 0).map((item) => item.id), ['stale-building-second']);
+});
+
 test('combat spatial index: inactive entities release and later reuse their location records', () => {
   const unit = { id: 'toggle-active', x: 1, z: 1, hp: 100 };
   const units = [unit];
