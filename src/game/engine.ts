@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { groupEntitiesByFaction, rebuildEntityIdIndex } from './entityLookup';
 import { activateNextUnitCommand, enqueueCommandsForUnits, enqueueUnitCommand, takeNextUnitCommand } from './commandQueue';
 import {
-  createUnitLodHighDetailSet,
+  updateUnitLodHighDetailSet,
   createUnitVisualLodSnapshot,
   updateUnitVisualLodSnapshot,
   getUnitAnimationUpdateIntervalSeconds,
@@ -7972,6 +7972,13 @@ export class RtsEngine {
       const now = performance.now();
       const rawDt = Math.max(0.001, (now - lastTime) / 1000);
       lastTime = now;
+      // Selection and inspection remain stable during this synchronous frame.
+      // Rebuild once here so high-speed multi-substep simulation and visual LOD share it.
+      updateUnitLodHighDetailSet(
+        this.unitAnimationHighDetailIds,
+        this.selectedUnitIds,
+        this.inspectedEntity?.type === 'unit' ? this.inspectedEntity.id : null,
+      );
       let simulationUpdateMs = 0;
       const measureSimulation = this.performanceOverlayVisible;
       if (measureSimulation) {
@@ -8158,10 +8165,6 @@ export class RtsEngine {
     // Only joint animation is cadence-limited; unit simulation, world positions, shadows, and markers
     // still synchronize on every simulation step.
     phaseStartedAt = measurePhases ? performance.now() : 0;
-    const animationHighDetailIds = this.unitAnimationHighDetailIds;
-    animationHighDetailIds.clear();
-    for (const selectedId of this.selectedUnitIds) animationHighDetailIds.add(selectedId);
-    if (this.inspectedEntity?.type === 'unit') animationHighDetailIds.add(this.inspectedEntity.id);
     for (const unit of this.units) {
       if (unit.hp <= 0) continue;
       const mesh = this.unitMeshes.get(unit.id);
@@ -8559,10 +8562,7 @@ export class RtsEngine {
     this.camera.updateMatrixWorld(true);
 
     if (updateUnits) {
-      const highDetailUnitIds = createUnitLodHighDetailSet(
-        this.selectedUnitIds,
-        this.inspectedEntity?.type === 'unit' ? this.inspectedEntity.id : null,
-      );
+      const highDetailUnitIds = this.unitAnimationHighDetailIds;
       const unitCameraChanged = updateResourceVisualLodCameraSnapshot(
         this.unitVisualLodCameraSnapshot,
         this.camera.position.x,
