@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createUnitLodHighDetailSet,
+  updateUnitLodHighDetailSet,
   getUnitAnimationUpdateIntervalSeconds,
   getUnitAnimationPhaseOffsetSeconds,
 } from './unitLodSelection';
@@ -16,6 +17,21 @@ test('unit LOD selection: combines selected and inspected units', () => {
   assert.equal(highDetailIds.has('unit-1'), true);
   assert.equal(highDetailIds.has('unit-2'), true);
   assert.equal(highDetailIds.has('unit-3'), true);
+});
+
+test('unit LOD selection: refreshes a caller-owned high-detail set without replacing it', () => {
+  const scratch = new Set(['stale-unit']);
+  const refreshed = updateUnitLodHighDetailSet(
+    scratch,
+    ['unit-1', 'unit-2', 'unit-1'],
+    'unit-3',
+  );
+
+  assert.equal(refreshed, scratch);
+  assert.deepEqual([...scratch], ['unit-1', 'unit-2', 'unit-3']);
+
+  updateUnitLodHighDetailSet(scratch, ['unit-2'], null);
+  assert.deepEqual([...scratch], ['unit-2']);
 });
 
 test('unit LOD selection: returns an empty set when nothing is selected or inspected', () => {
