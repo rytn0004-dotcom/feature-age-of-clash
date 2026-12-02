@@ -2,13 +2,23 @@
  * Build the set of units that must bypass distance-based visual LOD.
  * Called once per unit-LOD batch so the unit loop performs O(1) membership checks.
  */
+export function updateUnitLodHighDetailSet(
+  highDetailUnitIds: Set<string>,
+  selectedUnitIds: readonly string[],
+  inspectedUnitId: string | null,
+): Set<string> {
+  highDetailUnitIds.clear();
+  for (const unitId of selectedUnitIds) highDetailUnitIds.add(unitId);
+  if (inspectedUnitId !== null) highDetailUnitIds.add(inspectedUnitId);
+  return highDetailUnitIds;
+}
+
+/** Creates a standalone high-detail ID set for callers that do not own scratch storage. */
 export function createUnitLodHighDetailSet(
   selectedUnitIds: readonly string[],
   inspectedUnitId: string | null,
 ): ReadonlySet<string> {
-  const highDetailUnitIds = new Set(selectedUnitIds);
-  if (inspectedUnitId !== null) highDetailUnitIds.add(inspectedUnitId);
-  return highDetailUnitIds;
+  return updateUnitLodHighDetailSet(new Set<string>(), selectedUnitIds, inspectedUnitId);
 }
 
 /**
