@@ -275,9 +275,18 @@ function detachSpatialEntry<T extends CombatSpatialUnit | CombatSpatialBuilding>
       if (movedLocation) movedLocation.index = location.index;
     }
   } else {
-    // Defensive recovery for externally mutated/stale indexes.
+    // Defensive recovery for externally mutated/stale indexes. Keep the
+    // bucket's swap-remove invariant so the moved entity can still detach in O(1).
     const fallbackIndex = bucket.indexOf(entity);
-    if (fallbackIndex >= 0) bucket.splice(fallbackIndex, 1);
+    if (fallbackIndex >= 0) {
+      const lastEntity = bucket[lastIndex];
+      bucket.pop();
+      if (fallbackIndex < lastIndex) {
+        bucket[fallbackIndex] = lastEntity;
+        const movedLocation = locations.get(lastEntity);
+        if (movedLocation) movedLocation.index = fallbackIndex;
+      }
+    }
   }
   if (bucket.length === 0) {
     buckets.delete(location.key);
