@@ -8165,6 +8165,7 @@ export class RtsEngine {
     // Only joint animation is cadence-limited; unit simulation, world positions, shadows, and markers
     // still synchronize on every simulation step.
     phaseStartedAt = measurePhases ? performance.now() : 0;
+    const animationHighDetailIds = this.unitAnimationHighDetailIds;
     for (const unit of this.units) {
       if (unit.hp <= 0) continue;
       const mesh = this.unitMeshes.get(unit.id);
