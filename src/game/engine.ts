@@ -197,7 +197,7 @@ import {
   getTrainableUnitsForBuilding,
   getTrainingTimeMultiplier,
 } from './civilizations';
-import { evaluateMongolOvooPolicy, hasNearbyHostileUnit, isMongolRangedSupportUnit, shouldTrainMongolLancer, shouldTrainMongolShaman } from './mongolAi';
+import { evaluateMongolOvooPolicy, findNearbyMongolMine, hasNearbyHostileUnit, isMongolRangedSupportUnit, scanMongolOvooNearbyState, shouldTrainMongolLancer, shouldTrainMongolShaman } from './mongolAi';
 import {
   classifyAiFactionBuildings,
   classifyAiFactionUnits,
@@ -14579,11 +14579,7 @@ export class RtsEngine {
       } else if (bldg.buildingType === 'ovoo_relay') {
         bldg.ovooHornCooldown = Math.max(0, (bldg.ovooHornCooldown || 0) - dt);
         const resources = this.getResourcesForFaction(bldg.faction);
-        const nearbyMine = this.resourceNodes.find(
-          (node) => node.amount > 0 &&
-            (node.resourceType === 'gold' || node.resourceType === 'stone') &&
-            getDistance(bldg.x, bldg.z, node.x, node.z) <= 14
-        );
+        const nearbyMine = findNearbyMongolMine(this.resourceNodes, bldg, 14);
         if (bldg.ovooMode === 'sacred_extraction') {
           if (nearbyMine) {
             resources[nearbyMine.resourceType] += 0.75 * dt;
@@ -16029,22 +16025,16 @@ export class RtsEngine {
             (enemy) => this.isHostile(ovoo, enemy),
             18,
           );
-          const nearMine = this.resourceNodes.some((node) =>
-            node.amount > 0 && (node.resourceType === 'gold' || node.resourceType === 'stone') &&
-            getDistance(ovoo.x, ovoo.z, node.x, node.z) <= 14
+          const nearbyState = scanMongolOvooNearbyState(
+            ovoo,
+            this.resourceNodes,
+            aiBuildings,
+            aiArmy,
           );
-          const activeProduction = aiBuildings.some((building) => building.id !== ovoo.id &&
-            (building.queue.length > 0 || !!building.activeTechId) &&
-            getDistance(ovoo.x, ovoo.z, building.x, building.z) <= 16
-          );
-          const wounded = aiArmy.some((unit) => unit.hp > 0 && unit.hp < unit.maxHp * 0.85 &&
-            !unit.garrisonedInBuildingId &&
-            getDistance(ovoo.x, ovoo.z, unit.x, unit.z) <= 13.5
-          );
-          const nearbyFriendlyArmy = aiArmy.some((unit) =>
-            unit.hp > 0 && !unit.garrisonedInBuildingId &&
-            getDistance(ovoo.x, ovoo.z, unit.x, unit.z) <= 16
-          );
+          const nearMine = nearbyState.nearbyMine !== null;
+          const activeProduction = nearbyState.hasActiveProduction;
+          const wounded = nearbyState.hasWoundedArmy;
+          const nearbyFriendlyArmy = nearbyState.hasNearbyFriendlyArmy;
           const policy = evaluateMongolOvooPolicy({
             currentMode: ovoo.ovooMode ?? 'yam_relay',
             hasNearbyHostiles: nearEnemy,

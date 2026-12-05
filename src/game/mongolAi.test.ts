@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   evaluateMongolOvooPolicy,
+  findNearbyMongolMine,
   hasNearbyHostileUnit,
+  scanMongolOvooNearbyState,
   isMongolRangedSupportUnit,
   shouldTrainMongolLancer,
   shouldTrainMongolShaman,
@@ -135,4 +137,61 @@ test('Mongol AI maintains a small Steppe Lancer wing beside Keshik cavalry', () 
   assert.equal(shouldTrainMongolLancer(1, 3), true);
   assert.equal(shouldTrainMongolLancer(4, 10), false);
   assert.equal(shouldTrainMongolLancer(Number.NaN, 1), true);
+});
+
+
+test('Ovoo mine lookup keeps the first live gold or stone node within the inclusive radius', () => {
+  const nodes = [
+    { id: 'empty', x: 1, z: 0, amount: 0, resourceType: 'gold' },
+    { id: 'food', x: 1, z: 0, amount: 20, resourceType: 'food' },
+    { id: 'gold-edge', x: 14, z: 0, amount: 50, resourceType: 'gold' },
+    { id: 'stone-near', x: 0, z: 0, amount: 80, resourceType: 'stone' },
+  ];
+  assert.equal(findNearbyMongolMine(nodes, { x: 0, z: 0 }), nodes[2]);
+});
+
+test('Ovoo mine lookup rejects nodes outside the radius and invalid centers', () => {
+  const nodes = [{ id: 'gold', x: 14.01, z: 0, amount: 10, resourceType: 'gold' }];
+  assert.equal(findNearbyMongolMine(nodes, { x: 0, z: 0 }), null);
+  assert.equal(findNearbyMongolMine(nodes, { x: Number.NaN, z: 0 }), null);
+});
+
+test('Ovoo local-state scan combines production and nearby army checks without changing thresholds', () => {
+  const center = { id: 'ovoo', x: 0, z: 0 };
+  const nodes = [
+    { x: 30, z: 0, amount: 10, resourceType: 'gold' },
+    { x: 0, z: 14, amount: 10, resourceType: 'stone' },
+  ];
+  const buildings = [
+    { id: 'ovoo', x: 0, z: 0, queue: ['self-queue'] },
+    { id: 'idle', x: 1, z: 0, queue: [], activeTechId: null },
+    { id: 'active-at-edge', x: 16, z: 0, queue: [], activeTechId: 'tech-1' },
+  ];
+  const army = [
+    { hp: 0, maxHp: 100, x: 1, z: 0 },
+    { hp: 100, maxHp: 100, x: 1, z: 0, garrisonedInBuildingId: 'tower' },
+    { hp: 80, maxHp: 100, x: 13.5, z: 0 },
+    { hp: 100, maxHp: 100, x: 16, z: 0 },
+  ];
+  assert.deepEqual(scanMongolOvooNearbyState(center, nodes, buildings, army), {
+    nearbyMine: nodes[1],
+    hasActiveProduction: true,
+    hasWoundedArmy: true,
+    hasNearbyFriendlyArmy: true,
+  });
+});
+
+test('Ovoo local-state scan ignores production and army units outside their exact radii', () => {
+  const state = scanMongolOvooNearbyState(
+    { id: 'ovoo', x: 0, z: 0 },
+    [],
+    [{ id: 'active-far', x: 16.01, z: 0, queue: ['unit'] }],
+    [{ hp: 80, maxHp: 100, x: 13.51, z: 0 }],
+  );
+  assert.deepEqual(state, {
+    nearbyMine: null,
+    hasActiveProduction: false,
+    hasWoundedArmy: false,
+    hasNearbyFriendlyArmy: true,
+  });
 });

@@ -105,3 +105,124 @@ export function shouldTrainMongolLancer(currentLancerCount: number, currentKeshi
   const desiredLancers = Math.min(4, Math.floor((lancers + keshiks + 2) / 3));
   return lancers < desiredLancers;
 }
+
+
+export interface MongolNearbyMine {
+  x: number;
+  z: number;
+  amount: number;
+  resourceType: string;
+}
+
+export interface MongolOvooNearbyCenter {
+  id: string;
+  x: number;
+  z: number;
+}
+
+export interface MongolOvooNearbyProductionBuilding {
+  id: string;
+  x: number;
+  z: number;
+  queue: { length: number };
+  activeTechId?: string | null;
+}
+
+export interface MongolOvooNearbyArmyUnit extends MongolNearbyUnit {
+  maxHp: number;
+}
+
+export interface MongolOvooNearbyState<Node> {
+  nearbyMine: Node | null;
+  hasActiveProduction: boolean;
+  hasWoundedArmy: boolean;
+  hasNearbyFriendlyArmy: boolean;
+}
+
+/**
+ * Returns the first live gold/stone node within the Ovoo's radius. Source
+ * order is significant because extraction uses the first qualifying deposit.
+ */
+export function findNearbyMongolMine<Node extends MongolNearbyMine>(
+  nodes: readonly Node[],
+  center: { x: number; z: number },
+  radius = 14,
+): Node | null {
+  if (
+    !Number.isFinite(center.x) ||
+    !Number.isFinite(center.z) ||
+    Number.isNaN(radius) ||
+    radius < 0
+  ) return null;
+
+  for (const node of nodes) {
+    if (
+      !(node.amount > 0) ||
+      (node.resourceType !== 'gold' && node.resourceType !== 'stone')
+    ) continue;
+    const distance = Math.sqrt(
+      (node.x - center.x) * (node.x - center.x) +
+      (node.z - center.z) * (node.z - center.z),
+    );
+    if (distance <= radius) return node;
+  }
+  return null;
+}
+
+/**
+ * Gathers the nearby mine, production, wounded-army and friendly-army facts
+ * needed by an AI Ovoo decision. The two military-presence checks share one
+ * scan, rather than independently traversing the army for the same center.
+ */
+export function scanMongolOvooNearbyState<
+  Node extends MongolNearbyMine,
+  Building extends MongolOvooNearbyProductionBuilding,
+  Unit extends MongolOvooNearbyArmyUnit,
+>(
+  center: MongolOvooNearbyCenter,
+  nodes: readonly Node[],
+  buildings: readonly Building[],
+  army: readonly Unit[],
+): MongolOvooNearbyState<Node> {
+  const nearbyMine = findNearbyMongolMine(nodes, center, 14);
+
+  let hasActiveProduction = false;
+  for (const building of buildings) {
+    if (
+      building.id === center.id ||
+      !(building.queue.length > 0 || !!building.activeTechId)
+    ) continue;
+    const distance = Math.sqrt(
+      (building.x - center.x) * (building.x - center.x) +
+      (building.z - center.z) * (building.z - center.z),
+    );
+    if (distance <= 16) {
+      hasActiveProduction = true;
+      break;
+    }
+  }
+
+  let hasWoundedArmy = false;
+  let hasNearbyFriendlyArmy = false;
+  for (const unit of army) {
+    if (!(unit.hp > 0) || unit.garrisonedInBuildingId) continue;
+    const distance = Math.sqrt(
+      (unit.x - center.x) * (unit.x - center.x) +
+      (unit.z - center.z) * (unit.z - center.z),
+    );
+    if (!hasWoundedArmy && unit.hp < unit.maxHp * 0.85 && distance <= 13.5) {
+      hasWoundedArmy = true;
+    }
+    if (!hasNearbyFriendlyArmy && distance <= 16) {
+      hasNearbyFriendlyArmy = true;
+    }
+    if (hasWoundedArmy && hasNearbyFriendlyArmy) break;
+  }
+
+  return {
+    nearbyMine,
+    hasActiveProduction,
+    hasWoundedArmy,
+    hasNearbyFriendlyArmy,
+  };
+}
