@@ -868,13 +868,19 @@ function isActiveWildlifeHunter(unit: WildlifeInteractionUnit): boolean {
 export function getWildlifeInteractionQueryRadius(
   units: readonly WildlifeInteractionUnit[],
   detectRadius: number,
+  onUnitVisited?: (unit: WildlifeInteractionUnit) => void,
 ): number {
   if (!Number.isFinite(detectRadius) || detectRadius < 0) return 0;
   let radius = detectRadius;
   for (const unit of units) {
+    onUnitVisited?.(unit);
     if (!isActiveWildlifeHunter(unit)) continue;
     const range = unit.unitDef.stats.range || 1.5;
-    if (range === Number.POSITIVE_INFINITY) return Number.POSITIVE_INFINITY;
+    if (range === Number.POSITIVE_INFINITY) {
+      if (!onUnitVisited) return Number.POSITIVE_INFINITY;
+      radius = Number.POSITIVE_INFINITY;
+      continue;
+    }
     if (Number.isFinite(range)) {
       const reach = unit.unitDef.category === 'ranged'
         ? Math.max(4.8, range + 0.5)
@@ -883,6 +889,40 @@ export function getWildlifeInteractionQueryRadius(
     }
   }
   return radius;
+}
+
+/**
+ * Groups units deliberately gathering a living dangerous animal. The caller
+ * supplies its node predicate and pooled output arrays; insertion order follows
+ * the source unit roster so aggro tie-breaking remains deterministic.
+ */
+export function appendWildlifeAggroHunterCandidate<Unit extends WildlifeInteractionUnit>(
+  unit: Unit,
+  isDangerousTargetNode: (nodeId: string) => boolean,
+  candidatesByNode: Map<string, Unit[]>,
+  reusableCandidateArrays: Unit[][],
+): void {
+  const nodeId = unit.targetResourceNodeId;
+  if (
+    !nodeId ||
+    unit.state !== 'gathering' ||
+    !Number.isFinite(unit.hp) ||
+    unit.hp <= 0 ||
+    unit.garrisonedInBuildingId ||
+    unit.unitDef.isNaval ||
+    !unit.id ||
+    !Number.isFinite(unit.x) ||
+    !Number.isFinite(unit.z) ||
+    !isDangerousTargetNode(nodeId)
+  ) return;
+
+  let candidates = candidatesByNode.get(nodeId);
+  if (!candidates) {
+    candidates = reusableCandidateArrays.pop() ?? [];
+    candidates.length = 0;
+    candidatesByNode.set(nodeId, candidates);
+  }
+  candidates.push(unit);
 }
 
 export interface WildlifeHunterCooldown {
