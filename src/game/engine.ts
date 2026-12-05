@@ -387,12 +387,15 @@ import {
   getBuildingCollisionRadius,
   extendMaximumBuildingCollisionRadius,
   filterTerrainObstaclesToBounds,
+  createTerrainObstaclePointSpatialIndex,
+  getTerrainObstaclePointQueryCandidates,
   getResourceColliderRadius,
   getUnitColliderRadius,
   isPlacementLocationValid,
   isPointInTerrainObstacle,
   isWallChainPreviewObstructed,
   type TerrainObstacleQueryCandidates,
+  type TerrainObstaclePointSpatialIndex,
   resolveUnitBuildingCollisions,
   resolveUnitResourceCollisions,
   resolveUnitUnitCollisions,
@@ -683,6 +686,7 @@ export class RtsEngine {
     buildingCollisionMs: 0,
     resourceCollisionMs: 0,
     combatSpatialIndexMs: 0,
+    wildlifeUpdateMs: 0,
     unitVisualSyncMs: 0,
   };
   private performanceWindowSimulationPhases = {
@@ -698,6 +702,7 @@ export class RtsEngine {
     buildingCollisionMs: 0,
     resourceCollisionMs: 0,
     combatSpatialIndexMs: 0,
+    wildlifeUpdateMs: 0,
     unitVisualSyncMs: 0,
   };
   private performanceRenderCallTotalMs = 0;
@@ -833,6 +838,9 @@ export class RtsEngine {
   private wildlifeAggroHunterCandidatesByNode = new Map<string, UnitEntity[]>();
   private wildlifeAggroHunterCandidateArrayPool: UnitEntity[][] = [];
   private emptyWildlifeAggroHunterCandidates: UnitEntity[] = [];
+  /** Rebuilt only when the map layout changes; wildlife point checks reuse its cell buckets. */
+  private wildlifeTerrainObstacleIndexLayout: MapLayoutResult | null = null;
+  private wildlifeTerrainObstacleIndex: TerrainObstaclePointSpatialIndex | null = null;
   private wildlifeResourceRosterLength = -1;
   /** Wildlife health/motion defaults are sanitized once per resource-node object, never per step. */
   private initializedWildlifeNodes = new WeakSet<ResourceNode>();
@@ -7696,6 +7704,7 @@ export class RtsEngine {
       this.performanceCurrentSimulationPhases.buildingCollisionMs = 0;
       this.performanceCurrentSimulationPhases.resourceCollisionMs = 0;
       this.performanceCurrentSimulationPhases.combatSpatialIndexMs = 0;
+      this.performanceCurrentSimulationPhases.wildlifeUpdateMs = 0;
       this.performanceCurrentSimulationPhases.unitVisualSyncMs = 0;
       this.performanceWindowSimulationPhases.unitUpdateMs = 0;
       this.performanceWindowSimulationPhases.unitUpdatePreparationMs = 0;
@@ -7709,6 +7718,7 @@ export class RtsEngine {
       this.performanceWindowSimulationPhases.buildingCollisionMs = 0;
       this.performanceWindowSimulationPhases.resourceCollisionMs = 0;
       this.performanceWindowSimulationPhases.combatSpatialIndexMs = 0;
+      this.performanceWindowSimulationPhases.wildlifeUpdateMs = 0;
       this.performanceWindowSimulationPhases.unitVisualSyncMs = 0;
       this.performanceRenderCallTotalMs = 0;
       this.performanceRenderCallMaxMs = 0;
@@ -7750,6 +7760,7 @@ export class RtsEngine {
     windowPhases.buildingCollisionMs += currentPhases.buildingCollisionMs;
     windowPhases.resourceCollisionMs += currentPhases.resourceCollisionMs;
     windowPhases.combatSpatialIndexMs += currentPhases.combatSpatialIndexMs;
+    windowPhases.wildlifeUpdateMs += currentPhases.wildlifeUpdateMs;
     windowPhases.unitVisualSyncMs += currentPhases.unitVisualSyncMs;
     const elapsedMs = now - this.performanceWindowStart;
     if (elapsedMs < 500) return;
@@ -7775,6 +7786,7 @@ export class RtsEngine {
     const buildingCollisionAverageMs = windowPhases.buildingCollisionMs / sampleFrameCount;
     const resourceCollisionAverageMs = windowPhases.resourceCollisionMs / sampleFrameCount;
     const combatSpatialIndexAverageMs = windowPhases.combatSpatialIndexMs / sampleFrameCount;
+    const wildlifeUpdateAverageMs = windowPhases.wildlifeUpdateMs / sampleFrameCount;
     const unitVisualSyncAverageMs = windowPhases.unitVisualSyncMs / sampleFrameCount;
     const measuredPhaseAverageMs =
       unitUpdateAverageMs +
@@ -7783,6 +7795,7 @@ export class RtsEngine {
       buildingCollisionAverageMs +
       resourceCollisionAverageMs +
       combatSpatialIndexAverageMs +
+      wildlifeUpdateAverageMs +
       unitVisualSyncAverageMs;
     const simulationOtherAverageMs = Math.max(0, simulationUpdateAverageMs - measuredPhaseAverageMs);
     const activeParticles = this.activeParticlePoolIndices.length;
@@ -7832,6 +7845,7 @@ export class RtsEngine {
       buildingCollisionAverageMs,
       resourceCollisionAverageMs,
       combatSpatialIndexAverageMs,
+      wildlifeUpdateAverageMs,
       unitVisualSyncAverageMs,
       simulationOtherAverageMs,
       renderCallAverageMs,
@@ -7901,6 +7915,7 @@ export class RtsEngine {
       `Loop detail ms   Maint ${unitUpdateMaintenanceAverageMs.toFixed(2)} · AI/Move ${unitUpdateBehaviorAverageMs.toFixed(2)} · Badge ${unitUpdateBadgeAverageMs.toFixed(2)} · Other ${unitUpdateOtherAverageMs.toFixed(2)}`,
       `Collision ms     U ${unitCollisionAverageMs.toFixed(2)} · B ${buildingCollisionAverageMs.toFixed(2)} · R ${resourceCollisionAverageMs.toFixed(2)}`,
       `Combat index ms  ${combatSpatialIndexAverageMs.toFixed(3)}`,
+      `Wildlife ms      ${wildlifeUpdateAverageMs.toFixed(3)}`,
       `Visual/Other ms  ${unitVisualSyncAverageMs.toFixed(2)} / ${simulationOtherAverageMs.toFixed(2)}`,
       `Render call ms   ${renderCallAverageMs.toFixed(2)} avg / ${this.performanceRenderCallMaxMs.toFixed(2)} max`,
       `A* Searches      ${this.pathSearchTiming.sampleCount} total / ${this.pathSearchTiming.aiSampleCount} AI / ${this.pathSearchTiming.emptyPathCount} empty`,
@@ -7941,6 +7956,7 @@ export class RtsEngine {
     this.performanceWindowSimulationPhases.buildingCollisionMs = 0;
     this.performanceWindowSimulationPhases.resourceCollisionMs = 0;
     this.performanceWindowSimulationPhases.combatSpatialIndexMs = 0;
+    this.performanceWindowSimulationPhases.wildlifeUpdateMs = 0;
     this.performanceWindowSimulationPhases.unitVisualSyncMs = 0;
     this.performanceRenderCallTotalMs = 0;
     this.performanceRenderCallMaxMs = 0;
@@ -8005,6 +8021,7 @@ export class RtsEngine {
         this.performanceCurrentSimulationPhases.buildingCollisionMs = 0;
         this.performanceCurrentSimulationPhases.resourceCollisionMs = 0;
         this.performanceCurrentSimulationPhases.combatSpatialIndexMs = 0;
+        this.performanceCurrentSimulationPhases.wildlifeUpdateMs = 0;
         this.performanceCurrentSimulationPhases.unitVisualSyncMs = 0;
       }
       if (this.gameState === 'playing') {
@@ -8193,7 +8210,7 @@ export class RtsEngine {
         const dx = unit.x - this.cameraTarget.x;
         const dz = unit.z - this.cameraTarget.z;
         const forceHighDetail =
-          animationHighDetailIds.has(unit.id) ||
+          this.unitAnimationHighDetailIds.has(unit.id) ||
           unit.state === 'building' ||
           unit.state === 'assembling';
         const interval = getUnitAnimationUpdateIntervalSeconds(dx * dx + dz * dz, forceHighDetail);
@@ -8235,7 +8252,11 @@ export class RtsEngine {
     if (measurePhases) {
       this.performanceCurrentSimulationPhases.combatSpatialIndexMs += performance.now() - phaseStartedAt;
     }
+    phaseStartedAt = measurePhases ? performance.now() : 0;
     this.updateWildAnimals(dt);
+    if (measurePhases) {
+      this.performanceCurrentSimulationPhases.wildlifeUpdateMs += performance.now() - phaseStartedAt;
+    }
     this.updateContestedPoints(dt);
     this.updateStarRelic(dt);
 
@@ -13161,15 +13182,44 @@ export class RtsEngine {
       DETECT,
       collectWildlifeAggroCandidate,
     );
+    const wildlifeTerrainLayout = this.mapLayout;
+    if (wildlifeTerrainLayout) {
+      if (
+        this.wildlifeTerrainObstacleIndexLayout !== wildlifeTerrainLayout ||
+        !this.wildlifeTerrainObstacleIndex
+      ) {
+        this.wildlifeTerrainObstacleIndexLayout = wildlifeTerrainLayout;
+        this.wildlifeTerrainObstacleIndex = createTerrainObstaclePointSpatialIndex(
+          wildlifeTerrainLayout.waterRects,
+          wildlifeTerrainLayout.waterDiscs,
+          wildlifeTerrainLayout.cliffDiscs,
+          wildlifeTerrainLayout.bridges,
+        );
+      }
+    } else {
+      this.wildlifeTerrainObstacleIndexLayout = null;
+      this.wildlifeTerrainObstacleIndex = null;
+    }
+    const wildlifeTerrainObstacleIndex = this.wildlifeTerrainObstacleIndex;
     // Updated only when buildings are added, instead of rescanning every
     // building on every wildlife simulation slice.
     const maxBuildingCollisionRadius = this.maxBuildingCollisionRadius;
 
     const isAnimalBlocked = (cx: number, cz: number): boolean => {
       if (Math.abs(cx) > 91 || Math.abs(cz) > 91) return true;
-      if (this.mapLayout) {
-        if (isPointInTerrainObstacle(cx, cz, this.mapLayout.waterRects, this.mapLayout.waterDiscs, this.mapLayout.bridges)) return true;
-        for (const c of this.mapLayout.cliffDiscs) {
+      if (wildlifeTerrainLayout) {
+        const terrainCandidates = wildlifeTerrainObstacleIndex
+          ? getTerrainObstaclePointQueryCandidates(wildlifeTerrainObstacleIndex, cx, cz)
+          : null;
+        if (isPointInTerrainObstacle(
+          cx,
+          cz,
+          terrainCandidates?.rects ?? wildlifeTerrainLayout.waterRects,
+          terrainCandidates?.discs ?? wildlifeTerrainLayout.waterDiscs,
+          terrainCandidates?.bridges ?? wildlifeTerrainLayout.bridges,
+        )) return true;
+        const cliffCandidates = terrainCandidates?.cliffDiscs ?? wildlifeTerrainLayout.cliffDiscs;
+        for (const c of cliffCandidates) {
           const dx = cx - c.x;
           const dz = cz - c.z;
           const reach = c.radius + 0.75;
