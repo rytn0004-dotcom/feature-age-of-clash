@@ -2472,7 +2472,19 @@ export class RtsEngine {
       this.contestedPoints.push(point);
       const mesh = createContestedShrineMesh(cp.label, shrineType);
       mesh.position.set(cp.x, 0, cp.z);
-      mesh.userData = { ...mesh.userData, type: 'contested', id: cp.id };
+      mesh.userData = {
+        ...mesh.userData,
+        type: 'contested',
+        id: cp.id,
+        contestedVisualParts: {
+          banner: mesh.getObjectByName('shrineBanner') as THREE.Mesh | undefined,
+          crystal: mesh.getObjectByName('shrineCrystal') as THREE.Mesh | undefined,
+          ownerRing: mesh.getObjectByName('ownerRing') as THREE.Mesh | undefined,
+          captureRing: mesh.getObjectByName('captureRing') as THREE.Mesh | undefined,
+          contestedRing: mesh.getObjectByName('contestedRing') as THREE.Mesh | undefined,
+          badge: mesh.getObjectByName('shrineBadge') as THREE.Sprite | undefined,
+        },
+      };
       this.scene.add(mesh);
       this.contestedMeshes.set(cp.id, mesh);
     });
@@ -13961,13 +13973,21 @@ export class RtsEngine {
       const summary = getContestedShrineSummary(point, this.participants);
       const mesh = this.contestedMeshes.get(point.id);
       if (mesh) {
-        const banner = mesh.getObjectByName('shrineBanner') as THREE.Mesh | undefined;
+        const visualParts = mesh.userData.contestedVisualParts as {
+          banner?: THREE.Mesh;
+          crystal?: THREE.Mesh;
+          ownerRing?: THREE.Mesh;
+          captureRing?: THREE.Mesh;
+          contestedRing?: THREE.Mesh;
+          badge?: THREE.Sprite;
+        } | undefined;
+        const banner = visualParts?.banner;
         if (banner?.material && (banner.material as THREE.MeshStandardMaterial).color) {
           (banner.material as THREE.MeshStandardMaterial).color.setHex(summary.ownerColorHex);
           banner.rotation.y = -0.35 + Math.sin(this.simTime * 4.2) * 0.16;
         }
 
-        const crystal = mesh.getObjectByName('shrineCrystal') as THREE.Mesh | undefined;
+        const crystal = visualParts?.crystal;
         if (crystal) {
           crystal.rotation.y = this.simTime * (point.isContested ? 2.8 : 1.1);
           crystal.position.y = 2.82 + Math.sin(this.simTime * 2.4) * 0.08;
@@ -13985,14 +14005,14 @@ export class RtsEngine {
           }
         }
 
-        const ownerRing = mesh.getObjectByName('ownerRing') as THREE.Mesh | undefined;
+        const ownerRing = visualParts?.ownerRing;
         const ownerRingMat = ownerRing?.material as THREE.MeshBasicMaterial | undefined;
         if (ownerRingMat) {
           ownerRingMat.color.setHex(summary.ownerColorHex);
           ownerRingMat.opacity = summary.isNeutral ? 0.34 : point.siegeSupplyActive ? 0.85 : 0.68;
         }
 
-        const ring = mesh.getObjectByName('captureRing') as THREE.Mesh | undefined;
+        const ring = visualParts?.captureRing;
         const ringMat = ring?.material as THREE.MeshBasicMaterial | undefined;
         if (ringMat) {
           if (point.isContested) {
@@ -14012,7 +14032,7 @@ export class RtsEngine {
           }
         }
 
-        const contestedRing = mesh.getObjectByName('contestedRing') as THREE.Mesh | undefined;
+        const contestedRing = visualParts?.contestedRing;
         const contestedMat = contestedRing?.material as THREE.MeshBasicMaterial | undefined;
         if (contestedRing && contestedMat) {
           if (point.isContested || summary.statusKind === 'capturing') {
@@ -14029,7 +14049,7 @@ export class RtsEngine {
           }
         }
 
-        const badge = mesh.getObjectByName('shrineBadge') as THREE.Sprite | undefined;
+        const badge = visualParts?.badge;
         if (badge) {
           badge.visible = this.showOverheadBadges;
           const badgeSig = `${summary.ownerName}|${summary.statusKind}|${summary.progressPct}|${summary.blessingPct}|${point.isContested ? 1 : 0}`;
