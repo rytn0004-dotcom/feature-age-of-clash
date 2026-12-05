@@ -8300,6 +8300,10 @@ export class RtsEngine {
 
     // 3. Buildings simulation & Civ Building Auras
     this.updateBuildings(dt);
+    // Training/completion can change entity membership after updateUnits' initial
+    // lookup refresh. Publish the new roster order and ID maps before the
+    // post-movement spatial snapshot so same-step shrine and aura queries see it.
+    this.rebuildCombatEntityLookups();
     // Publish one post-movement, post-collision spatial snapshot for wildlife and AI.
     // The next frame's unit targeting reuses this same end-of-frame snapshot.
     phaseStartedAt = measurePhases ? performance.now() : 0;
