@@ -36,7 +36,6 @@ export interface AttackWindupCommitmentState {
   attackRange?: number;
 }
 
-/** Once a swing starts in range, distance is no longer a cancellation condition. */
 /** Primitive fast path for per-unit combat loops; avoids a temporary state object per attacker. */
 export function isUnitAttackCommitmentValid(
   attackerStillAttacking: boolean,
@@ -46,6 +45,7 @@ export function isUnitAttackCommitmentValid(
   return attackerStillAttacking && sameTarget && targetAlive;
 }
 
+/** Once a swing starts in range, distance is no longer a cancellation condition. */
 export function shouldContinueCommittedUnitAttack(
   state: AttackWindupCommitmentState,
 ): boolean {

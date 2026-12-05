@@ -163,7 +163,7 @@ test('attack windup can reuse a caller-owned result without retaining stale flag
 
   const first = advanceUnitAttackWindup(0.18, 0.1, true, scratch);
   assert.equal(first, scratch);
-  assert.equal(first.remainingSeconds, 0.08);
+  assert.ok(Math.abs(first.remainingSeconds - 0.08) < 1e-9);
   assert.equal(first.ready, false);
   assert.equal(first.cancelled, false);
 
