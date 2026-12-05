@@ -206,6 +206,7 @@ import {
   createAiFactionUnitRosterScratch,
 } from './aiFactionRoster';
 import { getStableAiObjectiveOffset, isSameAiObjectiveOrder } from './aiObjectivePosition';
+import { findNearestAiGoldResourceNode, findNearestAiHomeShrine } from './aiObjectiveSelection';
 import { getMongolKitingRetreatGoal } from './mongolCombatTactics';
 import {
   getDirectionalAttackModifier,
@@ -758,6 +759,9 @@ export class RtsEngine {
   /** Reusable combat-role and raid-target buffers for sequential AI planning passes. */
   private aiStrikeUnitScratch: UnitEntity[] = [];
   private aiRaiderUnitScratch: UnitEntity[] = [];
+  /** Reused AI cavalry retreat candidates and short objective squads. */
+  private aiDisengagingCavalryScratch: UnitEntity[] = [];
+  private aiObjectiveUnitScratch: UnitEntity[] = [];
   private aiRangedStrikeUnitScratch: UnitEntity[] = [];
   private aiRaidTargetAssignmentScratch = createRaidTargetAssignmentScratch<UnitEntity, UnitEntity>();
   private aiRaidTargetByUnitScratch = new Map<string, string>();
@@ -16118,12 +16122,18 @@ export class RtsEngine {
       if (underAttack === 1) {
         const aiShelters = getAiShelterCandidates();
         if (aiShelters.length > 0) {
-          const exposed = aiActiveWorkers.filter(
-            (w) =>
-              w.state !== 'building' &&
-              w.state !== 'garrisoning' &&
-              getDistance(anchorX, anchorZ, w.x, w.z) <= 22
-          ).slice(0, 5);
+          const exposed = this.aiObjectiveUnitScratch;
+          exposed.length = 0;
+          for (const worker of aiActiveWorkers) {
+            const distanceFromBase = getDistance(anchorX, anchorZ, worker.x, worker.z);
+            if (
+              worker.state === 'building' ||
+              worker.state === 'garrisoning' ||
+              !(distanceFromBase <= 22)
+            ) continue;
+            exposed.push(worker);
+            if (exposed.length >= 5) break;
+          }
           for (const ew of exposed) {
             const open = selectNearestGarrisonShelter(ew.x, ew.z, aiShelters);
             if (!open) break;
@@ -16185,51 +16195,49 @@ export class RtsEngine {
       // Cavalry operating away from the base also need a way to break contact.
       // Only evaluate already-wounded riders, then compare local combat numbers
       // so healthy scouts and evenly matched charges are not pulled out of battle.
-      const disengagingCavalry = aiArmy
-        .filter(
-          (unit) =>
-            unit.unitDef.category === 'cavalry' &&
-            unit.hp > 0 &&
-            !unit.garrisonedInBuildingId &&
-            unit.state !== 'garrisoning' &&
-            unit.hp / Math.max(1, unit.maxHp) <= (personality === 'defensive' ? 0.58 : 0.5)
-        )
-        .map((unit) => {
-          const nearbyUnits = queryCombatSpatialIndex(
-            this.combatSpatialIndex!,
-            unit.x,
-            unit.z,
-            11.5,
-            this.cavalryRetreatQueryScratch,
-          ).units;
-          const { nearbyEnemyCount, nearbyAllyCount } = countNearbyCombatForces(
-            nearbyUnits,
-            aiId,
-            (enemy) => this.isHostile({ faction: aiId, team: aiTeam }, enemy),
-          );
-          return {
-            unit,
-            shouldDisengage: shouldAiCavalryDisengage({
-              hp: unit.hp,
-              maxHp: unit.maxHp,
-              nearbyEnemyCount,
-              nearbyAllyCount,
-              personality,
-            }),
-          };
-        })
-        .filter((entry) => entry.shouldDisengage)
-        .sort(
-          (a, b) =>
-            a.unit.hp / Math.max(1, a.unit.maxHp) -
-            b.unit.hp / Math.max(1, b.unit.maxHp)
+      const disengagingCavalry = this.aiDisengagingCavalryScratch;
+      disengagingCavalry.length = 0;
+      const isHostileToAi = (enemy: UnitEntity) => this.isHostile(aiReference, enemy);
+      const cavalryRetreatThreshold = personality === 'defensive' ? 0.58 : 0.5;
+      for (const unit of aiArmy) {
+        if (
+          unit.unitDef.category !== 'cavalry' ||
+          unit.hp <= 0 ||
+          unit.garrisonedInBuildingId ||
+          unit.state === 'garrisoning' ||
+          !(unit.hp / Math.max(1, unit.maxHp) <= cavalryRetreatThreshold)
+        ) continue;
+
+        const nearbyUnits = queryCombatSpatialIndex(
+          this.combatSpatialIndex!,
+          unit.x,
+          unit.z,
+          11.5,
+          this.cavalryRetreatQueryScratch,
+        ).units;
+        const { nearbyEnemyCount, nearbyAllyCount } = countNearbyCombatForces(
+          nearbyUnits,
+          aiId,
+          isHostileToAi,
         );
+        if (shouldAiCavalryDisengage({
+          hp: unit.hp,
+          maxHp: unit.maxHp,
+          nearbyEnemyCount,
+          nearbyAllyCount,
+          personality,
+        })) disengagingCavalry.push(unit);
+      }
+      disengagingCavalry.sort(
+        (a, b) =>
+          a.hp / Math.max(1, a.maxHp) -
+          b.hp / Math.max(1, b.maxHp)
+      );
 
       if (disengagingCavalry.length > 0) {
         const fieldShelters = getAiShelterCandidates();
 
-        for (const entry of disengagingCavalry) {
-          const rider = entry.unit;
+        for (const rider of disengagingCavalry) {
           const shelter = selectNearestGarrisonShelter(rider.x, rider.z, fieldShelters);
           if (!shelter) continue;
           shelter.freeSlots--;
@@ -16258,57 +16266,61 @@ export class RtsEngine {
         const contestTimeGate = personality === 'hard' ? 30 : personality === 'easy' ? 100 : 45;
         const contestArmyMin = personality === 'hard' ? 2 : personality === 'easy' ? 4 : 2;
         if (aiArmy.length >= contestArmyMin && this.contestedPoints.length > 0 && this.stats.gameDuration > contestTimeGate) {
-          const targets = this.contestedPoints
-            .map((cp) => {
-              const mine = cp.ownerFaction === aiId;
-              const nearbyUnits = queryCombatSpatialIndex(
-                this.combatSpatialIndex!,
-                cp.x,
-                cp.z,
-                cp.radius + 8,
-                this.combatTargetQueryScratch,
-              ).units;
-              const threat = nearbyUnits.some(
-                (unit) =>
-                  unit.hp > 0 &&
-                  !unit.garrisonedInBuildingId &&
-                  this.isHostile(aiReference, unit),
-              );
-              let score = 0;
-              if (cp.ownerFaction === 'neutral') score = 65;
-              else if (!mine) score = 90 + (cp.siegeSupplyActive ? 15 : 0);
-              else if (mine && (threat || !cp.siegeSupplyActive)) score = 55;
-              else score = 8;
-              score += (1 - cp.captureProgress) * 12;
-              // Choose objectives that solve the AI's current strategic shortage.
-              if (cp.shrineType === 'harvest' && aiRes.food < 500) score += 24;
-              if (cp.shrineType === 'forge' && (aiRes.gold < 450 || aiRes.stone < 180)) score += 20;
-              if (cp.shrineType === 'war' && aiArmy.length >= 8) score += 14;
-              const distHome = getDistance(anchorX, anchorZ, cp.x, cp.z);
-              score += Math.max(0, 40 - distHome * 0.35);
-              return { cp, score, mine };
-            })
-            .filter((t) => t.score >= 40)
-            .sort((a, b) => b.score - a.score);
-
-          if (targets.length > 0) {
-            const focus = targets[0].cp;
-            const idleMil = aiArmy.filter(
-              (u) =>
-                u.unitDef.category !== 'siege' &&
-                (u.state === 'idle' ||
-                  (u.state === 'moving' && !u.attackMoveGoal && !u.targetEntityId) ||
-                  u.currentActionText === '奪取據點')
+          let focus: ContestedPoint | null = null;
+          let bestFocusScore = 40;
+          for (const cp of this.contestedPoints) {
+            const mine = cp.ownerFaction === aiId;
+            const nearbyUnits = queryCombatSpatialIndex(
+              this.combatSpatialIndex!,
+              cp.x,
+              cp.z,
+              cp.radius + 8,
+              this.combatTargetQueryScratch,
+            ).units;
+            const threat = nearbyUnits.some(
+              (unit) =>
+                unit.hp > 0 &&
+                !unit.garrisonedInBuildingId &&
+                this.isHostile(aiReference, unit),
             );
+            let score = 0;
+            if (cp.ownerFaction === 'neutral') score = 65;
+            else if (!mine) score = 90 + (cp.siegeSupplyActive ? 15 : 0);
+            else if (mine && (threat || !cp.siegeSupplyActive)) score = 55;
+            else score = 8;
+            score += (1 - cp.captureProgress) * 12;
+            // Choose objectives that solve the AI's current strategic shortage.
+            if (cp.shrineType === 'harvest' && aiRes.food < 500) score += 24;
+            if (cp.shrineType === 'forge' && (aiRes.gold < 450 || aiRes.stone < 180)) score += 20;
+            if (cp.shrineType === 'war' && aiArmy.length >= 8) score += 14;
+            const distHome = getDistance(anchorX, anchorZ, cp.x, cp.z);
+            score += Math.max(0, 40 - distHome * 0.35);
+            // Keep the first point on ties, matching stable descending sort order.
+            if (score >= 40 && (!focus || score > bestFocusScore)) {
+              focus = cp;
+              bestFocusScore = score;
+            }
+          }
+
+          if (focus) {
+            const idleMil = this.aiObjectiveUnitScratch;
+            idleMil.length = 0;
+            for (const unit of aiArmy) {
+              if (
+                unit.unitDef.category !== 'siege' &&
+                (unit.state === 'idle' ||
+                  (unit.state === 'moving' && !unit.attackMoveGoal && !unit.targetEntityId) ||
+                  unit.currentActionText === '奪取據點')
+              ) idleMil.push(unit);
+            }
             const want = Math.min(
               8,
               Math.max(3, Math.floor(aiArmy.length * (focus.ownerFaction === aiId ? 0.25 : 0.45)))
             );
-            const squad = (idleMil.length >= 2 ? idleMil : aiNonSiegeArmy).slice(
-              0,
-              want
-            );
-            for (const u of squad) {
+            const squad = idleMil.length >= 2 ? idleMil : aiNonSiegeArmy;
+            const squadCount = Math.min(want, squad.length);
+            for (let squadIndex = 0; squadIndex < squadCount; squadIndex++) {
+              const u = squad[squadIndex];
               if (u.state === 'attacking' || u.state === 'garrisoning') continue;
               if (isSameAiObjectiveOrder(u.currentActionText, u.attackMoveGoal, '奪取據點', focus)) continue;
               const offset = getStableAiObjectiveOffset(u.id, focus.id, 2.5);
@@ -16373,14 +16385,18 @@ export class RtsEngine {
             }
           }
           if (bestRaid && bestRaid.score >= 40) {
-            const raiders = aiArmy
-              .filter(
-                (u) =>
-                  u.unitDef.category !== 'siege' &&
-                  u.currentActionText !== '奪取據點' &&
-                  (u.state === 'idle' || u.state === 'moving')
-              )
-              .slice(0, Math.min(5, Math.max(2, Math.floor(aiArmy.length * 0.3))));
+            const raiders = this.aiObjectiveUnitScratch;
+            raiders.length = 0;
+            const maxRaiders = Math.min(5, Math.max(2, Math.floor(aiArmy.length * 0.3)));
+            for (const unit of aiArmy) {
+              if (
+                unit.unitDef.category === 'siege' ||
+                unit.currentActionText === '奪取據點' ||
+                (unit.state !== 'idle' && unit.state !== 'moving')
+              ) continue;
+              raiders.push(unit);
+              if (raiders.length >= maxRaiders) break;
+            }
             for (const u of raiders) {
               if (
                 u.targetEntityId === bestRaid.targetId &&
@@ -16401,24 +16417,32 @@ export class RtsEngine {
         }
 
         if (aiArmy.length >= 8 && !underAttack) {
-          const localGold = this.resourceNodes
-            .filter((n) => n.resourceType === 'gold' && n.amount > 0)
-            .map((n) => ({ n, d: getDistance(anchorX, anchorZ, n.x, n.z) }))
-            .filter((x) => x.d < 28)
-            .sort((a, b) => a.d - b.d)[0];
+          const localGold = findNearestAiGoldResourceNode(
+            this.resourceNodes,
+            anchorX,
+            anchorZ,
+            28,
+          );
           if (localGold) {
-            const pickets = aiArmy
-              .filter((u) => u.unitDef.category === 'melee' || u.unitDef.category === 'ranged')
-              .filter((u) => u.state === 'idle' || u.currentActionText === '礦區警戒')
-              .slice(0, 2);
+            const pickets = this.aiObjectiveUnitScratch;
+            pickets.length = 0;
+            for (const unit of aiArmy) {
+              if (
+                (unit.unitDef.category === 'melee' || unit.unitDef.category === 'ranged') &&
+                (unit.state === 'idle' || unit.currentActionText === '礦區警戒')
+              ) {
+                pickets.push(unit);
+                if (pickets.length >= 2) break;
+              }
+            }
             for (const u of pickets) {
               if (u.state === 'attacking' || u.state === 'garrisoning') continue;
-              if (isSameAiObjectiveOrder(u.currentActionText, u.attackMoveGoal, '礦區警戒', localGold.n)) continue;
-              if (getDistance(u.x, u.z, localGold.n.x, localGold.n.z) > 6) {
-                const offset = getStableAiObjectiveOffset(u.id, localGold.n.id, 1.5);
-                u.targetX = localGold.n.x + offset.x;
-                u.targetZ = localGold.n.z + offset.z;
-                u.attackMoveGoal = { x: localGold.n.x, z: localGold.n.z };
+              if (isSameAiObjectiveOrder(u.currentActionText, u.attackMoveGoal, '礦區警戒', localGold)) continue;
+              if (getDistance(u.x, u.z, localGold.x, localGold.z) > 6) {
+                const offset = getStableAiObjectiveOffset(u.id, localGold.id, 1.5);
+                u.targetX = localGold.x + offset.x;
+                u.targetZ = localGold.z + offset.z;
+                u.attackMoveGoal = { x: localGold.x, z: localGold.z };
                 u.targetEntityId = undefined;
                 u.state = 'moving';
                 u.currentActionText = '礦區警戒';
@@ -16427,20 +16451,24 @@ export class RtsEngine {
           }
         }
       } else if (participant.aiPersonality === 'defensive' && aiArmy.length >= 2) {
-        const homeShrine = this.contestedPoints
-          .map((cp) => ({ cp, d: getDistance(anchorX, anchorZ, cp.x, cp.z) }))
-          .filter((x) => x.cp.ownerFaction === 'neutral' || x.cp.ownerFaction === aiId)
-          .sort((a, b) => a.d - b.d)[0];
-        if (homeShrine && homeShrine.d < 45 && this.stats.gameDuration > 80) {
-          const squad = aiNonSiegeArmy.slice(0, 3);
-          for (const u of squad) {
+        const homeShrine = findNearestAiHomeShrine(
+          this.contestedPoints,
+          aiId,
+          anchorX,
+          anchorZ,
+          45,
+        );
+        if (homeShrine && this.stats.gameDuration > 80) {
+          const squadCount = Math.min(3, aiNonSiegeArmy.length);
+          for (let squadIndex = 0; squadIndex < squadCount; squadIndex++) {
+            const u = aiNonSiegeArmy[squadIndex];
             if (u.state !== 'idle' && u.currentActionText !== '奪取據點') continue;
             if (u.state === 'attacking' || u.state === 'garrisoning') continue;
-            if (isSameAiObjectiveOrder(u.currentActionText, u.attackMoveGoal, '奪取據點', homeShrine.cp)) continue;
-            const offset = getStableAiObjectiveOffset(u.id, homeShrine.cp.id, 2.5);
-            u.attackMoveGoal = { x: homeShrine.cp.x, z: homeShrine.cp.z };
-            u.targetX = homeShrine.cp.x + offset.x;
-            u.targetZ = homeShrine.cp.z + offset.z;
+            if (isSameAiObjectiveOrder(u.currentActionText, u.attackMoveGoal, '奪取據點', homeShrine)) continue;
+            const offset = getStableAiObjectiveOffset(u.id, homeShrine.id, 2.5);
+            u.attackMoveGoal = { x: homeShrine.x, z: homeShrine.z };
+            u.targetX = homeShrine.x + offset.x;
+            u.targetZ = homeShrine.z + offset.z;
             u.state = 'moving';
             u.currentActionText = '奪取據點';
           }
