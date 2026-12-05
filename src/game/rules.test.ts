@@ -2662,6 +2662,18 @@ test('contested shrines: evaluates opposing teams, retains persistent owner summ
   assert.equal(push.isTie, false);
   assert.equal(push.isContested, true);
 
+  // A spatial query can visit candidates in bucket order rather than roster order.
+  // Explicit original roster indices keep equal-weight faction winners deterministic.
+  const reorderedCandidates = evaluateContestedPresence([
+    { faction: 'player', team: 1, weight: 2, order: 5 },
+    { faction: 'enemy', team: 2, weight: 2, order: 1 },
+    { faction: 'ally', team: 2, weight: 1, order: 9 },
+  ]);
+  assert.equal(reorderedCandidates.leader, 'enemy');
+  assert.deepEqual(reorderedCandidates.activeFactions, ['enemy', 'player', 'ally']);
+  assert.equal(reorderedCandidates.isContested, true);
+  assert.equal(reorderedCandidates.isTie, false);
+
   // 3. Owned shrine with zero present units retains persistent owner color & name
   const ownedSummary = getContestedShrineSummary(
     {
