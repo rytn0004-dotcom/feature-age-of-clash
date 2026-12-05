@@ -8242,14 +8242,18 @@ export class RtsEngine {
     resolveUnitResourceCollisions(this.units, this.resourceNodes, this.collisionResolutionScratch);
     if (measurePhases) this.performanceCurrentSimulationPhases.resourceCollisionMs += performance.now() - phaseStartedAt;
 
-    // Unit decoration batches replace the per-unit contact-shadow and faction-ring draw calls.
-    this.unitDecorationInstanceCursor = 0;
-    this.unitRoleCrestInstanceCursor = 0;
-    this.unitRoleSiegeInstanceCursor = 0;
-    this.unitBuffRingInstanceCursor = 0;
-    // Sync mesh positions & drive distance-locked procedural limb kinematics AFTER collision resolution.
-    // Only joint animation is cadence-limited; unit simulation, world positions, shadows, and markers
-    // still synchronize on every simulation step.
+    // Instanced decoration buffers are consumed only by the renderer after all
+    // simulation substeps. Reset their cursors once, immediately before the final
+    // substep writes the latest post-collision transforms.
+    if (updateFramePresentation) {
+      this.unitDecorationInstanceCursor = 0;
+      this.unitRoleCrestInstanceCursor = 0;
+      this.unitRoleSiegeInstanceCursor = 0;
+      this.unitBuffRingInstanceCursor = 0;
+    }
+    // Sync unit roots and drive distance-locked procedural limb kinematics after
+    // every simulation step. Only frame-bound GPU instance buffers are deferred;
+    // combat, movement, root positions and immediate hit/swing animation stay live.
     phaseStartedAt = measurePhases ? performance.now() : 0;
     for (const unit of this.units) {
       if (unit.hp <= 0) continue;
@@ -8295,8 +8299,10 @@ export class RtsEngine {
           mesh.userData.unitAnimationAccumulator = accumulated;
         }
 
-        this.writeUnitDecorationInstances(mesh);
-        this.writeUnitRoleAndBuffInstances(mesh);
+        if (updateFramePresentation) {
+          this.writeUnitDecorationInstances(mesh);
+          this.writeUnitRoleAndBuffInstances(mesh);
+        }
       }
     }
     if (measurePhases) this.performanceCurrentSimulationPhases.unitVisualSyncMs += performance.now() - phaseStartedAt;
@@ -8353,7 +8359,9 @@ export class RtsEngine {
         this.writeUnitRoleAndBuffInstances(de.mesh);
       }
     }
-    this.finalizeUnitDecorationInstances();
+    if (updateFramePresentation) {
+      this.finalizeUnitDecorationInstances();
+    }
 
     for (let i = this.collapsingBuildings.length - 1; i >= 0; i--) {
       const cb = this.collapsingBuildings[i];
