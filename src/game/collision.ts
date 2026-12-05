@@ -224,24 +224,9 @@ export interface CollisionResolutionScratch {
 }
 
 /**
- * Collision resolution is synchronous, so a shared generation-mark buffer can
- * replace one short-lived Set per unit without changing pair visitation order.
+ * Every indexed entity occupies exactly one center cell. Candidate traversal
+ * visits each cell once, so a candidate cannot appear twice in one query.
  */
-let collisionVisitMarks = new Uint32Array(0);
-let collisionVisitToken = 0;
-
-function nextCollisionVisitToken(requiredLength: number): number {
-  if (collisionVisitMarks.length < requiredLength) {
-    collisionVisitMarks = new Uint32Array(requiredLength);
-  }
-  collisionVisitToken = (collisionVisitToken + 1) >>> 0;
-  if (collisionVisitToken === 0) {
-    collisionVisitMarks.fill(0);
-    collisionVisitToken = 1;
-  }
-  return collisionVisitToken;
-}
-
 const PACKED_COLLISION_KEY_RADIX = 2 ** 26;
 const PACKED_COLLISION_X_LIMIT = 2 ** 26;
 const PACKED_COLLISION_Z_LIMIT = 2 ** 25;
@@ -585,7 +570,6 @@ export function resolveUnitUnitCollisions(
     // state is unchanged throughout this synchronous pass, so resolve it once.
     const firstIsStationaryBuilder =
       first.stationaryBuilder ?? isStationaryConstructionBuilder(u1);
-    const visitToken = nextCollisionVisitToken(index.entries.length);
     const reach = first.radius + index.maxRadius;
     let cachedMinCellX = Number.NaN;
     let cachedMaxCellX = Number.NaN;
@@ -624,14 +608,13 @@ export function resolveUnitUnitCollisions(
       let next: CollisionEntry<UnitEntity> | undefined;
       while (candidateCursor < candidates.length) {
         const candidate = candidates[candidateCursor++];
-        if (candidate.index > i && collisionVisitMarks[candidate.index] !== visitToken) {
+        if (candidate.index > i) {
           next = candidate;
           break;
         }
       }
       if (!next) break;
 
-      collisionVisitMarks[next.index] = visitToken;
       // The spatial index contains only living, ungarrisoned units; health/garrison
       // cannot change during this synchronous collision pass, so no second check is needed.
       const u2 = next.item;
@@ -641,16 +624,6 @@ export function resolveUnitUnitCollisions(
       const distanceSquared = dx * dx + dz * dz;
       if (distanceSquared >= minDist * minDist) continue;
       const dist = Math.sqrt(distanceSquared);
-      let nx = dx;
-      let nz = dz;
-      if (dist > 0.0001) {
-        nx /= dist;
-        nz /= dist;
-      } else {
-        nx = (i % 2 === 0 ? 1 : -1) * 0.7071;
-        nz = 0.7071;
-      }
-      const push = (minDist - dist) * pushStrength;
       const secondIsStationaryBuilder =
         next.stationaryBuilder ?? isStationaryConstructionBuilder(u2);
       const firstDisplacementShare = firstIsStationaryBuilder
@@ -659,10 +632,26 @@ export function resolveUnitUnitCollisions(
       const secondDisplacementShare = 1 - firstDisplacementShare;
       const firstXBefore = u1.x;
       const firstZBefore = u1.z;
-      u1.x -= nx * push * firstDisplacementShare;
-      u1.z -= nz * push * firstDisplacementShare;
-      u2.x += nx * push * secondDisplacementShare;
-      u2.z += nz * push * secondDisplacementShare;
+      if (dist > 0.0001) {
+        // Apply the normalized overlap vector with one shared inverse-distance
+        // scale instead of normalizing X/Z separately for every collision pair.
+        const overlapScale = ((minDist - dist) * pushStrength) / dist;
+        const firstScale = overlapScale * firstDisplacementShare;
+        const secondScale = overlapScale * secondDisplacementShare;
+        u1.x -= dx * firstScale;
+        u1.z -= dz * firstScale;
+        u2.x += dx * secondScale;
+        u2.z += dz * secondScale;
+      } else {
+        // Deterministic direction for exact-center overlaps.
+        const directionX = (i % 2 === 0 ? 1 : -1) * 0.7071;
+        const directionZ = 0.7071;
+        const push = minDist * pushStrength;
+        u1.x -= directionX * push * firstDisplacementShare;
+        u1.z -= directionZ * push * firstDisplacementShare;
+        u2.x += directionX * push * secondDisplacementShare;
+        u2.z += directionZ * push * secondDisplacementShare;
+      }
       const firstChangedCell = moveCollisionEntry(index, first);
       const secondChangedCell = moveCollisionEntry(index, next);
       if (

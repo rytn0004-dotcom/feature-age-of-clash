@@ -11,6 +11,11 @@ import { advanceBuildingAgeEvolutionTransition } from './ambientBuildingAnimatio
 import { createBuildingAgeEvolutionKit, createBuildingFacadeKit, createBuildingHeritageKit, createCharacterFaceDetails, createCharacterHandDetails, createUnitSignatureKit, getUnitBodyProportionProfile } from './artDirection';
 import { getMongolBuildingModelProfile, type MongolBuildingModelProfile } from './mongolBuildingModelProfile';
 import { createUnitBadgeStaticLayerCache, createUnitBadgeStaticLayerKey, getCachedUnitBadgeStaticLayer } from './unitBadgeStaticLayerCache';
+import {
+  isBadgeSpritePresentationCacheCurrent,
+  updateBadgeSpritePresentationCache,
+  type BadgeSpritePresentationCache,
+} from './badgeSpritePresentationCache';
 
 export interface DeerAnimParts {
   bodyPivot: THREE.Group;
@@ -6558,6 +6563,22 @@ export function createBadgeSprite(
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(3.4, 1.05 * (canvas.height / 80), 1);
   sprite.name = 'badgeSprite';
+  sprite.userData.badgePresentationCache = updateBadgeSpritePresentationCache(
+    undefined,
+    texture,
+    canvas,
+    texture.version,
+    sprite.scale.y,
+    title,
+    icon,
+    valueText,
+    ratio,
+    isEnemy,
+    isResource,
+    actionText,
+    isUnderAttack,
+    showHealthBar,
+  );
   return sprite;
 }
 
@@ -6574,6 +6595,37 @@ export function updateBadgeSprite(
   showHealthBar = true
 ) {
   const currentTexture = sprite.material.map;
+  const desiredHeight = showHealthBar ? 80 : actionText ? 58 : 36;
+  const desiredScaleY = 1.05 * (desiredHeight / 80);
+  const badgeUserData = sprite.userData as {
+    badgePresentationCache?: BadgeSpritePresentationCache<THREE.Texture>;
+  };
+  const presentationCache = badgeUserData.badgePresentationCache;
+  if (
+    currentTexture &&
+    isBadgeSpritePresentationCacheCurrent(
+      presentationCache,
+      currentTexture,
+      currentTexture.image,
+      currentTexture.version,
+      desiredScaleY,
+      title,
+      icon,
+      valueText,
+      ratio,
+      isEnemy,
+      isResource,
+      actionText,
+      isUnderAttack,
+      showHealthBar,
+    )
+  ) {
+    // The canvas and texture are already current. Restore the intended badge
+    // height if an external layout change touched the sprite, without redrawing.
+    if (sprite.scale.y !== desiredScaleY) sprite.scale.y = desiredScaleY;
+    return;
+  }
+
   const reusableCanvas = currentTexture instanceof THREE.CanvasTexture &&
     currentTexture.image &&
     typeof (currentTexture.image as HTMLCanvasElement).getContext === 'function'
@@ -6592,18 +6644,37 @@ export function updateBadgeSprite(
     reusableCanvas,
   );
 
+  let updatedTexture: THREE.Texture;
   if (reusableCanvas && currentTexture instanceof THREE.CanvasTexture) {
     // Redraw the existing canvas-backed texture instead of allocating a new
     // canvas/texture and disposing the previous GPU resource on every badge change.
     currentTexture.needsUpdate = true;
+    updatedTexture = currentTexture;
   } else {
     if (currentTexture) currentTexture.dispose();
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     sprite.material.map = texture;
     sprite.material.needsUpdate = true;
+    updatedTexture = texture;
   }
-  sprite.scale.y = 1.05 * (canvas.height / 80);
+  sprite.scale.y = desiredScaleY;
+  badgeUserData.badgePresentationCache = updateBadgeSpritePresentationCache(
+    presentationCache,
+    updatedTexture,
+    updatedTexture.image,
+    updatedTexture.version,
+    desiredScaleY,
+    title,
+    icon,
+    valueText,
+    ratio,
+    isEnemy,
+    isResource,
+    actionText,
+    isUnderAttack,
+    showHealthBar,
+  );
 }
 
 // ----------------- RALLY POINT VISUAL (集結點) -----------------
