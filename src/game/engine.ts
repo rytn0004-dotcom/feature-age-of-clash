@@ -8351,7 +8351,9 @@ export class RtsEngine {
         this.scene.remove(de.mesh);
         disposeUnitVisualResources(de.mesh);
         this.dyingEffects.splice(i, 1);
-      } else {
+      } else if (updateFramePresentation) {
+        // Dying pose transforms advance every substep, but their instanced
+        // decoration buffers are consumed only once before the frame renders.
         this.writeUnitDecorationInstances(de.mesh);
         this.writeUnitRoleAndBuffInstances(de.mesh);
       }
