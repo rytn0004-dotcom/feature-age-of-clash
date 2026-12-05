@@ -160,12 +160,14 @@ export function consumeUnitBadgeRefreshCadence(
 
 
 /**
- * Distance-LOD-hidden badges are not sampled by the renderer. Keep their
- * refresh deadline pending until they become visible again; absent badges
- * still need their initial scheduled lookup/creation attempt.
+ * A resolved badge hidden by distance LOD does not need per-frame state checks
+ * or CanvasTexture redraws. Global visibility transitions bypass this skip so
+ * newly enabled badges still receive their immediate refresh.
  */
-export function shouldConsumeUnitBadgeRefreshCadence(
+export function shouldSkipUnitBadgePresentationRefresh(
+  hasCachedBadge: boolean,
   badgeVisible: boolean | undefined,
+  visibilityChanged: boolean,
 ): boolean {
-  return badgeVisible !== false;
+  return hasCachedBadge && badgeVisible === false && !visibilityChanged;
 }

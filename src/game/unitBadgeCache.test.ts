@@ -191,12 +191,14 @@ test('unit badge refresh cadence ignores invalid time and safely waits for a val
 });
 
 
-test('distance-LOD-hidden badges keep their refresh deadline pending until visible', async () => {
-  const { shouldConsumeUnitBadgeRefreshCadence } = await import('./unitBadgeCache');
-  assert.equal(shouldConsumeUnitBadgeRefreshCadence(undefined), true,
-    'a badge that has not been resolved yet must retain its initial lookup cadence');
-  assert.equal(shouldConsumeUnitBadgeRefreshCadence(true), true,
-    'visible badges continue to refresh on the existing cadence');
-  assert.equal(shouldConsumeUnitBadgeRefreshCadence(false), false,
-    'hidden badges must not spend their refresh deadline on an invisible CanvasTexture');
+test('distance-LOD-hidden resolved badges skip per-frame presentation work but visibility transitions bypass the skip', async () => {
+  const { shouldSkipUnitBadgePresentationRefresh } = await import('./unitBadgeCache');
+  assert.equal(shouldSkipUnitBadgePresentationRefresh(false, undefined, false), false,
+    'unresolved badges must still run the initial lookup cadence');
+  assert.equal(shouldSkipUnitBadgePresentationRefresh(true, true, false), false,
+    'visible badges keep the normal 5 Hz update path');
+  assert.equal(shouldSkipUnitBadgePresentationRefresh(true, false, false), true,
+    'hidden resolved badges can skip the entire presentation branch');
+  assert.equal(shouldSkipUnitBadgePresentationRefresh(true, false, true), false,
+    'a user visibility transition must refresh immediately');
 });
