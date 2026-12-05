@@ -328,6 +328,8 @@ import {
   canUnitHuntDangerousWildlife,
   shouldAiOrganizeWildlifeHunt,
   advanceStarRelicChannel,
+  selectNearestStarRelicWorker,
+  rebuildStarRelicAiWorkerRosterByFaction,
   pickStarRelicSite,
   resolveStarRelicDelivery,
   starRelicChannelComplete,
@@ -950,6 +952,9 @@ export class RtsEngine {
   private starRelicZ = 0;
   private starRelicChannel = 0;
   private starRelicCarrierId: string | null = null;
+  /** Local worker candidates and faction-first roster are reused while the relic is active. */
+  private starRelicWorkerQueryScratch: UnitEntity[] = [];
+  private starRelicAiWorkerByFactionScratch = new Map<FactionId, UnitEntity>();
   private starRelicMesh: THREE.Group | null = null;
   /** Faction id -> simTime when the star-oath buff expires */
   private starOathUntil: Record<string, number> = {};
@@ -2207,6 +2212,8 @@ export class RtsEngine {
     this.starRelicPhase = 'waiting';
     this.starRelicChannel = 0;
     this.starRelicCarrierId = null;
+    this.starRelicWorkerQueryScratch.length = 0;
+    this.starRelicAiWorkerByFactionScratch.clear();
     this.starOathUntil = {};
     if (this.starRelicMesh) {
       this.scene.remove(this.starRelicMesh);
@@ -13553,22 +13560,29 @@ export class RtsEngine {
     }
 
     if (this.starRelicPhase === 'ground') {
-      let best: { id: string; d: number } | null = null;
-      for (const u of this.units) {
-        if (u.hp <= 0 || u.garrisonedInBuildingId) continue;
-        if (u.unitDef.category !== 'worker' || u.unitDef.isNaval) continue;
-        const d = getDistance(u.x, u.z, this.starRelicX, this.starRelicZ);
-        if (d <= STAR_RELIC_PICKUP_RANGE && (!best || d < best.d)) {
-          best = { id: u.id, d };
-        }
-      }
+      const nearbyWorkers = this.combatSpatialIndex
+        ? queryCombatSpatialUnits(
+            this.combatSpatialIndex,
+            this.starRelicX,
+            this.starRelicZ,
+            STAR_RELIC_PICKUP_RANGE,
+            this.starRelicWorkerQueryScratch,
+          )
+        : this.units;
+      const bestWorker = selectNearestStarRelicWorker(
+        nearbyWorkers,
+        this.units,
+        this.starRelicX,
+        this.starRelicZ,
+        STAR_RELIC_PICKUP_RANGE,
+      );
 
-      this.starRelicChannel = advanceStarRelicChannel(this.starRelicChannel, !!best, dt);
-      if (best && starRelicChannelComplete(this.starRelicChannel)) {
+      this.starRelicChannel = advanceStarRelicChannel(this.starRelicChannel, !!bestWorker, dt);
+      if (bestWorker && starRelicChannelComplete(this.starRelicChannel)) {
         this.starRelicPhase = 'carried';
-        this.starRelicCarrierId = best.id;
+        this.starRelicCarrierId = bestWorker.id;
         this.starRelicChannel = 0;
-        const carrier = this.getUnitById(best.id);
+        const carrier = bestWorker;
         if (carrier) {
           carrier.currentActionText = '捧著星誓';
           this.addFloatingText(carrier.x, 2.2, carrier.z, '取得星誓', '#c4b5fd');
@@ -13577,17 +13591,13 @@ export class RtsEngine {
 
       // Send one available AI worker to investigate the relic.
       if (this.simTime % 4 < dt) {
+        const workersByFaction = rebuildStarRelicAiWorkerRosterByFaction(
+          this.units,
+          this.starRelicAiWorkerByFactionScratch,
+        );
         for (const p of this.participants) {
           if (p.controller !== 'ai' || p.aiPersonality === 'defensive') continue;
-          const worker = this.units.find(
-            (u) =>
-              u.faction === p.id &&
-              u.hp > 0 &&
-              u.unitDef.category === 'worker' &&
-              !u.unitDef.isNaval &&
-              !u.garrisonedInBuildingId &&
-              (u.state === 'idle' || u.currentActionText === '前往星誓')
-          );
+          const worker = workersByFaction.get(p.id);
           if (!worker) continue;
           if (getDistance(worker.x, worker.z, this.starRelicX, this.starRelicZ) <= STAR_RELIC_PICKUP_RANGE) {
             continue;
