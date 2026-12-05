@@ -937,7 +937,7 @@ export function createTerrainObstaclePointSpatialIndex(
           bucket = { rects: [], discs: [], bridges: [], cliffDiscs: [] };
           cells.set(key, bucket);
         }
-        (bucket[field] as Array<typeof obstacle>).push(obstacle);
+        (bucket[field] as unknown[]).push(obstacle);
       }
     }
   };
@@ -947,13 +947,23 @@ export function createTerrainObstaclePointSpatialIndex(
         !Number.isFinite(rect.x2) || !Number.isFinite(rect.z2)) continue;
     const halfWidth = rect.halfWidth ?? (rect.kind === 'water' ? 9.8 : 2.6);
     if (Number.isNaN(halfWidth) || halfWidth < 0) continue;
-    const padding = Number.isFinite(halfWidth) ? halfWidth : TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT * 2;
+    if (!Number.isFinite(halfWidth)) {
+      addToBounds(
+        'rects',
+        -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        rect,
+      );
+      continue;
+    }
     addToBounds(
       'rects',
-      Math.min(rect.x1, rect.x2) - padding,
-      Math.max(rect.x1, rect.x2) + padding,
-      Math.min(rect.z1, rect.z2) - padding,
-      Math.max(rect.z1, rect.z2) + padding,
+      Math.min(rect.x1, rect.x2) - halfWidth,
+      Math.max(rect.x1, rect.x2) + halfWidth,
+      Math.min(rect.z1, rect.z2) - halfWidth,
+      Math.max(rect.z1, rect.z2) + halfWidth,
       rect,
     );
   }
@@ -961,15 +971,36 @@ export function createTerrainObstaclePointSpatialIndex(
   for (const disc of discs) {
     if (!Number.isFinite(disc.x) || !Number.isFinite(disc.z) ||
         Number.isNaN(disc.radius) || disc.radius < 0) continue;
-    const padding = Number.isFinite(disc.radius) ? disc.radius : TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT * 2;
-    addToBounds('discs', disc.x - padding, disc.x + padding, disc.z - padding, disc.z + padding, disc);
+    if (!Number.isFinite(disc.radius)) {
+      addToBounds(
+        'discs',
+        -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        disc,
+      );
+      continue;
+    }
+    addToBounds('discs', disc.x - disc.radius, disc.x + disc.radius, disc.z - disc.radius, disc.z + disc.radius, disc);
   }
 
   for (const disc of cliffDiscs) {
     if (!Number.isFinite(disc.x) || !Number.isFinite(disc.z)) continue;
     const reach = disc.radius + 0.75;
     if (Number.isNaN(reach)) continue;
-    const padding = Number.isFinite(reach) ? Math.abs(reach) : TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT * 2;
+    if (!Number.isFinite(reach)) {
+      addToBounds(
+        'cliffDiscs',
+        -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        disc,
+      );
+      continue;
+    }
+    const padding = Math.abs(reach);
     addToBounds(
       'cliffDiscs',
       disc.x - padding,
@@ -984,21 +1015,31 @@ export function createTerrainObstaclePointSpatialIndex(
     if (
       !Number.isFinite(bridge.x) ||
       !Number.isFinite(bridge.z) ||
-      !Number.isFinite(bridge.halfWidth) ||
-      !Number.isFinite(bridge.halfLength) ||
+      Number.isNaN(bridge.halfWidth) ||
+      Number.isNaN(bridge.halfLength) ||
       !Number.isFinite(bridge.angle) ||
       bridge.halfWidth < 0 ||
       bridge.halfLength < 0
     ) continue;
     // The oriented bridge rectangle is fully enclosed by this bounding circle.
     const radius = Math.hypot(bridge.halfWidth, bridge.halfLength);
-    const padding = Number.isFinite(radius) ? radius : TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT * 2;
+    if (!Number.isFinite(radius)) {
+      addToBounds(
+        'bridges',
+        -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT,
+        bridge,
+      );
+      continue;
+    }
     addToBounds(
       'bridges',
-      bridge.x - padding,
-      bridge.x + padding,
-      bridge.z - padding,
-      bridge.z + padding,
+      bridge.x - radius,
+      bridge.x + radius,
+      bridge.z - radius,
+      bridge.z + radius,
       bridge,
     );
   }
