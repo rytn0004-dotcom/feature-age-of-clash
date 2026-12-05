@@ -181,6 +181,37 @@ test('combat aura query: reuses scratch, deduplicates units and preserves exact 
   assert.deepEqual(output, []);
 });
 
+test('combat aura query: keeps nearby garrisons when their host is only inside the broad-phase halo', () => {
+  const units = [
+    { id: 'outer-garrison', x: 2, z: 0, hp: 75, garrisonedInBuildingId: 'outer-tower' },
+  ];
+  const buildings = [
+    { id: 'outer-tower', x: 7, z: 0, hp: 500, garrisonedUnitIds: ['outer-garrison'] },
+  ];
+  const index = createCombatSpatialIndex(units, buildings, 4);
+  const unitById = new Map(units.map((unit) => [unit.id, unit]));
+  const output: typeof units = [];
+  const unitScratch: typeof units = [];
+  const buildingScratch: typeof buildings = [];
+  const included = new Set<string>();
+
+  const result = queryCombatAuraUnits(
+    index,
+    unitById,
+    0,
+    0,
+    4,
+    output,
+    unitScratch,
+    buildingScratch,
+    included,
+  );
+
+  assert.deepEqual(result.map((unit) => unit.id), ['outer-garrison']);
+  assert.deepEqual(unitScratch, [], 'garrisoned units must not leak into field-unit candidates');
+  assert.deepEqual(buildingScratch.map((building) => building.id), ['outer-tower']);
+});
+
 test('combat spatial index: queries exact circular neighbors across cell boundaries', () => {
   const units = [
     { id: 'center', x: 15.8, z: 0, hp: 100 },

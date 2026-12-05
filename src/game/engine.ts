@@ -13838,8 +13838,9 @@ export class RtsEngine {
         if (u.unitDef.category === 'worker') continue;
         if (u.unitDef.isNaval) continue;
         // Keep the original exact-distance predicate after broad-phase candidate selection.
-        const d = getDistance(u.x, u.z, point.x, point.z);
-        if (d > point.radius) continue;
+        // The indexed query already applies this exact circular range check.
+        // Keep the original fallback guard for matches without a spatial snapshot.
+        if (!this.combatSpatialIndex && getDistance(u.x, u.z, point.x, point.z) > point.radius) continue;
         // Siege engines count double (securing a shrine with artillery feels decisive)
         const weight = u.unitDef.category === 'siege' ? 2 : 1;
         const team = u.team ?? this.getParticipant(u.faction)?.team ?? 1;
@@ -14117,7 +14118,8 @@ export class RtsEngine {
           : this.units;
         for (const u of auraUnits) {
           if (u.faction !== point.ownerFaction || u.hp <= 0) continue;
-          if (getDistance(u.x, u.z, point.x, point.z) > point.radius + 5) continue;
+          // queryCombatAuraUnits already filters indexed results to this exact radius.
+          if (!this.combatSpatialIndex && getDistance(u.x, u.z, point.x, point.z) > point.radius + 5) continue;
           if (point.shrineType === 'harvest') {
             // Harvest shrines accelerate nearby logistics crews as well as protecting the area.
             if (u.unitDef.category === 'worker') {

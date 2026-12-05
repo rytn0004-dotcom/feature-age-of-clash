@@ -687,17 +687,55 @@ export function queryCombatAuraUnits<
     radius < 0
   ) return output;
 
+  // Keep the one-cell halo: the spatial snapshot can be one movement update
+  // behind a unit/host, and garrisoned entities inherit their host position.
   const broadRadius = radius + index.cellSize;
-  const candidates = queryCombatSpatialUnits(
-    index,
-    x,
-    z,
-    broadRadius,
-    unitCandidatesScratch,
-  );
   const radiusSquared = radius * radius;
+  const broadRadiusSquared = broadRadius * broadRadius;
 
-  for (const candidate of candidates) {
+  if (!Number.isFinite(broadRadius) || !Number.isFinite(broadRadiusSquared)) {
+    // Preserve the existing infinite-range fallback for extreme finite inputs.
+    queryCombatSpatialUnits(index, x, z, Infinity, unitCandidatesScratch);
+    queryCombatSpatialBuildings(index, x, z, Infinity, buildingCandidatesScratch);
+  } else {
+    // Units and possible garrison hosts share the same cell rectangle. Visiting
+    // both buckets together avoids two complete Map/cell traversals per shrine.
+    const minCellX = Math.floor((x - broadRadius) / index.cellSize);
+    const maxCellX = Math.floor((x + broadRadius) / index.cellSize);
+    const minCellZ = Math.floor((z - broadRadius) / index.cellSize);
+    const maxCellZ = Math.floor((z + broadRadius) / index.cellSize);
+
+    for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
+      for (let cellZ = minCellZ; cellZ <= maxCellZ; cellZ++) {
+        const key = spatialCellKey(cellX, cellZ);
+        const unitBucket = index.unitBuckets.get(key);
+        if (unitBucket) {
+          for (const unit of unitBucket) {
+            if (unit.hp <= 0 || unit.garrisonedInBuildingId) continue;
+            const dx = unit.x - x;
+            const dz = unit.z - z;
+            if (dx * dx + dz * dz <= broadRadiusSquared) {
+              unitCandidatesScratch.push(unit);
+            }
+          }
+        }
+
+        const buildingBucket = index.buildingBuckets.get(key);
+        if (buildingBucket) {
+          for (const building of buildingBucket) {
+            if (building.hp <= 0) continue;
+            const dx = building.x - x;
+            const dz = building.z - z;
+            if (dx * dx + dz * dz <= broadRadiusSquared) {
+              buildingCandidatesScratch.push(building);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (const candidate of unitCandidatesScratch) {
     appendCombatAuraUnitIfInRange(
       candidate,
       x,
@@ -726,14 +764,7 @@ export function queryCombatAuraUnits<
     }
   }
 
-  const nearbyBuildings = queryCombatSpatialBuildings(
-    index,
-    x,
-    z,
-    broadRadius,
-    buildingCandidatesScratch,
-  );
-  for (const host of nearbyBuildings) {
+  for (const host of buildingCandidatesScratch) {
     const garrisonIds = host.garrisonedUnitIds;
     if (!garrisonIds?.length) continue;
     for (const unitId of garrisonIds) {
