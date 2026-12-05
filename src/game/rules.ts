@@ -3925,10 +3925,12 @@ export function selectNearestStarRelicWorker<Unit extends StarRelicWorkerQueryUn
   let bestDistance = Number.POSITIVE_INFINITY;
   let bestRosterIndex = -1;
   for (const unit of candidates) {
-    if (!(unit.hp > 0) || unit.garrisonedInBuildingId) continue;
+    // Preserve the original ground-search comparison semantics, including
+    // rejecting non-finite distances while allowing only positive-distance checks.
+    if (unit.hp <= 0 || unit.garrisonedInBuildingId) continue;
     if (unit.unitDef.category !== 'worker' || unit.unitDef.isNaval) continue;
     const distance = Math.hypot(unit.x - x, unit.z - z);
-    if (distance > maxRange) continue;
+    if (!(distance <= maxRange)) continue;
 
     if (!best || distance < bestDistance) {
       best = unit;
