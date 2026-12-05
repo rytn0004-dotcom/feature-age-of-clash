@@ -28,7 +28,7 @@ import {
   advanceUnitAttackWindup,
   advanceUnitAttackRecovery,
   getUnitAttackTiming,
-  getUnitAttackRecoveryMovementMode,
+  getUnitAttackRecoveryMovementModeFromSquared,
   isBeyondUnitAttackRangeSquared,
   isUnitAttackCommitmentValid,
   type AttackWindupProgress,
@@ -10958,9 +10958,10 @@ export class RtsEngine {
     if (unit.unitDefId !== 'mongol_mangudai') {
       const recoveryRemaining = unit.attackRecoveryRemaining ?? 0;
       const recoveryMode = Number.isFinite(recoveryRemaining) && recoveryRemaining > 0
-        ? getUnitAttackRecoveryMovementMode(
+        ? getUnitAttackRecoveryMovementModeFromSquared(
             recoveryRemaining,
-            Math.max(0, Math.sqrt(distanceSquaredToTarget) - targetRadius),
+            distanceSquaredToTarget,
+            targetRadius,
             range,
             tacticalSlotNeedsReposition,
           )

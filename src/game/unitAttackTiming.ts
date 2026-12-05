@@ -127,3 +127,35 @@ export function advanceUnitAttackWindup(
   result.cancelled = false;
   return result;
 }
+
+
+/**
+ * Recovery-mode fast path for the combat loop. The previous expression was
+ * max(0, sqrt(distanceSquared) - targetRadius) > attackRange; for finite
+ * non-negative squared distances this is exactly distanceSquared >
+ * (targetRadius + attackRange)^2. Avoid the square root for every recovering
+ * attacker while retaining the existing invalid-input and negative-range
+ * behavior.
+ */
+export function getUnitAttackRecoveryMovementModeFromSquared(
+  remainingSeconds: number,
+  distanceSquared: number,
+  targetRadius: number,
+  attackRange: number,
+  tacticalRepositionNeeded = false,
+): UnitAttackRecoveryMovementMode {
+  if (!Number.isFinite(remainingSeconds) || remainingSeconds <= 0) return 'ready';
+  if (
+    !Number.isFinite(distanceSquared) ||
+    distanceSquared < 0 ||
+    !Number.isFinite(targetRadius) ||
+    !Number.isFinite(attackRange) ||
+    attackRange < 0
+  ) return 'hold';
+
+  const effectiveRange = targetRadius + attackRange;
+  const needsPursuit = effectiveRange < 0 ||
+    distanceSquared > effectiveRange * effectiveRange;
+  if (needsPursuit) return 'pursue';
+  return tacticalRepositionNeeded ? 'reposition' : 'hold';
+}

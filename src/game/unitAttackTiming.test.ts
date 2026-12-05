@@ -6,6 +6,7 @@ import {
   getUnitAttackTiming,
   isUnitAttackCommitmentValid,
   getUnitAttackRecoveryMovementMode,
+  getUnitAttackRecoveryMovementModeFromSquared,
   isBeyondUnitAttackRangeSquared,
   shouldContinueCommittedUnitAttack,
 } from './unitAttackTiming';
@@ -178,4 +179,57 @@ test('attack windup can reuse a caller-owned result without retaining stale flag
   assert.equal(cancelled.remainingSeconds, 0);
   assert.equal(cancelled.ready, false);
   assert.equal(cancelled.cancelled, true);
+});
+
+
+test('squared recovery mode is equivalent to the previous effective-distance rule', () => {
+  const distances = [0, 0.01, 0.16, 1, 2.25, 4, 9, 25, 100, 400];
+  const radii = [0, 0.32, 0.4, 0.58, 0.72, 1.5, 4.52];
+  const ranges = [0, 0.5, 1.8, 2.5, 4, 7, 12];
+  for (const distanceSquared of distances) {
+    for (const targetRadius of radii) {
+      for (const attackRange of ranges) {
+        for (const tactical of [false, true]) {
+          const previous = getUnitAttackRecoveryMovementMode(
+            0.18,
+            Math.max(0, Math.sqrt(distanceSquared) - targetRadius),
+            attackRange,
+            tactical,
+          );
+          const optimized = getUnitAttackRecoveryMovementModeFromSquared(
+            0.18,
+            distanceSquared,
+            targetRadius,
+            attackRange,
+            tactical,
+          );
+          assert.equal(optimized, previous,
+            'squared recovery must preserve the legacy result at every range boundary');
+        }
+      }
+    }
+  }
+});
+
+test('squared recovery mode preserves hold behavior for invalid distances and ranges', () => {
+  const invalidCases = [
+    [Number.NaN, 0.4, 1.8],
+    [Number.POSITIVE_INFINITY, 0.4, 1.8],
+    [-1, 0.4, 1.8],
+    [1, Number.NaN, 1.8],
+    [1, 0.4, Number.NaN],
+    [1, 0.4, -0.1],
+  ] as const;
+  for (const [distanceSquared, targetRadius, attackRange] of invalidCases) {
+    assert.equal(
+      getUnitAttackRecoveryMovementModeFromSquared(
+        0.18, distanceSquared, targetRadius, attackRange, true,
+      ),
+      'hold',
+    );
+  }
+  assert.equal(
+    getUnitAttackRecoveryMovementModeFromSquared(0, 100, 0.4, 1.8, true),
+    'ready',
+  );
 });
