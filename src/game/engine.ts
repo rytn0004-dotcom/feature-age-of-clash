@@ -963,6 +963,14 @@ export class RtsEngine {
   public floatingTexts: FloatingText[] = [];
   private contestedMeshes = new Map<string, THREE.Group>();
   private contestedIncomeAcc = new Map<string, number>();
+  /** Reused local presence candidates and entry objects for each contested shrine query. */
+  private contestedUnitQueryScratch: UnitEntity[] = [];
+  private contestedPresenceEntriesScratch: Array<{
+    faction: FactionId;
+    team: number;
+    weight: number;
+    order?: number;
+  }> = [];
   /** One-time stash claimed per shrine id on first capture this match */
   private contestedFirstLootClaimed = new Set<string>();
 
@@ -2209,6 +2217,8 @@ export class RtsEngine {
     this.wildlifeResourceRosterSource = null;
     this.wildlifeResourceRosterLength = -1;
     this.contestedPoints = [];
+    this.contestedUnitQueryScratch.length = 0;
+    this.contestedPresenceEntriesScratch.length = 0;
     this.starRelicPhase = 'waiting';
     this.starRelicChannel = 0;
     this.starRelicCarrierId = null;
@@ -13762,21 +13772,44 @@ export class RtsEngine {
     this.contestedUiRefreshAcc += dt;
 
     for (const point of this.contestedPoints) {
-      const counts = new Map<string, number>();
-      const presenceEntries: Array<{ faction: FactionId; team: number; weight: number }> = [];
-      for (const u of this.units) {
+      const nearbyUnits = this.combatSpatialIndex
+        ? queryCombatSpatialUnits(
+            this.combatSpatialIndex,
+            point.x,
+            point.z,
+            point.radius,
+            this.contestedUnitQueryScratch,
+          )
+        : this.units;
+      const presenceEntries = this.contestedPresenceEntriesScratch;
+      let presenceEntryCount = 0;
+      let fallbackRosterIndex = 0;
+      for (const u of nearbyUnits) {
+        const rosterOrder = this.combatUnitOrderById.get(u.id) ?? fallbackRosterIndex;
+        fallbackRosterIndex++;
         if (u.hp <= 0 || u.garrisonedInBuildingId) continue;
         // Only military presence captures — workers cannot claim shrines alone
         if (u.unitDef.category === 'worker') continue;
         if (u.unitDef.isNaval) continue;
+        // Keep the original exact-distance predicate after broad-phase candidate selection.
         const d = getDistance(u.x, u.z, point.x, point.z);
         if (d > point.radius) continue;
         // Siege engines count double (securing a shrine with artillery feels decisive)
         const weight = u.unitDef.category === 'siege' ? 2 : 1;
-        counts.set(u.faction, (counts.get(u.faction) || 0) + weight);
         const team = u.team ?? this.getParticipant(u.faction)?.team ?? 1;
-        presenceEntries.push({ faction: u.faction, team, weight });
+        let entry = presenceEntries[presenceEntryCount];
+        if (!entry) {
+          entry = { faction: u.faction, team, weight, order: rosterOrder };
+          presenceEntries[presenceEntryCount] = entry;
+        } else {
+          entry.faction = u.faction;
+          entry.team = team;
+          entry.weight = weight;
+          entry.order = rosterOrder;
+        }
+        presenceEntryCount++;
       }
+      presenceEntries.length = presenceEntryCount;
 
       const presence = evaluateContestedPresence(presenceEntries);
       const prevOwner = point.ownerFaction;
@@ -13800,7 +13833,7 @@ export class RtsEngine {
           }
         }
       } else {
-        const weight = counts.get(leader) || 1;
+        const weight = presence.leaderWeight || 1;
         const rate = 0.24 + Math.min(0.32, (weight - 1) * 0.04);
         if (point.ownerFaction === leader) {
           point.captureProgress = 1;
