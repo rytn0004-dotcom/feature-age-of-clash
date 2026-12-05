@@ -347,6 +347,7 @@ import {
   computeParticleBurstCount,
   summarizeFrameTimes,
   evaluateContestedPresence,
+  createContestedPresenceScratch,
   getContestedShrineSummary,
   stepWildAnimalState,
   triggerWildAnimalPanic,
@@ -971,6 +972,7 @@ export class RtsEngine {
     weight: number;
     order?: number;
   }> = [];
+  private contestedPresenceScratch = createContestedPresenceScratch();
   /** One-time stash claimed per shrine id on first capture this match */
   private contestedFirstLootClaimed = new Set<string>();
 
@@ -2219,6 +2221,10 @@ export class RtsEngine {
     this.contestedPoints = [];
     this.contestedUnitQueryScratch.length = 0;
     this.contestedPresenceEntriesScratch.length = 0;
+    this.contestedPresenceScratch.factionWeightsById.clear();
+    this.contestedPresenceScratch.teamWeightsById.clear();
+    this.contestedPresenceScratch.factionEntries.length = 0;
+    this.contestedPresenceScratch.result.activeFactions.length = 0;
     this.starRelicPhase = 'waiting';
     this.starRelicChannel = 0;
     this.starRelicCarrierId = null;
@@ -13811,7 +13817,11 @@ export class RtsEngine {
       }
       presenceEntries.length = presenceEntryCount;
 
-      const presence = evaluateContestedPresence(presenceEntries);
+      const presence = evaluateContestedPresence(
+        presenceEntries,
+        this.contestedPresenceScratch,
+        point.contestingFactions ?? (point.contestingFactions = []),
+      );
       const prevOwner = point.ownerFaction;
       const prevContested = !!point.isContested;
       point.isContested = presence.isContested;
