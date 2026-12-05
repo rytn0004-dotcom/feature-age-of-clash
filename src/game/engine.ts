@@ -17072,10 +17072,12 @@ export class RtsEngine {
         underAttack,
       });
 
-      const incompleteBuildings = aiBuildings.filter((b) => !b.isConstructed);
       const resumeCandidates = this.aiConstructionResumeCandidatesScratch;
       const resumeSelection = this.aiConstructionResumeSelectionScratch;
-      for (const inc of incompleteBuildings) {
+      let hasAnyBuildingInProgress = false;
+      for (const inc of aiBuildings) {
+        if (inc.isConstructed) continue;
+        hasAnyBuildingInProgress = true;
         selectAiConstructionResumeWorkers(
           aiActiveWorkers,
           inc.id,
@@ -17108,7 +17110,7 @@ export class RtsEngine {
       }
 
       const hasDeepFish = this.resourceNodes.some((n) => n.amount > 0 && n.subtype === 'deep_fish');
-      const hasAnyBuildingInProgress = incompleteBuildings.length > 0;
+
       const needsHouse = aiPop.totalReserved >= Math.max(1, aiMaxPop - 1) && aiMaxPop < 90;
 
       const hasAvailableLandmarkBuilder = aiActiveWorkers.some(
