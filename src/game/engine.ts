@@ -13837,9 +13837,8 @@ export class RtsEngine {
         // Only military presence captures — workers cannot claim shrines alone
         if (u.unitDef.category === 'worker') continue;
         if (u.unitDef.isNaval) continue;
-        // Keep the original exact-distance predicate after broad-phase candidate selection.
         // The indexed query already applies this exact circular range check.
-        // Keep the original fallback guard for matches without a spatial snapshot.
+        // Keep the distance guard only for matches without a spatial snapshot.
         if (!this.combatSpatialIndex && getDistance(u.x, u.z, point.x, point.z) > point.radius) continue;
         // Siege engines count double (securing a shrine with artillery feels decisive)
         const weight = u.unitDef.category === 'siege' ? 2 : 1;
