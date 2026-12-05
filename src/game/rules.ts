@@ -3886,6 +3886,90 @@ export const STAR_RELIC_OATH_SEC = 75;
 export const STAR_RELIC_CARRY_SPEED = 0.78;
 export const STAR_RELIC_OATH_GATHER = 1.2;
 
+export interface StarRelicWorkerQueryUnit {
+  id: string;
+  x: number;
+  z: number;
+  hp: number;
+  faction: string;
+  garrisonedInBuildingId?: string;
+  state: string;
+  currentActionText?: string;
+  unitDef: {
+    category: string;
+    isNaval?: boolean;
+  };
+}
+
+/**
+ * Selects the nearest worker in the comet's exact pickup radius.
+ * Candidate lists may come from a spatial grid and therefore have a different
+ * iteration order from the original unit roster; exact distance ties retain
+ * the roster-first behavior used by the original full scan.
+ */
+export function selectNearestStarRelicWorker<Unit extends StarRelicWorkerQueryUnit>(
+  candidates: readonly Unit[],
+  rosterOrder: readonly Unit[],
+  x: number,
+  z: number,
+  maxRange: number,
+): Unit | null {
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(z) ||
+    !Number.isFinite(maxRange) ||
+    maxRange < 0
+  ) return null;
+
+  let best: Unit | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let bestRosterIndex = -1;
+  for (const unit of candidates) {
+    if (!(unit.hp > 0) || unit.garrisonedInBuildingId) continue;
+    if (unit.unitDef.category !== 'worker' || unit.unitDef.isNaval) continue;
+    const distance = Math.hypot(unit.x - x, unit.z - z);
+    if (distance > maxRange) continue;
+
+    if (!best || distance < bestDistance) {
+      best = unit;
+      bestDistance = distance;
+      bestRosterIndex = -1;
+      continue;
+    }
+
+    if (distance === bestDistance) {
+      if (bestRosterIndex < 0) bestRosterIndex = rosterOrder.indexOf(best);
+      const candidateRosterIndex = rosterOrder.indexOf(unit);
+      if (candidateRosterIndex >= 0 && (bestRosterIndex < 0 || candidateRosterIndex < bestRosterIndex)) {
+        best = unit;
+        bestRosterIndex = candidateRosterIndex;
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Rebuilds one first-eligible worker per faction in original roster order.
+ * This replaces one full unit scan per AI participant while preserving the
+ * previous Array.find semantics and its action-state filter.
+ */
+export function rebuildStarRelicAiWorkerRosterByFaction<
+  Unit extends StarRelicWorkerQueryUnit,
+>(
+  units: readonly Unit[],
+  output: Map<string, Unit>,
+): Map<string, Unit> {
+  output.clear();
+  for (const unit of units) {
+    if (!(unit.hp > 0) || unit.garrisonedInBuildingId) continue;
+    if (unit.unitDef.category !== 'worker' || unit.unitDef.isNaval) continue;
+    if (unit.state !== 'idle' && unit.currentActionText !== '前往星誓') continue;
+    if (!output.has(unit.faction)) output.set(unit.faction, unit);
+  }
+  return output;
+}
+
 export function starRelicShouldFall(simTime: number, phase: StarRelicPhase): boolean {
   return phase === 'waiting' && simTime >= STAR_RELIC_FALL_AT;
 }
