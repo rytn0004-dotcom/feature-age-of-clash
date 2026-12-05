@@ -184,3 +184,29 @@ test('A* reuses the same min-heap instance and refreshes its score array after r
   assert.notEqual(scratch.fScore, resizedScoreArray);
 });
 
+
+test('findPath resolves blocked endpoints with stable cell indices and reusable scratch', () => {
+  const dim = 15;
+  const blocked = new Uint8Array(dim * dim);
+  const grid = createGrid(dim, blocked);
+  // Block both requested endpoint cells so the ring search must select nearby
+  // walkable cells and preserve its original start/goal bias.
+  const startCell = 7 * dim + 2;
+  const goalCell = 7 * dim + 12;
+  blocked[startCell] = 1;
+  blocked[goalCell] = 1;
+
+  const scratch = createPathfindingScratch(dim);
+  const route = findPath(-5, 0, 5, 0, grid, scratch);
+  assert.ok(route.length > 0);
+  assert.ok(
+    isNavGridPointWalkable(grid, route[route.length - 1].x, route[route.length - 1].z),
+    'the resolved goal must be walkable',
+  );
+  assert.notDeepEqual(route[route.length - 1], { x: 5, z: 0 });
+
+  const snapshot = route.map((point) => ({ ...point }));
+  const reusedRoute = findPath(-5, 0, 5, 0, grid, scratch);
+  assert.deepEqual(reusedRoute, snapshot);
+  assert.deepEqual(reusedRoute, findPath(-5, 0, 5, 0, grid, createPathfindingScratch(dim)));
+});
