@@ -106,11 +106,12 @@ test('texture replacement, texture image replacement, and upload version invalid
 
 test('cache updates reuse the same record and Object.is stabilizes NaN ratios', () => {
   const cache = createCache();
+  const nextTextureVersion = cache.textureVersion + 1;
   const updated = updateBadgeSpritePresentationCache(
     cache,
     cache.texture,
     cache.textureImage,
-    cache.textureVersion + 1,
+    nextTextureVersion,
     cache.scaleY,
     cache.title,
     cache.icon,
@@ -127,7 +128,7 @@ test('cache updates reuse the same record and Object.is stabilizes NaN ratios', 
     updated,
     cache.texture,
     cache.textureImage,
-    cache.textureVersion + 1,
+    nextTextureVersion,
     cache.scaleY,
     cache.title,
     cache.icon,
