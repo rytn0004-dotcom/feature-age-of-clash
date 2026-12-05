@@ -4085,7 +4085,7 @@ export interface ShrinePresenceEvaluation {
  * while `isTie` is true only when top rival teams have equal capture weight (halting progress).
  */
 export function evaluateContestedPresence(
-  entries: Array<{ faction: FactionId; team: number; weight: number }>
+  entries: Array<{ faction: FactionId; team: number; weight: number; order?: number }>
 ): ShrinePresenceEvaluation {
   const active = entries.filter((e) => e.weight > 0);
   if (active.length === 0) {
@@ -4104,13 +4104,21 @@ export function evaluateContestedPresence(
     const prev = byFaction.get(e.faction);
     if (prev) {
       prev.weight += e.weight;
+      if (e.order !== undefined && (prev.order === undefined || e.order < prev.order)) {
+        prev.order = e.order;
+      }
     } else {
       byFaction.set(e.faction, { ...e });
     }
     byTeam.set(e.team, (byTeam.get(e.team) || 0) + e.weight);
   }
 
-  const sortedFactions = [...byFaction.values()].sort((a, b) => b.weight - a.weight);
+  const sortedFactions = [...byFaction.values()].sort((a, b) => {
+    const weightDelta = b.weight - a.weight;
+    if (weightDelta !== 0) return weightDelta;
+    if (a.order === undefined || b.order === undefined) return 0;
+    return a.order - b.order;
+  });
   const sortedTeams = [...byTeam.entries()].sort((a, b) => b[1] - a[1]);
 
   const isContested = sortedTeams.length >= 2;
