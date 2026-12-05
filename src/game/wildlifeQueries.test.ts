@@ -1104,7 +1104,7 @@ test('wildlife aggro candidates: group assigned hunters by prey in roster order 
     targetResourceNodeId: 'boar-1',
   });
 
-  const candidatesByNode = new Map<string, typeof firstWorker[]>();
+  const candidatesByNode = new Map<string, WildlifeHunterAttackUnit[]>();
   const recycledArray = [makeUnit('old', 0, 0)];
   const pool = [recycledArray];
   const isDangerousNode = (nodeId: string) => nodeId === 'boar-1' || nodeId === 'boar-2';
