@@ -5879,14 +5879,14 @@ test('contested shrine presence reuses match scratch and keeps each shrine facti
   const firstResult = evaluateContestedPresence(
     [
       { faction: 'enemy', team: 2, weight: 1, order: 4 },
-      { faction: 'player', team: 1, weight: 2, order: 1 },
+      { faction: 'player', team: 1, weight: 3, order: 1 },
       { faction: 'enemy', team: 2, weight: 1, order: 7 },
     ],
     scratch,
     firstShrineFactions,
   );
   assert.equal(firstResult.leader, 'player');
-  assert.equal(firstResult.leaderWeight, 2);
+  assert.equal(firstResult.leaderWeight, 3);
   assert.equal(firstResult.isContested, true);
   assert.equal(firstResult.isTie, false);
   assert.deepEqual(firstShrineFactions, ['player', 'enemy']);
