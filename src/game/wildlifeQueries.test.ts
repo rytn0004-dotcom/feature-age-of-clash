@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyWildlifeHunterAttacks,
+  appendWildlifeAggroHunterCandidate,
   assignWildlifeCarcassHarvestSlotIndices,
   assignWildlifeCarcassWaitingSlotIndices,
   collectWildlifeUnitInteractions,
@@ -154,6 +155,19 @@ test('wildlife interaction query radius does not expand for direct gather orders
   assert.equal(getWildlifeInteractionQueryRadius([idleLongRange], 18), 18);
   assert.equal(getWildlifeInteractionQueryRadius([activeLongRange], 18), 60.5);
   assert.equal(getWildlifeInteractionQueryRadius([assignedRanged], 18), 18);
+
+  const visited: string[] = [];
+  const infiniteRange = makeUnit('infinite-range', 0, 0, {
+    state: 'attacking',
+    range: Number.POSITIVE_INFINITY,
+  });
+  assert.equal(
+    getWildlifeInteractionQueryRadius([infiniteRange, activeLongRange, assignedRanged], 18, (unit) => {
+      visited.push(unit.id);
+    }),
+    Number.POSITIVE_INFINITY,
+  );
+  assert.deepEqual(visited, ['infinite-range', 'active', 'assigned-ranged']);
 });
 
 test('a directly assigned military hunter is not double-counted by the ambient wildlife pass', () => {
@@ -1057,4 +1071,65 @@ test('cross-faction wildlife hunt reservations prevent duplicate AI parties and 
   ], firstFactionByNode, contestedNodeIds);
   assert.equal(contestedNodeIds.size, 0, 'stale cross-faction contest flags must clear after orders are removed');
   assert.equal(isWildlifeHuntNodeReservedByOtherFaction('boar-1', 'ai-b', firstFactionByNode, contestedNodeIds), true);
+});
+
+test('wildlife aggro candidates: group assigned hunters by prey in roster order and reuse arrays', () => {
+  const firstWorker = makeUnit('worker-first', 1, 0, {
+    category: 'worker',
+    state: 'gathering',
+    targetResourceNodeId: 'boar-1',
+  });
+  const secondWorker = makeUnit('worker-second', 2, 0, {
+    category: 'worker',
+    state: 'gathering',
+    targetResourceNodeId: 'boar-1',
+  });
+  const otherPreyHunter = makeUnit('other-prey', 3, 0, {
+    state: 'gathering',
+    targetResourceNodeId: 'boar-2',
+  });
+  const idle = makeUnit('idle', 0, 0, { targetResourceNodeId: 'boar-1' });
+  const deerHunter = makeUnit('deer-hunter', 0, 0, {
+    state: 'gathering',
+    targetResourceNodeId: 'deer-1',
+  });
+  const deadHunter = makeUnit('dead', 0, 0, {
+    hp: 0,
+    state: 'gathering',
+    targetResourceNodeId: 'boar-1',
+  });
+  const navalHunter = makeUnit('naval', 0, 0, {
+    isNaval: true,
+    state: 'gathering',
+    targetResourceNodeId: 'boar-1',
+  });
+
+  const candidatesByNode = new Map<string, typeof firstWorker[]>();
+  const recycledArray = [makeUnit('old', 0, 0)];
+  const pool = [recycledArray];
+  const isDangerousNode = (nodeId: string) => nodeId === 'boar-1' || nodeId === 'boar-2';
+  const candidates = [
+    firstWorker,
+    idle,
+    secondWorker,
+    deerHunter,
+    deadHunter,
+    otherPreyHunter,
+    navalHunter,
+  ];
+
+  for (const unit of candidates) {
+    appendWildlifeAggroHunterCandidate(unit, isDangerousNode, candidatesByNode, pool);
+  }
+
+  assert.deepEqual(
+    candidatesByNode.get('boar-1')?.map((unit) => unit.id),
+    ['worker-first', 'worker-second'],
+  );
+  assert.deepEqual(
+    candidatesByNode.get('boar-2')?.map((unit) => unit.id),
+    ['other-prey'],
+  );
+  assert.equal(candidatesByNode.get('boar-1'), recycledArray, 'the first prey bucket should reuse a pooled array');
+  assert.equal(pool.length, 0);
 });
