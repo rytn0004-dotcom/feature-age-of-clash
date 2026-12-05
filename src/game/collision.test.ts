@@ -12,6 +12,8 @@ import {
   extendMaximumBuildingCollisionRadius,
   createCollisionResolutionScratch,
   filterTerrainObstaclesToBounds,
+  createTerrainObstaclePointSpatialIndex,
+  getTerrainObstaclePointQueryCandidates,
   isPointInTerrainObstacle,
   doesCircleOverlapWallFootprint,
   doWallFootprintsOverlap,
@@ -723,6 +725,92 @@ test('terrain obstacle AABB filtering rejects invalid bounds without throwing', 
     filterTerrainObstaclesToBounds({ minX: 2, maxX: 1, minZ: 0, maxZ: 1 }, [], [], []),
     { rects: [], discs: [], bridges: [] },
   );
+});
+
+test('wildlife terrain point index preserves exact water, bridge and cliff collision results', () => {
+  const rects = [
+    { x1: -20, z1: 0, x2: 20, z2: 0, kind: 'water' as const, halfWidth: 2.8 },
+    { x1: -7, z1: -14, x2: 4, z2: -9, kind: 'cliff' as const, halfWidth: 1.2 },
+  ];
+  const discs = [
+    { x: 6, z: 4, radius: 2.6, kind: 'water' as const },
+    { x: -14, z: 12, radius: 3.1, kind: 'cliff' as const },
+  ];
+  const cliffDiscs = [
+    { x: 13, z: -8, radius: 2.2, kind: 'cliff' as const },
+    // The engine applies cliff clearance after the bridge passability exception.
+    { x: 0, z: 0, radius: 0.1, kind: 'cliff' as const },
+  ];
+  const bridges = [
+    { x: 0, z: 0, halfWidth: 2.4, halfLength: 7, angle: Math.PI / 4 },
+    { x: 18, z: 13, halfWidth: 1.8, halfLength: 5.5, angle: -0.3 },
+  ];
+  const index = createTerrainObstaclePointSpatialIndex(rects, discs, cliffDiscs, bridges, 6);
+
+  const isCliffBlocked = (x: number, z: number, candidates: readonly typeof cliffDiscs[number][]) => {
+    for (const cliff of candidates) {
+      const dx = x - cliff.x;
+      const dz = z - cliff.z;
+      const reach = cliff.radius + 0.75;
+      if (dx * dx + dz * dz <= reach * reach) return true;
+    }
+    return false;
+  };
+  const isFullyBlocked = (
+    x: number,
+    z: number,
+    waterRects: typeof rects,
+    waterDiscs: typeof discs,
+    passableBridges: typeof bridges,
+    cliffs: readonly typeof cliffDiscs[number][],
+  ) => isPointInTerrainObstacle(x, z, waterRects, waterDiscs, passableBridges) ||
+    isCliffBlocked(x, z, cliffs);
+
+  // Include cell boundaries and negative coordinates, where floor-based grid
+  // keys are most likely to expose off-by-one candidate omissions.
+  const coordinates = new Set<number>();
+  for (let value = -24; value <= 24; value += 0.37) coordinates.add(Number(value.toFixed(4)));
+  for (let value = -24; value <= 24; value += 6) coordinates.add(value);
+  for (const x of coordinates) {
+    for (const z of coordinates) {
+      const candidates = getTerrainObstaclePointQueryCandidates(index, x, z);
+      assert.equal(
+        isFullyBlocked(x, z, candidates.rects, candidates.discs, candidates.bridges, candidates.cliffDiscs),
+        isFullyBlocked(x, z, rects, discs, bridges, cliffDiscs),
+        `indexed wildlife terrain result should match exact source arrays at (${x}, ${z})`,
+      );
+    }
+  }
+
+  const first = getTerrainObstaclePointQueryCandidates(index, 1.25, 1.75);
+  const second = getTerrainObstaclePointQueryCandidates(index, 5.75, 5.25);
+  assert.equal(first, second, 'queries within the same cell should reuse its candidate arrays');
+  assert.equal(
+    getTerrainObstaclePointQueryCandidates(index, 90, -90),
+    index.empty,
+    'an empty cell should reuse the shared empty candidate list',
+  );
+  assert.ok(
+    isFullyBlocked(0, 0, rects, discs, bridges, cliffDiscs),
+    'cliff collision still blocks a point that the bridge passability check would otherwise allow',
+  );
+});
+
+test('wildlife terrain point index handles oversized obstacles and invalid cell sizes safely', () => {
+  const largeWaterDisc = { x: 0, z: 0, radius: Number.POSITIVE_INFINITY, kind: 'water' as const };
+  const index = createTerrainObstaclePointSpatialIndex(
+    [],
+    [largeWaterDisc],
+    [],
+    [],
+    Number.NaN,
+  );
+  assert.equal(index.cellSize, 12, 'invalid cell sizes fall back to the stable default');
+  for (const [x, z] of [[-91, -91], [0, 0], [91, 91]] as const) {
+    const candidates = getTerrainObstaclePointQueryCandidates(index, x, z);
+    assert.ok(candidates.discs.includes(largeWaterDisc), 'an unbounded obstacle must remain a candidate throughout the world');
+    assert.equal(isPointInTerrainObstacle(x, z, candidates.rects, candidates.discs, candidates.bridges), true);
+  }
 });
 
 test('wildlife broad-phase radius grows for oversized structures and remains conservative after removal', () => {
