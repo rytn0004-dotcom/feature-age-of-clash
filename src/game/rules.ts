@@ -4079,58 +4079,137 @@ export interface ShrinePresenceEvaluation {
   activeFactions: FactionId[];
 }
 
-/**
- * Evaluates unit presence inside a contested shrine by team & faction weight.
- * `isContested` is true whenever 2+ mutually opposing teams occupy the ring simultaneously,
- * while `isTie` is true only when top rival teams have equal capture weight (halting progress).
- */
-export function evaluateContestedPresence(
-  entries: Array<{ faction: FactionId; team: number; weight: number; order?: number }>
-): ShrinePresenceEvaluation {
-  const active = entries.filter((e) => e.weight > 0);
-  if (active.length === 0) {
-    return {
+export interface ContestedPresenceFactionWeight {
+  faction: FactionId;
+  team: number;
+  weight: number;
+  order?: number;
+}
+
+/** Match-scoped scratch for shrine presence aggregation and stable faction ordering. */
+export interface ContestedPresenceScratch {
+  factionWeightsById: Map<FactionId, ContestedPresenceFactionWeight>;
+  teamWeightsById: Map<number, number>;
+  factionEntries: ContestedPresenceFactionWeight[];
+  result: ShrinePresenceEvaluation;
+}
+
+export function createContestedPresenceScratch(): ContestedPresenceScratch {
+  return {
+    factionWeightsById: new Map<FactionId, ContestedPresenceFactionWeight>(),
+    teamWeightsById: new Map<number, number>(),
+    factionEntries: [],
+    result: {
       leader: null,
       leaderWeight: 0,
       isTie: false,
       isContested: false,
       activeFactions: [],
-    };
-  }
+    },
+  };
+}
 
-  const byFaction = new Map<FactionId, { faction: FactionId; team: number; weight: number }>();
-  const byTeam = new Map<number, number>();
-  for (const e of active) {
-    const prev = byFaction.get(e.faction);
-    if (prev) {
-      prev.weight += e.weight;
-      if (e.order !== undefined && (prev.order === undefined || e.order < prev.order)) {
-        prev.order = e.order;
+/**
+ * Evaluates unit presence inside a contested shrine by team & faction weight.
+ * Candidate order can come from a spatial hash, so optional original roster
+ * indices preserve the same faction tie winner as a full unit-roster scan.
+ *
+ * Pass match-scoped scratch and a point-owned active-factions array to reuse
+ * Maps, aggregate records, the result object and output storage across updates.
+ */
+export function evaluateContestedPresence(
+  entries: Array<{ faction: FactionId; team: number; weight: number; order?: number }>,
+  scratch: ContestedPresenceScratch = createContestedPresenceScratch(),
+  activeFactionsOutput: FactionId[] = scratch.result.activeFactions,
+): ShrinePresenceEvaluation {
+  const byFaction = scratch.factionWeightsById;
+  const byTeam = scratch.teamWeightsById;
+  const factionEntries = scratch.factionEntries;
+  byFaction.clear();
+  byTeam.clear();
+
+  let factionCount = 0;
+  for (const entry of entries) {
+    if (!(entry.weight > 0)) continue;
+
+    const previous = byFaction.get(entry.faction);
+    if (previous) {
+      previous.weight += entry.weight;
+      if (entry.order !== undefined && (previous.order === undefined || entry.order < previous.order)) {
+        previous.order = entry.order;
       }
     } else {
-      byFaction.set(e.faction, { ...e });
+      let aggregate = factionEntries[factionCount];
+      if (!aggregate) {
+        aggregate = {
+          faction: entry.faction,
+          team: entry.team,
+          weight: entry.weight,
+          order: entry.order,
+        };
+        factionEntries[factionCount] = aggregate;
+      } else {
+        aggregate.faction = entry.faction;
+        aggregate.team = entry.team;
+        aggregate.weight = entry.weight;
+        aggregate.order = entry.order;
+      }
+      byFaction.set(entry.faction, aggregate);
+      factionCount++;
     }
-    byTeam.set(e.team, (byTeam.get(e.team) || 0) + e.weight);
+
+    byTeam.set(entry.team, (byTeam.get(entry.team) || 0) + entry.weight);
   }
 
-  const sortedFactions = [...byFaction.values()].sort((a, b) => {
-    const weightDelta = b.weight - a.weight;
-    if (weightDelta !== 0) return weightDelta;
-    if (a.order === undefined || b.order === undefined) return 0;
-    return a.order - b.order;
-  });
-  const sortedTeams = [...byTeam.entries()].sort((a, b) => b[1] - a[1]);
+  // Stable insertion sort avoids the copied arrays produced by filter/sort.
+  // Shrines have only a handful of participating factions, so this remains cheap.
+  for (let index = 1; index < factionCount; index++) {
+    const current = factionEntries[index];
+    let insertAt = index - 1;
+    while (insertAt >= 0) {
+      const previous = factionEntries[insertAt];
+      const weightDelta = current.weight - previous.weight;
+      const shouldMoveBefore = weightDelta > 0 ||
+        (weightDelta === 0 &&
+          current.order !== undefined &&
+          previous.order !== undefined &&
+          current.order < previous.order);
+      if (!shouldMoveBefore) break;
+      factionEntries[insertAt + 1] = previous;
+      insertAt--;
+    }
+    factionEntries[insertAt + 1] = current;
+  }
 
-  const isContested = sortedTeams.length >= 2;
-  const isTie = sortedTeams.length >= 2 && sortedTeams[0][1] === sortedTeams[1][1];
+  let topTeamWeight = -Infinity;
+  let secondTeamWeight = -Infinity;
+  let teamCount = 0;
+  for (const teamWeight of byTeam.values()) {
+    teamCount++;
+    if (teamWeight > topTeamWeight) {
+      secondTeamWeight = topTeamWeight;
+      topTeamWeight = teamWeight;
+    } else if (teamWeight > secondTeamWeight) {
+      secondTeamWeight = teamWeight;
+    }
+  }
 
-  return {
-    leader: isTie ? null : sortedFactions[0]?.faction ?? null,
-    leaderWeight: sortedFactions[0]?.weight ?? 0,
-    isTie,
-    isContested,
-    activeFactions: sortedFactions.map((f) => f.faction),
-  };
+  activeFactionsOutput.length = 0;
+  for (let index = 0; index < factionCount; index++) {
+    activeFactionsOutput.push(factionEntries[index].faction);
+  }
+
+  const result = scratch.result;
+  result.leader = teamCount >= 2 && topTeamWeight === secondTeamWeight
+    ? null
+    : factionCount > 0
+      ? factionEntries[0].faction
+      : null;
+  result.leaderWeight = factionCount > 0 ? factionEntries[0].weight : 0;
+  result.isTie = teamCount >= 2 && topTeamWeight === secondTeamWeight;
+  result.isContested = teamCount >= 2;
+  result.activeFactions = activeFactionsOutput;
+  return result;
 }
 
 export interface ContestedShrineSummary {
