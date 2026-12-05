@@ -30,7 +30,8 @@ import {
   getUnitAttackTiming,
   getUnitAttackRecoveryMovementMode,
   isBeyondUnitAttackRangeSquared,
-  shouldContinueCommittedUnitAttack,
+  isUnitAttackCommitmentValid,
+  type AttackWindupProgress,
 } from './unitAttackTiming';
 import { consumeCombatTargetScanCooldown } from './combatTargetScan';
 import {
@@ -812,6 +813,8 @@ export class RtsEngine {
   private battlefieldLeadershipScoreByFaction = new Map<string, number>();
   private battlefieldLeadershipUnits: UnitEntity[] = [];
   private formationRegroupRefreshAccumulator = 0.15;
+  /** Shared sequential result buffer for attack windups; avoids one object per attacking unit-step. */
+  private attackWindupProgressScratch: AttackWindupProgress = { remainingSeconds: 0, ready: false, cancelled: false };
   private combatUnitLookupById = new Map<string, UnitEntity>();
   private combatUnitLookupSource: UnitEntity[] | null = null;
   private combatUnitLookupLength = -1;
@@ -10410,6 +10413,7 @@ export class RtsEngine {
           nearestTarget.hp > 0 &&
             !nearestTarget.garrisonedInBuildingId &&
             isWithinRadius2D(unit.x, unit.z, nearestTarget.x, nearestTarget.z, firingRange),
+          this.attackWindupProgressScratch,
         );
         if (windup.cancelled) {
           this.cancelUnitAttackWindup(unit);
@@ -10869,12 +10873,12 @@ export class RtsEngine {
     if (unit.attackWindupTargetId && unit.attackWindupTargetId !== target.id) {
       this.cancelUnitAttackWindup(unit);
     }
-    const hasCommittedAttackWindup = shouldContinueCommittedUnitAttack({
-      attackerStillAttacking: unit.state === 'attacking',
-      sameTarget: unit.attackWindupTargetId === target.id &&
+    const hasCommittedAttackWindup = isUnitAttackCommitmentValid(
+      unit.state === 'attacking',
+      unit.attackWindupTargetId === target.id &&
         Number.isFinite(unit.attackWindupRemaining),
-      targetAlive: target.hp > 0,
-    });
+      target.hp > 0,
+    );
 
     const targetNameSource = target.type === 'unit'
       ? (target as UnitEntity).unitDef.name
@@ -11083,12 +11087,13 @@ export class RtsEngine {
         const windup = advanceUnitAttackWindup(
           unit.attackWindupRemaining ?? timing.windupSeconds,
           dt,
-          shouldContinueCommittedUnitAttack({
-            attackerStillAttacking: unit.state === 'attacking',
-            sameTarget: unit.targetEntityId === target.id &&
+          isUnitAttackCommitmentValid(
+            unit.state === 'attacking',
+            unit.targetEntityId === target.id &&
               unit.attackWindupTargetId === target.id,
-            targetAlive: target.hp > 0,
-          }),
+            target.hp > 0,
+          ),
+          this.attackWindupProgressScratch,
         );
         if (windup.cancelled) {
           this.cancelUnitAttackWindup(unit);

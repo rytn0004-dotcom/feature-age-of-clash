@@ -37,10 +37,23 @@ export interface AttackWindupCommitmentState {
 }
 
 /** Once a swing starts in range, distance is no longer a cancellation condition. */
+/** Primitive fast path for per-unit combat loops; avoids a temporary state object per attacker. */
+export function isUnitAttackCommitmentValid(
+  attackerStillAttacking: boolean,
+  sameTarget: boolean,
+  targetAlive: boolean,
+): boolean {
+  return attackerStillAttacking && sameTarget && targetAlive;
+}
+
 export function shouldContinueCommittedUnitAttack(
   state: AttackWindupCommitmentState,
 ): boolean {
-  return state.attackerStillAttacking && state.sameTarget && state.targetAlive;
+  return isUnitAttackCommitmentValid(
+    state.attackerStillAttacking,
+    state.sameTarget,
+    state.targetAlive,
+  );
 }
 
 /** Advance the recovery clock independently of whether the unit is moving, holding or repositioning. */
@@ -97,16 +110,20 @@ export function advanceUnitAttackWindup(
   remainingSeconds: number,
   deltaSeconds: number,
   canContinue: boolean,
+  output?: AttackWindupProgress,
 ): AttackWindupProgress {
+  const result = output ?? { remainingSeconds: 0, ready: false, cancelled: false };
   if (!canContinue || !Number.isFinite(remainingSeconds) || remainingSeconds < 0) {
-    return { remainingSeconds: 0, ready: false, cancelled: true };
+    result.remainingSeconds = 0;
+    result.ready = false;
+    result.cancelled = true;
+    return result;
   }
 
   const safeDelta = Number.isFinite(deltaSeconds) ? Math.max(0, deltaSeconds) : 0;
   const remaining = Math.max(0, remainingSeconds - safeDelta);
-  return {
-    remainingSeconds: remaining,
-    ready: remaining <= 1e-9,
-    cancelled: false,
-  };
+  result.remainingSeconds = remaining;
+  result.ready = remaining <= 1e-9;
+  result.cancelled = false;
+  return result;
 }

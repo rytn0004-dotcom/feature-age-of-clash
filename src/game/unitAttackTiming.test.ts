@@ -4,6 +4,7 @@ import {
   advanceUnitAttackWindup,
   advanceUnitAttackRecovery,
   getUnitAttackTiming,
+  isUnitAttackCommitmentValid,
   getUnitAttackRecoveryMovementMode,
   isBeyondUnitAttackRangeSquared,
   shouldContinueCommittedUnitAttack,
@@ -129,4 +130,52 @@ test('invalid frame deltas cannot skip the windup', () => {
   assert.equal(progress.remainingSeconds, 0.18);
   assert.equal(progress.ready, false);
   assert.equal(progress.cancelled, false);
+});
+
+
+test('primitive attack commitment validation matches the structured commitment helper', () => {
+  const cases = [
+    [true, true, true, true],
+    [false, true, true, false],
+    [true, false, true, false],
+    [true, true, false, false],
+    [false, false, false, false],
+  ] as const;
+
+  for (const [attacking, sameTarget, targetAlive, expected] of cases) {
+    assert.equal(
+      isUnitAttackCommitmentValid(attacking, sameTarget, targetAlive),
+      expected,
+    );
+    assert.equal(
+      shouldContinueCommittedUnitAttack({
+        attackerStillAttacking: attacking,
+        sameTarget,
+        targetAlive,
+      }),
+      expected,
+    );
+  }
+});
+
+test('attack windup can reuse a caller-owned result without retaining stale flags', () => {
+  const scratch = { remainingSeconds: 99, ready: true, cancelled: true };
+
+  const first = advanceUnitAttackWindup(0.18, 0.1, true, scratch);
+  assert.equal(first, scratch);
+  assert.equal(first.remainingSeconds, 0.08);
+  assert.equal(first.ready, false);
+  assert.equal(first.cancelled, false);
+
+  const released = advanceUnitAttackWindup(0.08, 0.1, true, scratch);
+  assert.equal(released, scratch);
+  assert.equal(released.remainingSeconds, 0);
+  assert.equal(released.ready, true);
+  assert.equal(released.cancelled, false);
+
+  const cancelled = advanceUnitAttackWindup(0.18, 0.1, false, scratch);
+  assert.equal(cancelled, scratch);
+  assert.equal(cancelled.remainingSeconds, 0);
+  assert.equal(cancelled.ready, false);
+  assert.equal(cancelled.cancelled, true);
 });
