@@ -591,7 +591,7 @@ export function findPath(
 
   seenGeneration[startIdx] = generation;
   gScore[startIdx] = 0;
-  fScore[startIdx] = getOctileDistance(start.gx, start.gz, goal.gx, goal.gz);
+  fScore[startIdx] = getOctileDistance(startGx, startGz, goalGx, goalGz);
 
   const existingHeap: MinHeap | null = scratch.heap;
   let open: MinHeap;
@@ -654,7 +654,7 @@ export function findPath(
         seenGeneration[nIdx] = generation;
         cameFrom[nIdx] = current;
         gScore[nIdx] = tentativeG;
-        fScore[nIdx] = tentativeG + getOctileDistance(nx, nz, goal.gx, goal.gz);
+        fScore[nIdx] = tentativeG + getOctileDistance(nx, nz, goalGx, goalGz);
         open.pushOrDecrease(nIdx);
       }
     }
