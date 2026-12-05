@@ -975,6 +975,11 @@ export class RtsEngine {
     order?: number;
   }> = [];
   private contestedPresenceScratch = createContestedPresenceScratch();
+  /** Nearby owned-shrine aura candidates include garrisoned units and transport cargo. */
+  private contestedAuraUnitsScratch: UnitEntity[] = [];
+  private contestedAuraUnitCandidatesScratch: UnitEntity[] = [];
+  private contestedAuraBuildingCandidatesScratch: BuildingEntity[] = [];
+  private contestedAuraIncludedIdsScratch = new Set<string>();
   /** One-time stash claimed per shrine id on first capture this match */
   private contestedFirstLootClaimed = new Set<string>();
 
@@ -2227,6 +2232,10 @@ export class RtsEngine {
     this.contestedPresenceScratch.teamWeightsById.clear();
     this.contestedPresenceScratch.factionEntries.length = 0;
     this.contestedPresenceScratch.result.activeFactions.length = 0;
+    this.contestedAuraUnitsScratch.length = 0;
+    this.contestedAuraUnitCandidatesScratch.length = 0;
+    this.contestedAuraBuildingCandidatesScratch.length = 0;
+    this.contestedAuraIncludedIdsScratch.clear();
     this.starRelicPhase = 'waiting';
     this.starRelicChannel = 0;
     this.starRelicCarrierId = null;
@@ -14069,7 +14078,20 @@ export class RtsEngine {
             if (point.ownerFaction === this.humanPlayerId) this.onResourcesChange?.(bag);
           }
         }
-        for (const u of this.units) {
+        const auraUnits = this.combatSpatialIndex
+          ? queryCombatAuraUnits(
+              this.combatSpatialIndex,
+              this.combatUnitLookupById,
+              point.x,
+              point.z,
+              point.radius + 5,
+              this.contestedAuraUnitsScratch,
+              this.contestedAuraUnitCandidatesScratch,
+              this.contestedAuraBuildingCandidatesScratch,
+              this.contestedAuraIncludedIdsScratch,
+            )
+          : this.units;
+        for (const u of auraUnits) {
           if (u.faction !== point.ownerFaction || u.hp <= 0) continue;
           if (getDistance(u.x, u.z, point.x, point.z) > point.radius + 5) continue;
           if (point.shrineType === 'harvest') {
