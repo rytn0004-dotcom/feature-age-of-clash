@@ -589,6 +589,7 @@ export function resolveUnitUnitCollisions(
     // state is unchanged throughout this synchronous pass, so resolve it once.
     const firstIsStationaryBuilder =
       first.stationaryBuilder ?? isStationaryConstructionBuilder(u1);
+    const visitToken = nextCollisionVisitToken(index.entries.length);
     const reach = first.radius + index.maxRadius;
     let cachedMinCellX = Number.NaN;
     let cachedMaxCellX = Number.NaN;
@@ -627,13 +628,14 @@ export function resolveUnitUnitCollisions(
       let next: CollisionEntry<UnitEntity> | undefined;
       while (candidateCursor < candidates.length) {
         const candidate = candidates[candidateCursor++];
-        if (candidate.index > i) {
+        if (candidate.index > i && collisionVisitMarks[candidate.index] !== visitToken) {
           next = candidate;
           break;
         }
       }
       if (!next) break;
 
+      collisionVisitMarks[next.index] = visitToken;
       // The spatial index contains only living, ungarrisoned units; health/garrison
       // cannot change during this synchronous collision pass, so no second check is needed.
       const u2 = next.item;
