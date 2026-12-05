@@ -224,6 +224,25 @@ export interface CollisionResolutionScratch {
 }
 
 /**
+ * Building and resource collision queries share one generation-mark buffer.
+ * Unit-unit checks do not need it because each entity occupies one center cell.
+ */
+let collisionVisitMarks = new Uint32Array(0);
+let collisionVisitToken = 0;
+
+function nextCollisionVisitToken(requiredLength: number): number {
+  if (collisionVisitMarks.length < requiredLength) {
+    collisionVisitMarks = new Uint32Array(requiredLength);
+  }
+  collisionVisitToken = (collisionVisitToken + 1) >>> 0;
+  if (collisionVisitToken === 0) {
+    collisionVisitMarks.fill(0);
+    collisionVisitToken = 1;
+  }
+  return collisionVisitToken;
+}
+
+/**
  * Every indexed entity occupies exactly one center cell. Candidate traversal
  * visits each cell once, so a candidate cannot appear twice in one query.
  */
