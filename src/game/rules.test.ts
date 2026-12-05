@@ -2638,7 +2638,11 @@ test('star relic AI dispatch roster keeps the first eligible worker per faction'
 });
 
 test('contested shrines: evaluates opposing teams, retains persistent owner summary when empty, and reports contested battles', async () => {
-  const { evaluateContestedPresence, getContestedShrineSummary } = await import('./rules');
+  const {
+    evaluateContestedPresence,
+    createContestedPresenceScratch,
+    getContestedShrineSummary,
+  } = await import('./rules');
   const participants = [
     { id: 'player' as const, name: '玩家', colorHex: 0x3b82f6, colorCss: '#3b82f6' },
     { id: 'enemy' as const, name: '紅軍', colorHex: 0xef4444, colorCss: '#ef4444' },
@@ -5865,4 +5869,48 @@ test('combat formation layout: reusable role arrays and slot records match fresh
   clearCombatFormationLayoutScratch(scratch);
   assert.equal(scratch.members.length, 0);
   assert.equal(scratch.output.length, 0);
+});
+
+
+test('contested shrine presence reuses match scratch and keeps each shrine faction list independent', async () => {
+  const { createContestedPresenceScratch, evaluateContestedPresence } = await import('./rules');
+  const scratch = createContestedPresenceScratch();
+  const firstShrineFactions: Array<'player' | 'enemy'> = [];
+  const firstResult = evaluateContestedPresence(
+    [
+      { faction: 'enemy', team: 2, weight: 1, order: 4 },
+      { faction: 'player', team: 1, weight: 2, order: 1 },
+      { faction: 'enemy', team: 2, weight: 1, order: 7 },
+    ],
+    scratch,
+    firstShrineFactions,
+  );
+  assert.equal(firstResult.leader, 'player');
+  assert.equal(firstResult.leaderWeight, 2);
+  assert.equal(firstResult.isContested, true);
+  assert.equal(firstResult.isTie, false);
+  assert.deepEqual(firstShrineFactions, ['player', 'enemy']);
+
+  const resultIdentity = firstResult;
+  const factionMapIdentity = scratch.factionWeightsById;
+  const teamMapIdentity = scratch.teamWeightsById;
+  const factionEntryIdentity = scratch.factionEntries[0];
+  const secondShrineFactions: Array<'player' | 'enemy'> = [];
+  const secondResult = evaluateContestedPresence(
+    [
+      { faction: 'enemy', team: 2, weight: 3, order: 9 },
+      { faction: 'player', team: 1, weight: 1, order: 2 },
+    ],
+    scratch,
+    secondShrineFactions,
+  );
+
+  assert.equal(secondResult, resultIdentity);
+  assert.equal(scratch.factionWeightsById, factionMapIdentity);
+  assert.equal(scratch.teamWeightsById, teamMapIdentity);
+  assert.equal(scratch.factionEntries[0], factionEntryIdentity);
+  assert.equal(secondResult.leader, 'enemy');
+  assert.equal(secondResult.leaderWeight, 3);
+  assert.deepEqual(secondShrineFactions, ['enemy', 'player']);
+  assert.deepEqual(firstShrineFactions, ['player', 'enemy'], 'a later shrine update must not overwrite earlier point output');
 });
