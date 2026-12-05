@@ -273,18 +273,40 @@ export function buildWaterNavGrid(
   };
 }
 
+/** Converts world coordinates directly to a clamped linear cell index. */
+function worldToGridIndex(
+  wx: number,
+  wz: number,
+  grid: NavGrid,
+): number {
+  const gx = Math.max(0, Math.min(
+    grid.dim - 1,
+    Math.floor((wx + grid.halfExtent) / grid.cellSize),
+  ));
+  const gz = Math.max(0, Math.min(
+    grid.dim - 1,
+    Math.floor((wz + grid.halfExtent) / grid.cellSize),
+  ));
+  return gz * grid.dim + gx;
+}
+
+/**
+ * Resolves a blocked endpoint to the nearest walkable ring cell.
+ * A linear cell index avoids creating temporary {gx, gz} objects for every route.
+ */
 function findNearestWalkableCell(
   grid: NavGrid,
-  targetGx: number,
-  targetGz: number,
+  targetIndex: number,
   maxRadius = 14,
-  biasFromGx?: number,
-  biasFromGz?: number
-): { gx: number; gz: number } {
-  const idx0 = targetGz * grid.dim + targetGx;
-  if (grid.blocked[idx0] === 0) return { gx: targetGx, gz: targetGz };
+  biasFromIndex?: number,
+): number {
+  const targetGx = targetIndex % grid.dim;
+  const targetGz = Math.floor(targetIndex / grid.dim);
+  const biasFromGx = biasFromIndex === undefined ? undefined : biasFromIndex % grid.dim;
+  const biasFromGz = biasFromIndex === undefined ? undefined : Math.floor(biasFromIndex / grid.dim);
+  if (grid.blocked[targetIndex] === 0) return targetIndex;
 
-  let best: { gx: number; gz: number } | null = null;
+  let bestIndex = -1;
   let bestScore = Infinity;
 
   for (let r = 1; r <= maxRadius; r++) {
@@ -294,7 +316,8 @@ function findNearestWalkableCell(
         const nx = targetGx + dx;
         const nz = targetGz + dz;
         if (nx < 0 || nx >= grid.dim || nz < 0 || nz >= grid.dim) continue;
-        if (grid.blocked[nz * grid.dim + nx] === 0) {
+        const candidateIndex = nz * grid.dim + nx;
+        if (grid.blocked[candidateIndex] === 0) {
           const distFromTarget = Math.hypot(dx, dz);
           const distFromStart =
             biasFromGx !== undefined && biasFromGz !== undefined
@@ -303,15 +326,15 @@ function findNearestWalkableCell(
           const score = distFromTarget + distFromStart;
           if (score < bestScore) {
             bestScore = score;
-            best = { gx: nx, gz: nz };
+            bestIndex = candidateIndex;
           }
         }
       }
     }
-    if (best) return best;
+    if (bestIndex >= 0) return bestIndex;
   }
 
-  return { gx: targetGx, gz: targetGz };
+  return targetIndex;
 }
 
 /**
@@ -518,36 +541,42 @@ export function findPath(
   grid: NavGrid,
   reusableScratch?: PathfindingScratch,
 ): Point2D[] {
-  const startRaw = worldToGrid(startX, startZ, grid.halfExtent, grid.cellSize, grid.dim);
-  const goalRaw = worldToGrid(goalX, goalZ, grid.halfExtent, grid.cellSize, grid.dim);
+  const dim = grid.dim;
+  const startRawIndex = worldToGridIndex(startX, startZ, grid);
+  const goalRawIndex = worldToGridIndex(goalX, goalZ, grid);
+  const startIndex = findNearestWalkableCell(grid, startRawIndex, 10, goalRawIndex);
+  const goalIndex = findNearestWalkableCell(grid, goalRawIndex, 14, startIndex);
 
-  const start = findNearestWalkableCell(grid, startRaw.gx, startRaw.gz, 10, goalRaw.gx, goalRaw.gz);
-  const goal = findNearestWalkableCell(grid, goalRaw.gx, goalRaw.gz, 14, start.gx, start.gz);
-
-  const startPoint: Point2D =
-    start.gx === startRaw.gx && start.gz === startRaw.gz
-      ? { x: startX, z: startZ }
-      : gridToWorld(start.gx, start.gz, grid.halfExtent, grid.cellSize);
-
-  const goalPoint: Point2D =
-    goal.gx === goalRaw.gx && goal.gz === goalRaw.gz
-      ? { x: goalX, z: goalZ }
-      : gridToWorld(goal.gx, goal.gz, grid.halfExtent, grid.cellSize);
+  const startGx = startIndex % dim;
+  const startGz = Math.floor(startIndex / dim);
+  const startPointX = startIndex === startRawIndex
+    ? startX
+    : -grid.halfExtent + (startGx + 0.5) * grid.cellSize;
+  const startPointZ = startIndex === startRawIndex
+    ? startZ
+    : -grid.halfExtent + (startGz + 0.5) * grid.cellSize;
+  const goalGx = goalIndex % dim;
+  const goalGz = Math.floor(goalIndex / dim);
+  const goalPoint: Point2D = goalIndex === goalRawIndex
+    ? { x: goalX, z: goalZ }
+    : {
+        x: -grid.halfExtent + (goalGx + 0.5) * grid.cellSize,
+        z: -grid.halfExtent + (goalGz + 0.5) * grid.cellSize,
+      };
 
   // Fast-path straight line only when thick LOS is unobstructed.
   if (
-    grid.blocked[start.gz * grid.dim + start.gx] === 0 &&
-    grid.blocked[goal.gz * grid.dim + goal.gx] === 0 &&
-    hasLineOfSightCoordinates(grid, startPoint.x, startPoint.z, goalPoint.x, goalPoint.z)
+    grid.blocked[startIndex] === 0 &&
+    grid.blocked[goalIndex] === 0 &&
+    hasLineOfSightCoordinates(grid, startPointX, startPointZ, goalPoint.x, goalPoint.z)
   ) {
     return [goalPoint];
   }
 
-  if (start.gx === goal.gx && start.gz === goal.gz) {
+  if (startIndex === goalIndex) {
     return [goalPoint];
   }
 
-  const dim = grid.dim;
   const total = dim * dim;
   const scratch = reusableScratch ?? createPathfindingScratch(dim);
   const generation = preparePathfindingScratch(scratch, total);
@@ -557,8 +586,8 @@ export function findPath(
   const seenGeneration = scratch.seenGeneration;
   const closedGeneration = scratch.closedGeneration;
 
-  const startIdx = start.gz * dim + start.gx;
-  const goalIdx = goal.gz * dim + goal.gx;
+  const startIdx = startIndex;
+  const goalIdx = goalIndex;
 
   seenGeneration[startIdx] = generation;
   gScore[startIdx] = 0;
@@ -648,8 +677,8 @@ export function findPath(
   // String-pull smoothing with thick LOS capsule. Only final route waypoints
   // become objects; intermediate cell coordinates stay scalar values.
   const smoothed: Point2D[] = [];
-  let anchorX = startPoint.x;
-  let anchorZ = startPoint.z;
+  let anchorX = startPointX;
+  let anchorZ = startPointZ;
   let i = 0;
   while (i < rawPath.length) {
     let furthest = i;
