@@ -45,6 +45,7 @@ import {
 } from './artilleryBalance';
 import { hasAmbientBuildingAnimation } from './ambientBuildingAnimation';
 import { advanceVisualUpdateCadence, isFinalSimulationSubstep } from './visualUpdateCadence';
+import { syncUnitMeshRootTransform, syncDyingUnitMeshRootTransform } from './unitFramePresentation';
 import {
   activateParticlePoolEntry,
   deactivateParticlePoolEntry,
@@ -8251,23 +8252,19 @@ export class RtsEngine {
       this.unitRoleSiegeInstanceCursor = 0;
       this.unitBuffRingInstanceCursor = 0;
     }
-    // Sync unit roots and drive distance-locked procedural limb kinematics after
-    // every simulation step. Only frame-bound GPU instance buffers are deferred;
-    // combat, movement, root positions and immediate hit/swing animation stay live.
+    // Keep simulation and procedural animation live on every substep, but
+    // synchronize root transforms only once before the frame is rendered.
+    // Instanced decorations below share the same final-substep boundary.
     phaseStartedAt = measurePhases ? performance.now() : 0;
     for (const unit of this.units) {
       if (unit.hp <= 0) continue;
       const mesh = this.unitMeshes.get(unit.id);
       if (mesh) {
         if (unit.garrisonedInBuildingId) {
-          mesh.userData.unitAnimationAccumulator = 0;
-          mesh.visible = false;
+          syncUnitMeshRootTransform(mesh, unit, updateFramePresentation);
           continue;
         }
-        if (!mesh.visible) mesh.visible = true;
-        if (mesh.position.x !== unit.x || mesh.position.y !== 0 || mesh.position.z !== unit.z) {
-          mesh.position.set(unit.x, 0, unit.z);
-        }
+        syncUnitMeshRootTransform(mesh, unit, updateFramePresentation);
 
         const dx = unit.x - this.cameraTarget.x;
         const dz = unit.z - this.cameraTarget.z;
@@ -9672,6 +9669,9 @@ export class RtsEngine {
         // Unit died -> move mesh to smooth KO topple transition instead of sudden vanish!
         const mesh = unitMesh;
         if (mesh) {
+          // A unit can die before the final visual substep; place its topple
+          // effect at the actual death coordinates rather than the prior frame.
+          syncDyingUnitMeshRootTransform(mesh, unit.x, unit.z);
           this.unitMeshes.delete(unit.id);
           const badge = getCachedUnitBadgeByName(
             mesh.userData as UnitBadgeLookupCache<THREE.Sprite>,
