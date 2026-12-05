@@ -867,6 +867,157 @@ export interface TerrainObstacleQueryCandidates {
   bridges: TerrainPassableBridge[];
 }
 
+export interface TerrainObstaclePointQueryCandidates extends TerrainObstacleQueryCandidates {
+  /** Cliff collision applies an additional 0.75-unit animal clearance. */
+  cliffDiscs: TerrainBlockedDisc[];
+}
+
+export interface TerrainObstaclePointSpatialIndex {
+  cellSize: number;
+  cells: Map<number, TerrainObstaclePointQueryCandidates>;
+  empty: TerrainObstaclePointQueryCandidates;
+}
+
+const TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT = 91;
+
+/**
+ * Builds a static point-query grid for wildlife terrain steering. All indexed
+ * bounds are conservative; callers still run the exact terrain predicates.
+ * The world clamp bounds memory while covering every point accepted by the
+ * wildlife movement bounds check.
+ */
+export function createTerrainObstaclePointSpatialIndex(
+  rects: readonly TerrainBlockedRect[],
+  discs: readonly TerrainBlockedDisc[],
+  cliffDiscs: readonly TerrainBlockedDisc[],
+  bridges: readonly TerrainPassableBridge[],
+  requestedCellSize = 12,
+): TerrainObstaclePointSpatialIndex {
+  const cellSize = Number.isFinite(requestedCellSize) && requestedCellSize > 0
+    ? requestedCellSize
+    : 12;
+  const cells = new Map<number, TerrainObstaclePointQueryCandidates>();
+  const empty: TerrainObstaclePointQueryCandidates = {
+    rects: [],
+    discs: [],
+    bridges: [],
+    cliffDiscs: [],
+  };
+
+  const addToBounds = <T extends keyof TerrainObstaclePointQueryCandidates>(
+    field: T,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    obstacle: TerrainObstaclePointQueryCandidates[T][number],
+  ): void => {
+    if (
+      !Number.isFinite(minX) ||
+      !Number.isFinite(maxX) ||
+      !Number.isFinite(minZ) ||
+      !Number.isFinite(maxZ) ||
+      minX > maxX ||
+      minZ > maxZ ||
+      maxX < -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT ||
+      minX > TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT ||
+      maxZ < -TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT ||
+      minZ > TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT
+    ) return;
+
+    const startCellX = Math.floor(Math.max(-TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT, minX) / cellSize);
+    const endCellX = Math.floor(Math.min(TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT, maxX) / cellSize);
+    const startCellZ = Math.floor(Math.max(-TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT, minZ) / cellSize);
+    const endCellZ = Math.floor(Math.min(TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT, maxZ) / cellSize);
+    for (let cellX = startCellX; cellX <= endCellX; cellX++) {
+      for (let cellZ = startCellZ; cellZ <= endCellZ; cellZ++) {
+        const key = cellX * 65536 + cellZ;
+        let bucket = cells.get(key);
+        if (!bucket) {
+          bucket = { rects: [], discs: [], bridges: [], cliffDiscs: [] };
+          cells.set(key, bucket);
+        }
+        (bucket[field] as Array<typeof obstacle>).push(obstacle);
+      }
+    }
+  };
+
+  for (const rect of rects) {
+    if (!Number.isFinite(rect.x1) || !Number.isFinite(rect.z1) ||
+        !Number.isFinite(rect.x2) || !Number.isFinite(rect.z2)) continue;
+    const halfWidth = rect.halfWidth ?? (rect.kind === 'water' ? 9.8 : 2.6);
+    if (Number.isNaN(halfWidth) || halfWidth < 0) continue;
+    const padding = Number.isFinite(halfWidth) ? halfWidth : TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT * 2;
+    addToBounds(
+      'rects',
+      Math.min(rect.x1, rect.x2) - padding,
+      Math.max(rect.x1, rect.x2) + padding,
+      Math.min(rect.z1, rect.z2) - padding,
+      Math.max(rect.z1, rect.z2) + padding,
+      rect,
+    );
+  }
+
+  for (const disc of discs) {
+    if (!Number.isFinite(disc.x) || !Number.isFinite(disc.z) ||
+        Number.isNaN(disc.radius) || disc.radius < 0) continue;
+    const padding = Number.isFinite(disc.radius) ? disc.radius : TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT * 2;
+    addToBounds('discs', disc.x - padding, disc.x + padding, disc.z - padding, disc.z + padding, disc);
+  }
+
+  for (const disc of cliffDiscs) {
+    if (!Number.isFinite(disc.x) || !Number.isFinite(disc.z)) continue;
+    const reach = disc.radius + 0.75;
+    if (Number.isNaN(reach)) continue;
+    const padding = Number.isFinite(reach) ? Math.abs(reach) : TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT * 2;
+    addToBounds(
+      'cliffDiscs',
+      disc.x - padding,
+      disc.x + padding,
+      disc.z - padding,
+      disc.z + padding,
+      disc,
+    );
+  }
+
+  for (const bridge of bridges) {
+    if (
+      !Number.isFinite(bridge.x) ||
+      !Number.isFinite(bridge.z) ||
+      !Number.isFinite(bridge.halfWidth) ||
+      !Number.isFinite(bridge.halfLength) ||
+      !Number.isFinite(bridge.angle) ||
+      bridge.halfWidth < 0 ||
+      bridge.halfLength < 0
+    ) continue;
+    // The oriented bridge rectangle is fully enclosed by this bounding circle.
+    const radius = Math.hypot(bridge.halfWidth, bridge.halfLength);
+    const padding = Number.isFinite(radius) ? radius : TERRAIN_OBSTACLE_INDEX_WORLD_LIMIT * 2;
+    addToBounds(
+      'bridges',
+      bridge.x - padding,
+      bridge.x + padding,
+      bridge.z - padding,
+      bridge.z + padding,
+      bridge,
+    );
+  }
+
+  return { cellSize, cells, empty };
+}
+
+/** Returns the prebuilt terrain candidates for one world-grid cell without allocating. */
+export function getTerrainObstaclePointQueryCandidates(
+  index: TerrainObstaclePointSpatialIndex,
+  x: number,
+  z: number,
+): TerrainObstaclePointQueryCandidates {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return index.empty;
+  const cellX = Math.floor(x / index.cellSize);
+  const cellZ = Math.floor(z / index.cellSize);
+  return index.cells.get(cellX * 65536 + cellZ) ?? index.empty;
+}
+
 /**
  * Conservative broad phase for repeated point-in-terrain queries.
  * Every obstacle whose collision envelope can touch the expanded AABB is kept;
