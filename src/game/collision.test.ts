@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { BuildingEntity, ResourceNode, UnitEntity, UnitCategory } from '../types/game';
+import type {
+  BuildingEntity,
+  ResourceNode,
+  TerrainBlockedDisc,
+  TerrainBlockedRect,
+  TerrainPassableBridge,
+  UnitEntity,
+  UnitCategory,
+} from '../types/game';
 import {
   resolveUnitBuildingCollisions,
   resolveUnitResourceCollisions,
@@ -728,26 +736,26 @@ test('terrain obstacle AABB filtering rejects invalid bounds without throwing', 
 });
 
 test('wildlife terrain point index preserves exact water, bridge and cliff collision results', () => {
-  const rects = [
-    { x1: -20, z1: 0, x2: 20, z2: 0, kind: 'water' as const, halfWidth: 2.8 },
-    { x1: -7, z1: -14, x2: 4, z2: -9, kind: 'cliff' as const, halfWidth: 1.2 },
+  const rects: TerrainBlockedRect[] = [
+    { x1: -20, z1: 0, x2: 20, z2: 0, kind: 'water', halfWidth: 2.8 },
+    { x1: -7, z1: -14, x2: 4, z2: -9, kind: 'cliff', halfWidth: 1.2 },
   ];
-  const discs = [
-    { x: 6, z: 4, radius: 2.6, kind: 'water' as const },
-    { x: -14, z: 12, radius: 3.1, kind: 'cliff' as const },
+  const discs: TerrainBlockedDisc[] = [
+    { x: 6, z: 4, radius: 2.6, kind: 'water' },
+    { x: -14, z: 12, radius: 3.1, kind: 'cliff' },
   ];
-  const cliffDiscs = [
-    { x: 13, z: -8, radius: 2.2, kind: 'cliff' as const },
+  const cliffDiscs: TerrainBlockedDisc[] = [
+    { x: 13, z: -8, radius: 2.2, kind: 'cliff' },
     // The engine applies cliff clearance after the bridge passability exception.
-    { x: 0, z: 0, radius: 0.1, kind: 'cliff' as const },
+    { x: 0, z: 0, radius: 0.1, kind: 'cliff' },
   ];
-  const bridges = [
+  const bridges: TerrainPassableBridge[] = [
     { x: 0, z: 0, halfWidth: 2.4, halfLength: 7, angle: Math.PI / 4 },
     { x: 18, z: 13, halfWidth: 1.8, halfLength: 5.5, angle: -0.3 },
   ];
   const index = createTerrainObstaclePointSpatialIndex(rects, discs, cliffDiscs, bridges, 6);
 
-  const isCliffBlocked = (x: number, z: number, candidates: readonly typeof cliffDiscs[number][]) => {
+  const isCliffBlocked = (x: number, z: number, candidates: readonly TerrainBlockedDisc[]) => {
     for (const cliff of candidates) {
       const dx = x - cliff.x;
       const dz = z - cliff.z;
@@ -759,10 +767,10 @@ test('wildlife terrain point index preserves exact water, bridge and cliff colli
   const isFullyBlocked = (
     x: number,
     z: number,
-    waterRects: typeof rects,
-    waterDiscs: typeof discs,
-    passableBridges: typeof bridges,
-    cliffs: readonly typeof cliffDiscs[number][],
+    waterRects: TerrainBlockedRect[],
+    waterDiscs: TerrainBlockedDisc[],
+    passableBridges: TerrainPassableBridge[],
+    cliffs: readonly TerrainBlockedDisc[],
   ) => isPointInTerrainObstacle(x, z, waterRects, waterDiscs, passableBridges) ||
     isCliffBlocked(x, z, cliffs);
 
