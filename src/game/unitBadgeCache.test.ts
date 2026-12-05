@@ -189,3 +189,14 @@ test('unit badge refresh cadence ignores invalid time and safely waits for a val
   assert.equal(consumeUnitBadgeRefreshCadence(state, 200), true);
   assert.equal(state.badgeRefreshNextAtMs, 400);
 });
+
+
+test('distance-LOD-hidden badges keep their refresh deadline pending until visible', async () => {
+  const { shouldConsumeUnitBadgeRefreshCadence } = await import('./unitBadgeCache');
+  assert.equal(shouldConsumeUnitBadgeRefreshCadence(undefined), true,
+    'a badge that has not been resolved yet must retain its initial lookup cadence');
+  assert.equal(shouldConsumeUnitBadgeRefreshCadence(true), true,
+    'visible badges continue to refresh on the existing cadence');
+  assert.equal(shouldConsumeUnitBadgeRefreshCadence(false), false,
+    'hidden badges must not spend their refresh deadline on an invisible CanvasTexture');
+});

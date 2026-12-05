@@ -83,6 +83,7 @@ import {
 } from './wildlifeBadge';
 import {
   consumeUnitBadgeRefreshCadence,
+  shouldConsumeUnitBadgeRefreshCadence,
   hasUrgentUnitBadgeChange,
   getCachedUnitBadgeByName,
   isUnitBadgePresentationCacheCurrent,
@@ -9969,10 +9970,19 @@ export class RtsEngine {
           );
           // Damage/health labels and ordinary action text share the 5 Hz cadence.
           // Level and visibility changes remain immediate; hit-flash stays frame-driven.
+          // A cached badge hidden by distance LOD is not rendered, so do not
+          // spend CanvasTexture redraw work or consume its refresh deadline while
+          // it is invisible. The first visible frame after the deadline refreshes
+          // immediately; missing/new badges still keep their initial lookup cadence.
+          const cachedBadge = badgeCache.unitBadge;
+          const shouldConsumeRefreshCadence = shouldConsumeUnitBadgeRefreshCadence(
+            cachedBadge?.visible,
+          );
           const shouldSyncBadge =
             badgeVisibilityChanged ||
             hasImmediateBadgeChange ||
-            consumeUnitBadgeRefreshCadence(unit as any, unitBadgeWallClockNow);
+            (shouldConsumeRefreshCadence &&
+              consumeUnitBadgeRefreshCadence(unit as any, unitBadgeWallClockNow));
 
           // A new badge starts on its ID-derived phase instead of synchronizing
           // every unit in the same frame. Re-enabling an existing badge remains immediate.

@@ -157,3 +157,15 @@ export function consumeUnitBadgeRefreshCadence(
   state.badgeRefreshNextAtMs = wallClockNowMs + UNIT_BADGE_REFRESH_INTERVAL_MS;
   return true;
 }
+
+
+/**
+ * Distance-LOD-hidden badges are not sampled by the renderer. Keep their
+ * refresh deadline pending until they become visible again; absent badges
+ * still need their initial scheduled lookup/creation attempt.
+ */
+export function shouldConsumeUnitBadgeRefreshCadence(
+  badgeVisible: boolean | undefined,
+): boolean {
+  return badgeVisible !== false;
+}
