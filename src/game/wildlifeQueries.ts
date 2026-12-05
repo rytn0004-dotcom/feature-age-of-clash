@@ -865,10 +865,10 @@ function isActiveWildlifeHunter(unit: WildlifeInteractionUnit): boolean {
  * Returns the broad-phase radius needed for deer perception and active hunter reach.
  * Idle units and workers cannot inflate the radius or force a whole-map query.
  */
-export function getWildlifeInteractionQueryRadius(
-  units: readonly WildlifeInteractionUnit[],
+export function getWildlifeInteractionQueryRadius<Unit extends WildlifeInteractionUnit>(
+  units: readonly Unit[],
   detectRadius: number,
-  onUnitVisited?: (unit: WildlifeInteractionUnit) => void,
+  onUnitVisited?: (unit: Unit) => void,
 ): number {
   if (!Number.isFinite(detectRadius) || detectRadius < 0) return 0;
   let radius = detectRadius;
