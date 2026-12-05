@@ -108,6 +108,7 @@ import {
   isWildlifeHuntTargetViable,
   WILDLIFE_CARCASS_ASSIGNMENT_REFRESH_SECONDS,
   getWildlifeInteractionQueryRadius,
+  appendWildlifeAggroHunterCandidate,
   selectNearestWildlifeCarcassHarvesters,
   selectNearestWildlifeHuntParty,
   isWildlifeHuntLocationSafe,
@@ -828,6 +829,10 @@ export class RtsEngine {
   /** Cached indices of huntable wildlife; mineral, crop and fish nodes are not rescanned every step. */
   private wildlifeResourceNodeIndices: number[] = [];
   private wildlifeResourceRosterSource: ResourceNode[] | null = null;
+  /** Per-prey gathering rosters avoid rescanning every unit for each angry boar/aurochs. */
+  private wildlifeAggroHunterCandidatesByNode = new Map<string, UnitEntity[]>();
+  private wildlifeAggroHunterCandidateArrayPool: UnitEntity[][] = [];
+  private emptyWildlifeAggroHunterCandidates: UnitEntity[] = [];
   private wildlifeResourceRosterLength = -1;
   /** Wildlife health/motion defaults are sanitized once per resource-node object, never per step. */
   private initializedWildlifeNodes = new WeakSet<ResourceNode>();
@@ -2151,6 +2156,12 @@ export class RtsEngine {
     this.combatBuildingLookupLength = -1;
     this.resourceNodeLookupById.clear();
     this.resourceNodeLookupSource = null;
+    for (const candidates of this.wildlifeAggroHunterCandidatesByNode.values()) {
+      candidates.length = 0;
+      this.wildlifeAggroHunterCandidateArrayPool.push(candidates);
+    }
+    this.wildlifeAggroHunterCandidatesByNode.clear();
+    this.emptyWildlifeAggroHunterCandidates.length = 0;
     this.resourceNodeLookupLength = -1;
     this.returnDropOffBuildingsByKey.clear();
     this.returnDropOffReadyKeys.clear();
@@ -13125,7 +13136,29 @@ export class RtsEngine {
 
   private updateWildAnimals(dt: number) {
     const DETECT = 18;
-    const wildlifeInteractionQueryRadius = getWildlifeInteractionQueryRadius(this.units, DETECT);
+    const aggroCandidatesByNode = this.wildlifeAggroHunterCandidatesByNode;
+    const aggroCandidateArrayPool = this.wildlifeAggroHunterCandidateArrayPool;
+    for (const candidates of aggroCandidatesByNode.values()) {
+      candidates.length = 0;
+      aggroCandidateArrayPool.push(candidates);
+    }
+    aggroCandidatesByNode.clear();
+
+    const wildlifeInteractionQueryRadius = getWildlifeInteractionQueryRadius(
+      this.units,
+      DETECT,
+      (unit) => {
+        appendWildlifeAggroHunterCandidate(
+          unit,
+          (nodeId) => {
+            const targetNode = this.resourceNodeLookupById.get(nodeId);
+            return !!targetNode && isDangerousWildlifeSubtype(targetNode.subtype);
+          },
+          aggroCandidatesByNode,
+          aggroCandidateArrayPool,
+        );
+      },
+    );
     // Updated only when buildings are added, instead of rescanning every
     // building on every wildlife simulation slice.
     const maxBuildingCollisionRadius = this.maxBuildingCollisionRadius;
@@ -13260,8 +13293,10 @@ export class RtsEngine {
         // stepUnitGathering after receiving this node's explicit gather order.
         // Do not let unrelated attack-move units wound wildlife just by passing nearby.
 
+        const huntCandidates = aggroCandidatesByNode.get(node.id) ??
+          this.emptyWildlifeAggroHunterCandidates;
         const target = (node.animalAggroUntil || 0) > this.simTime
-          ? selectWildBoarAggroTarget(node.animalAggroTargetId, node.x, node.z, this.units, node.id)
+          ? selectWildBoarAggroTarget(node.animalAggroTargetId, node.x, node.z, huntCandidates, node.id)
           : null;
         if (!target) {
           node.animalAggroTargetId = undefined;
