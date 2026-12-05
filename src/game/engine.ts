@@ -13487,10 +13487,13 @@ export class RtsEngine {
             const settle = 1 - Math.exp(-10 * dt);
             const idleBlend = 1 - blend;
             const legShift = idleMotion.weightShift * 0.018 * idleBlend;
-            const legTargets = [legShift, -legShift, -legShift * 0.72, legShift * 0.72];
-            [parts.flLeg, parts.frLeg, parts.blLeg, parts.brLeg].forEach((leg, index) => {
-              leg.rotation.z += (legTargets[index] - leg.rotation.z) * settle;
-            });
+            const rearLegShift = legShift * 0.72;
+            // Keep this per-animal idle hot path allocation-free: the prior
+            // temporary target array and forEach callback were recreated every step.
+            parts.flLeg.rotation.z += (legShift - parts.flLeg.rotation.z) * settle;
+            parts.frLeg.rotation.z += (-legShift - parts.frLeg.rotation.z) * settle;
+            parts.blLeg.rotation.z += (-rearLegShift - parts.blLeg.rotation.z) * settle;
+            parts.brLeg.rotation.z += (rearLegShift - parts.brLeg.rotation.z) * settle;
             const bodySway = idleMotion.weightShift * 0.012 * idleBlend;
             parts.bodyPivot.rotation.z += (bodySway - parts.bodyPivot.rotation.z) * settle;
             const bodyHeight = 0.7 + idleMotion.breathing * 0.012 * idleBlend;
