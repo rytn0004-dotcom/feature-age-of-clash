@@ -13144,20 +13144,22 @@ export class RtsEngine {
     }
     aggroCandidatesByNode.clear();
 
+    const isDangerousHuntNode = (nodeId: string): boolean => {
+      const targetNode = this.resourceNodeLookupById.get(nodeId);
+      return !!targetNode && isDangerousWildlifeSubtype(targetNode.subtype);
+    };
+    const collectWildlifeAggroCandidate = (unit: UnitEntity): void => {
+      appendWildlifeAggroHunterCandidate(
+        unit,
+        isDangerousHuntNode,
+        aggroCandidatesByNode,
+        aggroCandidateArrayPool,
+      );
+    };
     const wildlifeInteractionQueryRadius = getWildlifeInteractionQueryRadius(
       this.units,
       DETECT,
-      (unit) => {
-        appendWildlifeAggroHunterCandidate(
-          unit,
-          (nodeId) => {
-            const targetNode = this.resourceNodeLookupById.get(nodeId);
-            return !!targetNode && isDangerousWildlifeSubtype(targetNode.subtype);
-          },
-          aggroCandidatesByNode,
-          aggroCandidateArrayPool,
-        );
-      },
+      collectWildlifeAggroCandidate,
     );
     // Updated only when buildings are added, instead of rescanning every
     // building on every wildlife simulation slice.
