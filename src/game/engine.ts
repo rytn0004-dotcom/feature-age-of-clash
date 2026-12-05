@@ -954,7 +954,7 @@ export class RtsEngine {
   private starRelicCarrierId: string | null = null;
   /** Local worker candidates and faction-first roster are reused while the relic is active. */
   private starRelicWorkerQueryScratch: UnitEntity[] = [];
-  private starRelicAiWorkerByFactionScratch = new Map<FactionId, UnitEntity>();
+  private starRelicAiWorkerByFactionScratch = new Map<string, UnitEntity>();
   private starRelicMesh: THREE.Group | null = null;
   /** Faction id -> simTime when the star-oath buff expires */
   private starOathUntil: Record<string, number> = {};
