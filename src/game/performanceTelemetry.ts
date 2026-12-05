@@ -21,6 +21,7 @@ export interface PerformanceSample {
   resourceCollisionAverageMs: number;
   combatSpatialIndexAverageMs: number;
   wildlifeUpdateAverageMs: number;
+  contestedUpdateAverageMs: number;
   unitVisualSyncAverageMs: number;
   simulationOtherAverageMs: number;
   renderCallAverageMs: number;
@@ -199,6 +200,7 @@ const CSV_COLUMNS: (keyof PerformanceSample)[] = [
   'resourceCollisionAverageMs',
   'combatSpatialIndexAverageMs',
   'wildlifeUpdateAverageMs',
+  'contestedUpdateAverageMs',
   'unitVisualSyncAverageMs',
   'simulationOtherAverageMs',
   'renderCallAverageMs',
