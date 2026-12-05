@@ -71,6 +71,8 @@ import {
   resolveStarRelicDelivery,
   starRelicChannelComplete,
   starRelicShouldFall,
+  selectNearestStarRelicWorker,
+  rebuildStarRelicAiWorkerRosterByFaction,
   STAR_RELIC_CHANNEL_SEC,
   STAR_RELIC_FALL_AT,
 } from './rules';
@@ -2517,6 +2519,122 @@ test('star relic: falls once, channels only while a worker stands on it, and del
     }),
     'none'
   );
+});
+
+test('star relic worker selection uses nearby candidates and preserves roster-order distance ties', () => {
+  const makeWorker = (
+    id: string,
+    x: number,
+    z: number,
+    extra: {
+      hp?: number;
+      category?: string;
+      isNaval?: boolean;
+      garrisonedInBuildingId?: string;
+    } = {},
+  ) => ({
+    id,
+    x,
+    z,
+    hp: extra.hp ?? 100,
+    faction: 'blue',
+    garrisonedInBuildingId: extra.garrisonedInBuildingId,
+    state: 'idle',
+    unitDef: {
+      category: extra.category ?? 'worker',
+      isNaval: extra.isNaval ?? false,
+    },
+  });
+
+  const firstTie = makeWorker('first-tie', -1, 0);
+  const secondTie = makeWorker('second-tie', 1, 0);
+  const closer = makeWorker('closer', 0, 0.5);
+  const dead = makeWorker('dead', 0, 0, { hp: 0 });
+  const naval = makeWorker('naval', 0, 0, { isNaval: true });
+  const soldier = makeWorker('soldier', 0, 0, { category: 'melee' });
+  const garrisoned = makeWorker('garrisoned', 0, 0, { garrisonedInBuildingId: 'keep' });
+  const outside = makeWorker('outside', 2.16, 0);
+  const roster = [firstTie, secondTie, closer, dead, naval, soldier, garrisoned, outside];
+
+  assert.equal(
+    selectNearestStarRelicWorker(
+      [secondTie, closer, outside, garrisoned, soldier, naval, dead, firstTie],
+      roster,
+      0,
+      0,
+      2.15,
+    ),
+    closer,
+    'the nearest eligible worker wins and invalid candidates are excluded',
+  );
+  assert.equal(
+    selectNearestStarRelicWorker([secondTie, firstTie], roster, 0, 0, 2.15),
+    firstTie,
+    'equal-distance candidates retain the original this.units roster order',
+  );
+  assert.equal(selectNearestStarRelicWorker([outside], roster, 0, 0, 2.15), null);
+});
+
+test('star relic AI dispatch roster keeps the first eligible worker per faction', () => {
+  const makeWorker = (
+    id: string,
+    faction: string,
+    state: string,
+    extra: {
+      hp?: number;
+      category?: string;
+      isNaval?: boolean;
+      garrisonedInBuildingId?: string;
+      currentActionText?: string;
+    } = {},
+  ) => ({
+    id,
+    x: 0,
+    z: 0,
+    hp: extra.hp ?? 100,
+    faction,
+    garrisonedInBuildingId: extra.garrisonedInBuildingId,
+    state,
+    currentActionText: extra.currentActionText,
+    unitDef: {
+      category: extra.category ?? 'worker',
+      isNaval: extra.isNaval ?? false,
+    },
+  });
+
+  const firstBlue = makeWorker('blue-first', 'blue', 'idle');
+  const secondBlue = makeWorker('blue-second', 'blue', 'idle');
+  const enRouteRed = makeWorker('red-en-route', 'red', 'moving', { currentActionText: '前往星誓' });
+  const ignoredRedIdle = makeWorker('red-idle', 'red', 'idle');
+  const activeGreen = makeWorker('green-active', 'green', 'moving', { currentActionText: '採集木材' });
+  const deadGold = makeWorker('gold-dead', 'gold', 'idle', { hp: 0 });
+  const navalGold = makeWorker('gold-naval', 'gold', 'idle', { isNaval: true });
+  const soldierGold = makeWorker('gold-soldier', 'gold', 'idle', { category: 'melee' });
+  const garrisonedGold = makeWorker('gold-garrisoned', 'gold', 'idle', { garrisonedInBuildingId: 'keep' });
+  const roster = [
+    firstBlue,
+    secondBlue,
+    enRouteRed,
+    ignoredRedIdle,
+    activeGreen,
+    deadGold,
+    navalGold,
+    soldierGold,
+    garrisonedGold,
+  ];
+  const output = new Map<string, typeof firstBlue>();
+
+  assert.equal(rebuildStarRelicAiWorkerRosterByFaction(roster, output), output);
+  assert.deepEqual([...output.entries()].map(([faction, unit]) => [faction, unit.id]), [
+    ['blue', 'blue-first'],
+    ['red', 'red-en-route'],
+  ]);
+
+  const nextRoster = [secondBlue, firstBlue, activeGreen];
+  rebuildStarRelicAiWorkerRosterByFaction(nextRoster, output);
+  assert.deepEqual([...output.entries()].map(([faction, unit]) => [faction, unit.id]), [
+    ['blue', 'blue-second'],
+  ], 'a rebuild clears stale factions and retains the new roster-first eligible unit');
 });
 
 test('contested shrines: evaluates opposing teams, retains persistent owner summary when empty, and reports contested battles', async () => {
