@@ -40,7 +40,7 @@ test('unit visual LOD world scale: rotated axes retain their scale magnitudes', 
 
 test('unit visual LOD world scale: sheared basis uses the longest matrix column', () => {
   assert.equal(
-    getMaxWorldScaleFromMatrixElements(matrix([2, 0, 0], [1, 3, 0], [0, 0, 4])),
+    getMaxWorldScaleFromMatrixElements(matrix([2, 0, 0], [1, 3, 0], [0, 0, 3])),
     Math.sqrt(10),
   );
 });
