@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getMaxWorldScaleFromMatrixElements } from './unitVisualLodTransform';
 import { isGateDoorRotationSettled } from './gateDoorAnimation';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -9883,14 +9884,13 @@ export function updateDistanceShadowLod(
 
   if (cache.parts.length === 0) return;
 
-  group.updateMatrixWorld(true);
+  // Shadow LOD reads only the group's world transform; recursively updating
+  // every animated child mesh here duplicated the unit-visual LOD matrix walk.
+  group.updateWorldMatrix(true, false);
   distanceShadowLodWorldCenter.copy(cache.localCenter).applyMatrix4(group.matrixWorld);
-  group.getWorldScale(distanceShadowLodWorldScale);
   const worldScale = Math.max(
     0.0001,
-    Math.abs(distanceShadowLodWorldScale.x),
-    Math.abs(distanceShadowLodWorldScale.y),
-    Math.abs(distanceShadowLodWorldScale.z)
+    getMaxWorldScaleFromMatrixElements(group.matrixWorld.elements),
   );
   const distance = Math.max(0.001, camera.position.distanceTo(distanceShadowLodWorldCenter));
   const safeHeight = Math.max(1, viewportHeight);
@@ -10002,6 +10002,12 @@ export function updateUnitVisualLod(
   if (!parts?.length && !identityParts?.length && !badge && !roleMarker) return;
 
   group.updateMatrixWorld(true);
+  // The root world matrix is now current. Reuse its maximum axis scale for
+  // all identity, badge and role-marker LOD checks instead of decomposing it per part.
+  const worldScale = Math.max(
+    0.0001,
+    getMaxWorldScaleFromMatrixElements(group.matrixWorld.elements),
+  );
   const safeHeight = Math.max(1, viewportHeight);
   const focalPixels = safeHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * 0.5));
 
@@ -10025,13 +10031,6 @@ export function updateUnitVisualLod(
   for (const part of identityParts || []) {
     if (!part.baseVisible) continue;
     unitIdentityLodWorldCenter.copy(part.localCenter).applyMatrix4(group.matrixWorld);
-    group.getWorldScale(unitIdentityLodWorldScale);
-    const worldScale = Math.max(
-      0.0001,
-      Math.abs(unitIdentityLodWorldScale.x),
-      Math.abs(unitIdentityLodWorldScale.y),
-      Math.abs(unitIdentityLodWorldScale.z)
-    );
     const distance = Math.max(0.001, camera.position.distanceTo(unitIdentityLodWorldCenter));
     const projectedRadius = (part.localRadius * worldScale * focalPixels) / distance;
     const threshold = part.wasVisible ? 5.5 : 8.5;
@@ -10041,14 +10040,7 @@ export function updateUnitVisualLod(
   }
 
   if (badge || roleMarker) {
-    group.getWorldPosition(unitLodWorldCenter);
-    group.getWorldScale(unitIdentityLodWorldScale);
-    const worldScale = Math.max(
-      0.0001,
-      Math.abs(unitIdentityLodWorldScale.x),
-      Math.abs(unitIdentityLodWorldScale.y),
-      Math.abs(unitIdentityLodWorldScale.z)
-    );
+    unitLodWorldCenter.setFromMatrixPosition(group.matrixWorld);
     const distance = Math.max(0.001, camera.position.distanceTo(unitLodWorldCenter));
     const projectedHeight = (2.55 * worldScale * focalPixels) / distance;
     if (badge) {
