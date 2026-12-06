@@ -13,6 +13,7 @@ import { createBuildingAgeEvolutionKit, createBuildingFacadeKit, createBuildingH
 import { getMongolBuildingModelProfile, type MongolBuildingModelProfile } from './mongolBuildingModelProfile';
 import { createUnitBadgeStaticLayerCache, createUnitBadgeStaticLayerKey, getCachedUnitBadgeStaticLayer } from './unitBadgeStaticLayerCache';
 import {
+  getBadgeSpriteCanvasRedrawPlan,
   isBadgeSpritePresentationCacheCurrent,
   updateBadgeSpritePresentationCache,
   type BadgeSpritePresentationCache,
@@ -6390,6 +6391,18 @@ export function disposeSettlementEnvironment(group: THREE.Group | null): void {
 
 const unitBadgeStaticLayerCache = createUnitBadgeStaticLayerCache<HTMLCanvasElement>();
 
+function restoreBadgeCanvasRegion(
+  context: CanvasRenderingContext2D,
+  staticLayer: HTMLCanvasElement,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  context.clearRect(x, y, width, height);
+  context.drawImage(staticLayer, x, y, width, height, x, y, width, height);
+}
+
 function createUnitBadgeStaticLayer(
   title: string,
   icon: string,
@@ -6454,7 +6467,8 @@ export function createBadgeCanvas(
   actionText?: string,
   isUnderAttack = false,
   showHealthBar = true,
-  reusableCanvas?: HTMLCanvasElement
+  reusableCanvas?: HTMLCanvasElement,
+  redrawPlan?: ReturnType<typeof getBadgeSpriteCanvasRedrawPlan>,
 ): HTMLCanvasElement {
   const canvas = reusableCanvas ?? document.createElement('canvas');
   const desiredHeight = showHealthBar ? 80 : actionText ? 58 : 36;
@@ -6479,16 +6493,29 @@ export function createBadgeCanvas(
     staticLayerKey,
     () => createUnitBadgeStaticLayer(title, icon, isEnemy, isResource, isUnderAttack, desiredHeight),
   );
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(staticLayer, 0, 0);
+  const plan = redrawPlan ?? { full: true, value: true, action: true, health: true };
+  if (plan.full) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(staticLayer, 0, 0);
+  } else {
+    if (plan.value) restoreBadgeCanvasRegion(ctx, staticLayer, 80, 4, 176, 26);
+    if (plan.action) restoreBadgeCanvasRegion(ctx, staticLayer, 14, 32, 232, 20);
+    if (plan.health && showHealthBar) {
+      const healthY = actionText ? 58 : 46;
+      const healthHeight = actionText ? 10 : 12;
+      restoreBadgeCanvasRegion(ctx, staticLayer, 14, healthY, 232, healthHeight);
+    }
+  }
 
-  ctx.font = 'bold 15px monospace';
-  ctx.fillStyle = isUnderAttack ? '#fecaca' : isResource ? '#fbbf24' : isEnemy ? '#fca5a5' : '#93c5fd';
-  ctx.textAlign = 'right';
-  ctx.fillText(valueText, 246, 26);
-  ctx.textAlign = 'left';
+  if (plan.value) {
+    ctx.font = 'bold 15px monospace';
+    ctx.fillStyle = isUnderAttack ? '#fecaca' : isResource ? '#fbbf24' : isEnemy ? '#fca5a5' : '#93c5fd';
+    ctx.textAlign = 'right';
+    ctx.fillText(valueText, 246, 26);
+    ctx.textAlign = 'left';
+  }
 
-  if (actionText) {
+  if (actionText && plan.action) {
     let statusBg = 'rgba(51, 65, 85, 0.8)';
     let statusColor = '#e2e8f0';
     if (isUnderAttack) {
@@ -6519,7 +6546,7 @@ export function createBadgeCanvas(
     ctx.fillText(actionText, 20, 46);
   }
 
-  if (showHealthBar) {
+  if (showHealthBar && plan.health) {
     const barY = actionText ? 58 : 46;
     const barH = actionText ? 10 : 12;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
@@ -6632,6 +6659,47 @@ export function updateBadgeSprite(
     typeof (currentTexture.image as HTMLCanvasElement).getContext === 'function'
       ? currentTexture.image as HTMLCanvasElement
       : undefined;
+  const backingTextureMatches = !!presentationCache &&
+    presentationCache.texture === currentTexture &&
+    presentationCache.textureImage === currentTexture?.image &&
+    presentationCache.textureVersion === currentTexture?.version;
+  const redrawPlan = backingTextureMatches
+    ? getBadgeSpriteCanvasRedrawPlan(presentationCache, {
+        title,
+        icon,
+        valueText,
+        ratio,
+        isEnemy,
+        isResource,
+        actionText,
+        isUnderAttack,
+        showHealthBar,
+      })
+    : { full: true, value: true, action: true, health: true };
+
+  if (!redrawPlan.full && !redrawPlan.value && !redrawPlan.action && !redrawPlan.health) {
+    // Full-health badges hide the health bar, so an HP ratio change is not visible.
+    // Advance the cache without clearing the canvas or uploading an unchanged texture.
+    sprite.scale.y = desiredScaleY;
+    badgeUserData.badgePresentationCache = updateBadgeSpritePresentationCache(
+      presentationCache,
+      currentTexture,
+      currentTexture.image,
+      currentTexture.version,
+      desiredScaleY,
+      title,
+      icon,
+      valueText,
+      ratio,
+      isEnemy,
+      isResource,
+      actionText,
+      isUnderAttack,
+      showHealthBar,
+    );
+    return;
+  }
+
   const canvas = createBadgeCanvas(
     title,
     icon,
@@ -6643,6 +6711,7 @@ export function updateBadgeSprite(
     isUnderAttack,
     showHealthBar,
     reusableCanvas,
+    redrawPlan,
   );
 
   let updatedTexture: THREE.Texture;

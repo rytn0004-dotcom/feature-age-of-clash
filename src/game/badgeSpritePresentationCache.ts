@@ -14,6 +14,60 @@ export interface BadgeSpritePresentationCache<TTexture extends object = object> 
   showHealthBar: boolean;
 }
 
+export interface BadgeSpritePresentationValues {
+  title: string;
+  icon: string;
+  valueText: string;
+  ratio: number;
+  isEnemy: boolean;
+  isResource: boolean;
+  actionText: string | undefined;
+  isUnderAttack: boolean;
+  showHealthBar: boolean;
+}
+
+export interface BadgeSpriteCanvasRedrawPlan {
+  /** The static badge presentation or canvas layout changed, so redraw every layer. */
+  full: boolean;
+  /** Refresh the upper-right HP/value label. */
+  value: boolean;
+  /** Refresh the action/status pill. */
+  action: boolean;
+  /** Refresh the health bar. */
+  health: boolean;
+}
+
+/**
+ * Keep the cached background/name raster intact when only live badge values change.
+ * Presence/layout and static identity changes still request a full redraw.
+ */
+export function getBadgeSpriteCanvasRedrawPlan<TTexture extends object>(
+  previous: BadgeSpritePresentationCache<TTexture> | undefined,
+  next: BadgeSpritePresentationValues,
+): BadgeSpriteCanvasRedrawPlan {
+  if (!previous) return { full: true, value: true, action: true, health: true };
+
+  const nextHeight = next.showHealthBar ? 80 : next.actionText ? 58 : 36;
+  const previousHeight = previous.showHealthBar ? 80 : previous.actionText ? 58 : 36;
+  const full =
+    previousHeight !== nextHeight ||
+    !!previous.actionText !== !!next.actionText ||
+    previous.title !== next.title ||
+    previous.icon !== next.icon ||
+    previous.isEnemy !== next.isEnemy ||
+    previous.isResource !== next.isResource ||
+    previous.isUnderAttack !== next.isUnderAttack ||
+    previous.showHealthBar !== next.showHealthBar;
+
+  if (full) return { full: true, value: true, action: true, health: true };
+  return {
+    full: false,
+    value: previous.valueText !== next.valueText,
+    action: previous.actionText !== next.actionText,
+    health: next.showHealthBar && !Object.is(previous.ratio, next.ratio),
+  };
+}
+
 /**
  * Exact presentation identity lets repeated building/resource badge updates
  * skip Canvas2D work and CanvasTexture uploads when nothing visible changed.
