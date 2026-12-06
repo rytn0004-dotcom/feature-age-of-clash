@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getLodFocalPixels } from './unitVisualLodTransform';
 import { DEER_ASSET_FORWARD_ALIGNMENT_YAW } from './wildlifeFacing';
 
 export type KayKitTreeVariant = 'A' | 'B';
@@ -191,7 +192,8 @@ export function updateDeerVisualLod(
   root: THREE.Group,
   camera: THREE.PerspectiveCamera,
   viewportHeight: number,
-  forceHighDetail = false
+  forceHighDetail = false,
+  cachedFocalPixels?: number,
 ): void {
   const detailedVisual = root.userData.deerDetailedVisual as THREE.Group | undefined;
   const simplifiedVisual = root.userData.deerAssetLod as THREE.Group | undefined;
@@ -206,8 +208,8 @@ export function updateDeerVisualLod(
 
   const distance = Math.max(0.001, camera.position.distanceTo(deerLodWorldCenter));
   const safeHeight = Math.max(1, viewportHeight);
-  const focalPixels = safeHeight /
-    (2 * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * 0.5));
+  const focalPixels = cachedFocalPixels ??
+    getLodFocalPixels(safeHeight, camera.getEffectiveFOV());
   const projectedRadius = (0.9 * deerLodWorldScale.x * focalPixels) / distance;
   const wasDetailed = root.userData.deerLodUsingDetailed !== false;
   const showDetailed = forceHighDetail || (wasDetailed ? projectedRadius >= 19 : projectedRadius >= 25);
@@ -293,7 +295,8 @@ export function attachKayKitTreeLod(
 export function updateTreeVisualLod(
   root: THREE.Group,
   camera: THREE.PerspectiveCamera,
-  viewportHeight: number
+  viewportHeight: number,
+  cachedFocalPixels?: number,
 ): void {
   const detailedVisual = root.userData.treeDetailedVisual as THREE.Group | undefined;
   const simplifiedVisual = root.userData.treeAssetLod as THREE.Group | undefined;
@@ -308,7 +311,8 @@ export function updateTreeVisualLod(
 
   const distance = Math.max(0.001, camera.position.distanceTo(treeLodWorldCenter));
   const safeHeight = Math.max(1, viewportHeight);
-  const focalPixels = safeHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * 0.5));
+  const focalPixels = cachedFocalPixels ??
+    getLodFocalPixels(safeHeight, camera.getEffectiveFOV());
   const worldRadius = 2.15 * treeLodWorldScale.x;
   const projectedRadius = (worldRadius * focalPixels) / distance;
   const wasDetailed = root.userData.treeLodUsingDetailed !== false;
@@ -466,7 +470,8 @@ export function updateFishVisualLod(
   root: THREE.Group,
   camera: THREE.PerspectiveCamera,
   viewportHeight: number,
-  forceHighDetail = false
+  forceHighDetail = false,
+  cachedFocalPixels?: number,
 ): void {
   const detailedVisual = root.userData.fishDetailedVisual as THREE.Group | undefined;
   const simplifiedVisual = root.userData.fishAssetLod as THREE.Group | undefined;
@@ -481,8 +486,8 @@ export function updateFishVisualLod(
 
   const distance = Math.max(0.001, camera.position.distanceTo(fishLodWorldCenter));
   const safeHeight = Math.max(1, viewportHeight);
-  const focalPixels = safeHeight /
-    (2 * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * 0.5));
+  const focalPixels = cachedFocalPixels ??
+    getLodFocalPixels(safeHeight, camera.getEffectiveFOV());
   const projectedRadius = (1.05 * fishLodWorldScale.x * focalPixels) / distance;
   const wasDetailed = root.userData.fishLodUsingDetailed !== false;
   const showDetailed = forceHighDetail || (wasDetailed ? projectedRadius >= 24 : projectedRadius >= 30);

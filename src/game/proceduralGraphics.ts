@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getMaxWorldScaleFromMatrixElements } from './unitVisualLodTransform';
+import { getLodFocalPixels, getMaxWorldScaleFromMatrixElements } from './unitVisualLodTransform';
 import { isGateDoorRotationSettled } from './gateDoorAnimation';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -9790,7 +9790,8 @@ export function updateBuildingVisualLod(
   group: THREE.Group,
   camera: THREE.PerspectiveCamera,
   viewportHeight: number,
-  forceHighDetail = false
+  forceHighDetail = false,
+  cachedFocalPixels?: number,
 ): void {
   const parts = group.userData.buildingLodParts as BuildingDistanceLodPart[] | undefined;
   const localCenter = group.userData.buildingLodCenter as THREE.Vector3 | undefined;
@@ -9801,7 +9802,8 @@ export function updateBuildingVisualLod(
   buildingLodWorldCenter.copy(localCenter).applyMatrix4(group.matrixWorld);
   const distance = Math.max(0.001, camera.position.distanceTo(buildingLodWorldCenter));
   const safeHeight = Math.max(1, viewportHeight);
-  const focalPixels = safeHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * 0.5));
+  const focalPixels = cachedFocalPixels ??
+    getLodFocalPixels(safeHeight, camera.getEffectiveFOV());
   const worldRadius = localRadius * group.matrixWorld.getMaxScaleOnAxis();
   const projectedRadius = (worldRadius * focalPixels) / distance;
 
@@ -9838,7 +9840,8 @@ export function updateDistanceShadowLod(
   group: THREE.Group,
   camera: THREE.PerspectiveCamera,
   viewportHeight: number,
-  forceShadows = false
+  forceShadows = false,
+  cachedFocalPixels?: number,
 ): void {
   let cache = group.userData.distanceShadowLodCache as DistanceShadowLodCache | undefined;
   if (!cache) {
@@ -9894,8 +9897,8 @@ export function updateDistanceShadowLod(
   );
   const distance = Math.max(0.001, camera.position.distanceTo(distanceShadowLodWorldCenter));
   const safeHeight = Math.max(1, viewportHeight);
-  const focalPixels = safeHeight /
-    (2 * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * 0.5));
+  const focalPixels = cachedFocalPixels ??
+    getLodFocalPixels(safeHeight, camera.getEffectiveFOV());
   const projectedRadius = (cache.localRadius * worldScale * focalPixels) / distance;
   const wasCasting = group.userData.distanceShadowLodEnabled !== false;
   const shouldCast = forceShadows || (wasCasting ? projectedRadius >= 15 : projectedRadius >= 20);
@@ -9993,7 +9996,8 @@ export function updateUnitVisualLod(
   camera: THREE.PerspectiveCamera,
   viewportHeight: number,
   forceHighDetail = false,
-  unitLevel = 1
+  unitLevel = 1,
+  cachedFocalPixels?: number,
 ): void {
   const parts = group.userData.distanceLodParts as UnitDistanceLodPart[] | undefined;
   const identityParts = group.userData.identityLodParts as UnitIdentityLodPart[] | undefined;
@@ -10009,7 +10013,8 @@ export function updateUnitVisualLod(
     getMaxWorldScaleFromMatrixElements(group.matrixWorld.elements),
   );
   const safeHeight = Math.max(1, viewportHeight);
-  const focalPixels = safeHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * 0.5));
+  const focalPixels = cachedFocalPixels ??
+    getLodFocalPixels(safeHeight, camera.getEffectiveFOV());
 
   for (const part of parts || []) {
     if (!part.baseVisible) continue;

@@ -10,6 +10,7 @@ import {
   getUnitAnimationUpdateIntervalSeconds,
   getUnitAnimationPhaseOffsetSeconds,
 } from './unitLodSelection';
+import { getLodFocalPixels } from './unitVisualLodTransform';
 import { hasMovementGoalShifted, setUnitVelocity, isWithinRadius2D, isBeyondRadius2D } from './unitMotion';
 import {
   createUnitDecorationInstanceSnapshot,
@@ -8670,6 +8671,8 @@ export class RtsEngine {
     if (updateResources) this.resourceLodAccumulator = 0;
 
     this.camera.updateMatrixWorld(true);
+    // Camera FOV and viewport are shared by every object in this LOD pass.
+    const lodFocalPixels = getLodFocalPixels(viewportHeight, this.camera.getEffectiveFOV());
 
     if (updateUnits) {
       const highDetailUnitIds = this.unitAnimationHighDetailIds;
@@ -8728,8 +8731,8 @@ export class RtsEngine {
         );
 
         if (!unitCameraChanged && !stateChanged) continue;
-        updateUnitVisualLod(mesh, this.camera, viewportHeight, forceHighDetail, unit.level || 1);
-        updateDistanceShadowLod(mesh, this.camera, viewportHeight, forceHighDetail);
+        updateUnitVisualLod(mesh, this.camera, viewportHeight, forceHighDetail, unit.level || 1, lodFocalPixels);
+        updateDistanceShadowLod(mesh, this.camera, viewportHeight, forceHighDetail, lodFocalPixels);
         roleMarkersDirty = true;
       }
 
@@ -8747,8 +8750,8 @@ export class RtsEngine {
         const forceHighDetail =
           this.selectedBuildingId === building.id ||
           this.inspectedEntity?.type === 'building' && this.inspectedEntity.id === building.id;
-        updateBuildingVisualLod(mesh, this.camera, viewportHeight, forceHighDetail);
-        updateDistanceShadowLod(mesh, this.camera, viewportHeight, forceHighDetail);
+        updateBuildingVisualLod(mesh, this.camera, viewportHeight, forceHighDetail, lodFocalPixels);
+        updateDistanceShadowLod(mesh, this.camera, viewportHeight, forceHighDetail, lodFocalPixels);
       });
       this.buildingVisualLodPendingCount = Math.max(
         0,
@@ -8761,13 +8764,13 @@ export class RtsEngine {
       const processed = this.resourceVisualLodQueue.process(64, (mesh) => {
         if (!mesh.visible || !mesh.parent) return;
         const isSelected = this.selectedNodeId === mesh.userData.id;
-        updateDistanceShadowLod(mesh, this.camera, viewportHeight, isSelected);
-        if (mesh.userData.treeAssetLod) updateTreeVisualLod(mesh, this.camera, viewportHeight);
+        updateDistanceShadowLod(mesh, this.camera, viewportHeight, isSelected, lodFocalPixels);
+        if (mesh.userData.treeAssetLod) updateTreeVisualLod(mesh, this.camera, viewportHeight, lodFocalPixels);
         if (mesh.userData.deerAssetLod) {
-          updateDeerVisualLod(mesh, this.camera, viewportHeight, isSelected);
+          updateDeerVisualLod(mesh, this.camera, viewportHeight, isSelected, lodFocalPixels);
         }
         if (mesh.userData.fishAssetLod) {
-          updateFishVisualLod(mesh, this.camera, viewportHeight, isSelected);
+          updateFishVisualLod(mesh, this.camera, viewportHeight, isSelected, lodFocalPixels);
         }
       });
       this.resourceVisualLodPendingCount = Math.max(
@@ -8780,9 +8783,9 @@ export class RtsEngine {
     if (updateUnits && this.selectedNodeId) {
       const mesh = this.nodeMeshes.get(this.selectedNodeId);
       if (mesh) {
-        updateDistanceShadowLod(mesh, this.camera, viewportHeight, true);
-        if (mesh.userData.deerAssetLod) updateDeerVisualLod(mesh, this.camera, viewportHeight, true);
-        if (mesh.userData.fishAssetLod) updateFishVisualLod(mesh, this.camera, viewportHeight, true);
+        updateDistanceShadowLod(mesh, this.camera, viewportHeight, true, lodFocalPixels);
+        if (mesh.userData.deerAssetLod) updateDeerVisualLod(mesh, this.camera, viewportHeight, true, lodFocalPixels);
+        if (mesh.userData.fishAssetLod) updateFishVisualLod(mesh, this.camera, viewportHeight, true, lodFocalPixels);
       }
     }
   }

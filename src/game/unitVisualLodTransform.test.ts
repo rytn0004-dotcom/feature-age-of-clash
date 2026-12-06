@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getMaxWorldScaleFromMatrixElements } from './unitVisualLodTransform';
+import { getLodFocalPixels, getMaxWorldScaleFromMatrixElements } from './unitVisualLodTransform';
 
 const matrix = (
   xAxis: readonly [number, number, number],
@@ -52,4 +52,18 @@ test('unit visual LOD world scale: malformed matrices preserve NaN propagation',
     Number.isNaN(getMaxWorldScaleFromMatrixElements(malformed)),
     true,
   );
+});
+
+
+test('unit visual LOD focal pixels match the vertical-FOV projection formula', () => {
+  const expected = 800 / (2 * Math.tan((60 * Math.PI / 180) * 0.5));
+  assert.ok(Math.abs(getLodFocalPixels(800, 60) - expected) < 1e-10);
+});
+
+test('unit visual LOD focal pixels retain minimum viewport and invalid-FOV behavior', () => {
+  assert.equal(
+    getLodFocalPixels(-10, 60),
+    1 / (2 * Math.tan((60 * Math.PI / 180) * 0.5)),
+  );
+  assert.equal(Number.isNaN(getLodFocalPixels(800, Number.NaN)), true);
 });
