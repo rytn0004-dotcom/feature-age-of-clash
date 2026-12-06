@@ -6677,11 +6677,11 @@ export function updateBadgeSprite(
       })
     : { full: true, value: true, action: true, health: true };
 
-  if (!redrawPlan.full && !redrawPlan.value && !redrawPlan.action && !redrawPlan.health) {
+  if (currentTexture && !redrawPlan.full && !redrawPlan.value && !redrawPlan.action && !redrawPlan.health) {
     // Full-health badges hide the health bar, so an HP ratio change is not visible.
     // Advance the cache without clearing the canvas or uploading an unchanged texture.
     sprite.scale.y = desiredScaleY;
-    badgeUserData.badgePresentationCache = updateBadgeSpritePresentationCache(
+    badgeUserData.badgePresentationCache = updateBadgeSpritePresentationCache<THREE.Texture>(
       presentationCache,
       currentTexture,
       currentTexture.image,
