@@ -8262,6 +8262,7 @@ export class RtsEngine {
     // synchronize root transforms only once before the frame is rendered.
     // Instanced decorations below share the same final-substep boundary.
     phaseStartedAt = measurePhases ? performance.now() : 0;
+    const animationHighDetailIds = this.unitAnimationHighDetailIds;
     for (const unit of this.units) {
       if (unit.hp <= 0) continue;
       const mesh = this.unitMeshes.get(unit.id);
