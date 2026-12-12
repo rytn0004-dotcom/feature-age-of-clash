@@ -659,7 +659,7 @@ test('collision scratch: reuses collision maps, entries, buckets and candidate b
   assert.equal(scratch.unitIndex.buckets, unitMap);
   assert.equal(scratch.unitIndex.entries, unitEntries);
   assert.ok(previousUnitEntries.has(scratch.unitIndex.entries[0]!), 'an existing entity entry object should be recycled');
-  const packedNextCellKey = 16 * (2 ** 26) + 16;
+  const packedNextCellKey = 21 * (2 ** 26) + 21;
   assert.ok(previousUnitBuckets.has(scratch.unitIndex.buckets.get(packedNextCellKey)!), 'an existing unit bucket array should be recycled');
   assert.equal(scratch.unitCandidates, unitCandidates);
   assert.deepEqual(scratch.unitIndex.entries.map(entry => entry?.item.id), ['next-unit']);
@@ -850,26 +850,29 @@ test('collision grid: packs negative cells and safely falls back for extreme coo
   resolveUnitUnitCollisions(units, 0, scratch);
 
   const keys = [...scratch.unitIndex.buckets.keys()];
-  assert.ok(keys.includes(-5 * (2 ** 26) - 9), 'ordinary negative cells should use packed numeric keys');
-  assert.ok(keys.includes('0:150000000'), 'large positive cells should use the safe string fallback');
-  assert.ok(keys.includes('0:-150000000'), 'large negative cells should use a distinct safe string fallback');
+  assert.ok(keys.includes(-6 * (2 ** 26) - 11), 'ordinary negative cells should use packed numeric keys');
+  assert.ok(keys.includes('0:200000000'), 'large positive cells should use the safe string fallback');
+  assert.ok(keys.includes('0:-200000000'), 'large negative cells should use a distinct safe string fallback');
 });
 
 
-test('collision grid: four-meter cells separate nearby but non-overlapping unit clusters', () => {
+test('collision grid: three-meter unit cells separate nearby non-overlapping clusters while other layers retain four-meter cells', () => {
   const scratch = createCollisionResolutionScratch();
   const units = [
     makeUnit('grid-cell-a', 0, 0),
-    makeUnit('grid-cell-b', 4.5, 0),
+    makeUnit('grid-cell-b', 3.5, 0),
   ];
 
   resolveUnitUnitCollisions(units, 0, scratch);
 
+  assert.equal(scratch.unitIndex.cellSize, 3);
+  assert.equal(scratch.buildingIndex.cellSize, 4);
+  assert.equal(scratch.resourceIndex.cellSize, 4);
   assert.equal(scratch.unitIndex.entryCount, 2);
   assert.equal(
     scratch.unitIndex.buckets.size,
     2,
-    'units more than four meters apart should not occupy the same broad-phase bucket',
+    'units more than three meters apart should not occupy the same broad-phase bucket',
   );
   assert.deepEqual(
     units.map((unit) => [unit.x, unit.z]),
