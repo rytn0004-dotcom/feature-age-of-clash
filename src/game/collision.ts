@@ -130,11 +130,9 @@ export function getResourceColliderRadius(
   return 1.05;
 }
 
-// Building/resource radii are larger, so they retain 4m cells. Unit-unit contacts
-// are much tighter: a 3m grid reduces dense-army candidates while exact circle tests
-// and stable roster-order pair resolution remain authoritative.
+// 4m cells better match the sub-2m unit collision reach and reduce false candidates
+// in broad battlefields without changing exact overlap tests or pair visitation order.
 const COLLISION_CELL_SIZE = 4;
-const UNIT_COLLISION_CELL_SIZE = 3;
 
 const getUnitCollisionRadiusForEntity = (unit: UnitEntity): number =>
   getUnitColliderRadius(unit.unitDef.category, unit.unitDef.visual.scale);
@@ -206,8 +204,6 @@ export function sortCollisionEntriesByIndex<T>(entries: CollisionEntry<T>[]): vo
 }
 
 export interface CollisionIndex<T> {
-  /** Each collision layer owns its broad-phase cell size. */
-  cellSize: number;
   buckets: Map<CollisionBucketKey, CollisionEntry<T>[]>;
   entries: Array<CollisionEntry<T> | undefined>;
   /** Snapshot of roster identity/order; stable rosters can refresh in place without clearing every bucket. */
@@ -270,24 +266,17 @@ function collisionCellKey(cellX: number, cellZ: number): CollisionBucketKey {
   return cellX + ':' + cellZ;
 }
 
-function collisionKey(
-  x: number,
-  z: number,
-  cellSize = COLLISION_CELL_SIZE,
-): CollisionBucketKey {
+function collisionKey(x: number, z: number): CollisionBucketKey {
   return collisionCellKey(
-    Math.floor(x / cellSize),
-    Math.floor(z / cellSize),
+    Math.floor(x / COLLISION_CELL_SIZE),
+    Math.floor(z / COLLISION_CELL_SIZE),
   );
 }
 
 
 
-function createEmptyCollisionIndex<T>(
-  cellSize = COLLISION_CELL_SIZE,
-): CollisionIndex<T> {
+function createEmptyCollisionIndex<T>(): CollisionIndex<T> {
   return {
-    cellSize,
     buckets: new Map<CollisionBucketKey, CollisionEntry<T>[]>(),
     entries: [],
     rosterItems: [],
@@ -338,7 +327,7 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
         removeCollisionEntry(index, entry, true);
         entry = undefined;
       }
-      const key = collisionKey(item.x, item.z, index.cellSize);
+      const key = collisionKey(item.x, item.z);
       if (!entry) {
         entry = index.reusableEntries.pop() ?? {
           item,
@@ -390,7 +379,7 @@ function rebuildCollisionIndexInPlace<T extends { x: number; z: number }>(
     const radius = radiusOf(item);
     if (!Number.isFinite(radius) || radius <= 0) continue;
 
-    const key = collisionKey(item.x, item.z, index.cellSize);
+    const key = collisionKey(item.x, item.z);
     const entry = index.reusableEntries.pop() ?? {
       item,
       index: itemIndex,
@@ -429,21 +418,14 @@ function createCollisionIndex<T extends { x: number; z: number }>(
   radiusOf: (item: T) => number,
   include: (item: T) => boolean = () => true,
   entryFlagOf?: (item: T) => boolean,
-  cellSize = COLLISION_CELL_SIZE,
 ): CollisionIndex<T> {
-  return rebuildCollisionIndexInPlace(
-    createEmptyCollisionIndex<T>(cellSize),
-    items,
-    radiusOf,
-    include,
-    entryFlagOf,
-  );
+  return rebuildCollisionIndexInPlace(createEmptyCollisionIndex<T>(), items, radiusOf, include, entryFlagOf);
 }
 
 /** Allocate one scratch bundle per engine; each collision pass keeps its own reusable index. */
 export function createCollisionResolutionScratch(): CollisionResolutionScratch {
   return {
-    unitIndex: createEmptyCollisionIndex<UnitEntity>(UNIT_COLLISION_CELL_SIZE),
+    unitIndex: createEmptyCollisionIndex<UnitEntity>(),
     buildingIndex: createEmptyCollisionIndex<BuildingEntity>(),
     resourceIndex: createEmptyCollisionIndex<ResourceNode>(),
     unitCandidates: [],
@@ -510,7 +492,7 @@ function moveCollisionEntry<T extends { x: number; z: number }>(
   index: CollisionIndex<T>,
   entry: CollisionEntry<T>
 ): boolean {
-  const nextKey = collisionKey(entry.item.x, entry.item.z, index.cellSize);
+  const nextKey = collisionKey(entry.item.x, entry.item.z);
   if (nextKey === entry.key) return false;
   removeCollisionEntry(index, entry);
   entry.key = nextKey;
@@ -596,7 +578,6 @@ export function resolveUnitUnitCollisions(
         getUnitCollisionRadiusForEntity,
         isActiveUnitForCollision,
         isStationaryConstructionBuilder,
-        UNIT_COLLISION_CELL_SIZE,
       );
   const candidates = scratch?.unitCandidates ?? [];
 
@@ -622,10 +603,10 @@ export function resolveUnitUnitCollisions(
 
     while (true) {
       if (boundsNeedCheck) {
-        const minCellX = Math.floor((u1.x - reach) / index.cellSize);
-        const maxCellX = Math.floor((u1.x + reach) / index.cellSize);
-        const minCellZ = Math.floor((u1.z - reach) / index.cellSize);
-        const maxCellZ = Math.floor((u1.z + reach) / index.cellSize);
+        const minCellX = Math.floor((u1.x - reach) / COLLISION_CELL_SIZE);
+        const maxCellX = Math.floor((u1.x + reach) / COLLISION_CELL_SIZE);
+        const minCellZ = Math.floor((u1.z - reach) / COLLISION_CELL_SIZE);
+        const maxCellZ = Math.floor((u1.z + reach) / COLLISION_CELL_SIZE);
         if (
           forceCandidateRefresh ||
           minCellX !== cachedMinCellX ||
@@ -732,10 +713,10 @@ export function resolveUnitBuildingCollisions(
     let boundsNeedCheck = true;
     while (true) {
       if (boundsNeedCheck) {
-        const minCellX = Math.floor((unit.x - reach) / index.cellSize);
-        const maxCellX = Math.floor((unit.x + reach) / index.cellSize);
-        const minCellZ = Math.floor((unit.z - reach) / index.cellSize);
-        const maxCellZ = Math.floor((unit.z + reach) / index.cellSize);
+        const minCellX = Math.floor((unit.x - reach) / COLLISION_CELL_SIZE);
+        const maxCellX = Math.floor((unit.x + reach) / COLLISION_CELL_SIZE);
+        const minCellZ = Math.floor((unit.z - reach) / COLLISION_CELL_SIZE);
+        const maxCellZ = Math.floor((unit.z + reach) / COLLISION_CELL_SIZE);
         if (
           minCellX !== cachedMinCellX ||
           maxCellX !== cachedMaxCellX ||
@@ -813,10 +794,10 @@ export function resolveUnitResourceCollisions(
     let boundsNeedCheck = true;
     while (true) {
       if (boundsNeedCheck) {
-        const minCellX = Math.floor((unit.x - reach) / index.cellSize);
-        const maxCellX = Math.floor((unit.x + reach) / index.cellSize);
-        const minCellZ = Math.floor((unit.z - reach) / index.cellSize);
-        const maxCellZ = Math.floor((unit.z + reach) / index.cellSize);
+        const minCellX = Math.floor((unit.x - reach) / COLLISION_CELL_SIZE);
+        const maxCellX = Math.floor((unit.x + reach) / COLLISION_CELL_SIZE);
+        const minCellZ = Math.floor((unit.z - reach) / COLLISION_CELL_SIZE);
+        const maxCellZ = Math.floor((unit.z + reach) / COLLISION_CELL_SIZE);
         if (
           minCellX !== cachedMinCellX ||
           maxCellX !== cachedMaxCellX ||
