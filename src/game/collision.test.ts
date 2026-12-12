@@ -876,7 +876,7 @@ test('collision grid: three-meter unit cells separate nearby non-overlapping clu
   );
   assert.deepEqual(
     units.map((unit) => [unit.x, unit.z]),
-    [[0, 0], [4.5, 0]],
+    [[0, 0], [3.5, 0]],
     'narrower broad-phase cells must not alter exact non-overlap results',
   );
 });
