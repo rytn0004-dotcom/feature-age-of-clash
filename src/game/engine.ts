@@ -8360,11 +8360,12 @@ export class RtsEngine {
             unit.state === 'assembling';
           // Selected/building units have a fixed high-detail interval and do not
           // need camera-relative distance math.
-          const interval = forceHighDetail
-            ? 0.05
-            : getUnitAnimationUpdateIntervalSeconds(
-                (unit.x - this.cameraTarget.x) ** 2 + (unit.z - this.cameraTarget.z) ** 2,
-              );
+          let interval = 0.05;
+          if (!forceHighDetail) {
+            const dx = unit.x - this.cameraTarget.x;
+            const dz = unit.z - this.cameraTarget.z;
+            interval = getUnitAnimationUpdateIntervalSeconds(dx * dx + dz * dz);
+          }
           if (accumulated >= interval) {
             this.animateUnitMesh(unit, mesh, accumulated);
             mesh.userData.unitAnimationAccumulator = accumulated % interval;
