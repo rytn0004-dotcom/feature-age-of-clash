@@ -68,6 +68,12 @@ import {
   createConstructionActionLabelCache,
   updateConstructionActionLabel,
 } from './buildingRuntimeWork';
+import {
+  createResourceDeliveryTargetCache,
+  rememberResourceDeliveryTarget,
+  resetResourceDeliveryTargetCache,
+  shouldRefreshResourceDeliveryTarget,
+} from './resourceDeliveryCache';
 import { hideActiveSelectionRings, showAndTrackSelectionRing } from './selectionRingTracking';
 import {
   buildWallPatrolRoutes,
@@ -12112,28 +12118,64 @@ export class RtsEngine {
 
     const isNaval = !!unit.unitDef.isNaval || unit.unitDefId === 'fishing_boat';
     const resourceType = unit.carryingResource.type;
-    const dropOffs = this.getResourceDropOffCandidates(unit.faction, resourceType, isNaval);
+    const returnRuntime = unit as UnitEntity & {
+      _returnDropOffTargetCache?: ReturnType<typeof createResourceDeliveryTargetCache>;
+    };
+    const returnTargetCache =
+      returnRuntime._returnDropOffTargetCache ??
+      (returnRuntime._returnDropOffTargetCache = createResourceDeliveryTargetCache());
+    const cachedDropOff = returnTargetCache.buildingId
+      ? this.combatBuildingLookupById.get(returnTargetCache.buildingId) ?? null
+      : null;
+    const cachedDropOffValid = !!(
+      cachedDropOff &&
+      cachedDropOff.hp > 0 &&
+      cachedDropOff.isConstructed &&
+      cachedDropOff.faction === unit.faction
+    );
+    const refreshDropOffTarget = shouldRefreshResourceDeliveryTarget(
+      returnTargetCache,
+      dt,
+      resourceType,
+      isNaval,
+      cachedDropOffValid,
+    );
 
     let nearest: BuildingEntity | null = null;
-    let minDistanceSquared = Infinity;
-    for (const building of dropOffs) {
-      // Cached candidates are live object references, so destruction or a cancelled
-      // foundation later in this same step is still respected.
-      if (building.hp <= 0 || !building.isConstructed || building.faction !== unit.faction) continue;
-      const dx = unit.x - building.x;
-      const dz = unit.z - building.z;
-      const distanceSquared = dx * dx + dz * dz;
-      if (distanceSquared < minDistanceSquared) {
-        minDistanceSquared = distanceSquared;
-        nearest = building;
+    if (refreshDropOffTarget) {
+      const dropOffs = this.getResourceDropOffCandidates(unit.faction, resourceType, isNaval);
+      let minDistanceSquared = Infinity;
+      for (const building of dropOffs) {
+        // Cached candidate arrays hold live references. Check the current state
+        // before selecting so destruction/capture in this same step is respected.
+        if (building.hp <= 0 || !building.isConstructed || building.faction !== unit.faction) continue;
+        const dx = unit.x - building.x;
+        const dz = unit.z - building.z;
+        const distanceSquared = dx * dx + dz * dz;
+        if (distanceSquared < minDistanceSquared) {
+          minDistanceSquared = distanceSquared;
+          nearest = building;
+        }
       }
+      rememberResourceDeliveryTarget(
+        returnTargetCache,
+        nearest?.id ?? null,
+        resourceType,
+        isNaval,
+      );
+    } else {
+      nearest = cachedDropOff;
     }
 
     if (!nearest) {
+      resetResourceDeliveryTargetCache(returnTargetCache);
       unit.state = 'idle';
       unit.currentActionText = isNaval ? '⚓ 需碼頭卸魚' : '💤 無存放建築待命';
       return;
     }
+    const deliveryDx = unit.x - nearest.x;
+    const deliveryDz = unit.z - nearest.z;
+    const minDistanceSquared = deliveryDx * deliveryDx + deliveryDz * deliveryDz;
     const depositRange = Math.max(
       2.6,
       getBuildingCollisionRadius(nearest) + (nearest.buildingType === 'dock' ? 3.6 : 1.85)
@@ -12144,6 +12186,7 @@ export class RtsEngine {
       const resType = unit.carryingResource.type;
       const amount = Math.round(unit.carryingResource.amount);
       unit.carryingResource = undefined;
+      resetResourceDeliveryTargetCache(returnTargetCache);
       unit.waypoints = undefined;
 
       const resBag = this.getResourcesForFaction(unit.faction);
