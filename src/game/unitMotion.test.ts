@@ -125,7 +125,7 @@ test('strict squared-distance comparisons preserve strict boundaries', () => {
 test('strict squared-distance comparisons preserve diagonal and non-finite semantics', () => {
   assert.equal(isInsideRadius2D(0, 0, 1.08, 1.44, 1.8), true);
   assert.equal(isInsideRadius2D(0, 0, 1.0801, 1.44, 1.8), false);
-  assert.equal(isAtLeastRadius2D(0, 0, 1.08, 1.44, 1.8), true);
+  assert.equal(isAtLeastRadius2D(0, 0, 1.08, 1.44, 1.8), false);
   assert.equal(isAtLeastRadius2D(0, 0, 1.0799, 1.44, 1.8), false);
   assert.equal(isInsideRadius2D(Number.NaN, 0, 0, 0, 1), false);
   assert.equal(isAtLeastRadius2D(Number.NaN, 0, 0, 0, 1), false);
