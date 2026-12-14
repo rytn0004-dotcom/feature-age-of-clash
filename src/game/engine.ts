@@ -14471,7 +14471,7 @@ export class RtsEngine {
                 candidate.hp <= 0 ||
                 candidate.garrisonedInBuildingId ||
                 !this.isHostile(bldg, candidate) ||
-                getDistance(bldg.x, bldg.z, candidate.x, candidate.z) > defProfile.range
+                isBeyondRadius2D(bldg.x, bldg.z, candidate.x, candidate.z, defProfile.range)
               ) continue;
               enemiesInRange[writeIndex++] = candidate;
             }
@@ -14483,7 +14483,7 @@ export class RtsEngine {
                 candidate.hp > 0 &&
                 !candidate.garrisonedInBuildingId &&
                 this.isHostile(bldg, candidate) &&
-                getDistance(bldg.x, bldg.z, candidate.x, candidate.z) <= defProfile.range
+                isWithinRadius2D(bldg.x, bldg.z, candidate.x, candidate.z, defProfile.range)
               ) {
                 enemiesInRange.push(candidate);
               }
