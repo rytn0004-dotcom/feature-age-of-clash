@@ -143,3 +143,37 @@ test('nearby target scan cached fast path matches the reference countdown at bou
     assert.equal(actual.combatTargetScanIntervalSeconds, interval);
   }
 });
+
+test('sequential runtime unit IDs distribute 400 smart-retarget scans across the full interval', () => {
+  const ids = Array.from({ length: 400 }, (_, index) => 'unit_' + index);
+  const phases = ids.map((id) => getInitialCombatRetargetPhaseSeconds(id));
+  const bins = Array.from({ length: 10 }, () => 0);
+
+  for (const phase of phases) {
+    assert.ok(
+      Number.isFinite(phase) &&
+      phase >= 0 &&
+      phase < COMBAT_RETARGET_SCAN_INTERVAL_SECONDS,
+      'every unit must receive a valid phase inside the unchanged interval',
+    );
+    const bin = Math.min(
+      bins.length - 1,
+      Math.floor((phase / COMBAT_RETARGET_SCAN_INTERVAL_SECONDS) * bins.length),
+    );
+    bins[bin]++;
+  }
+
+  assert.equal(new Set(phases).size, 400, 'sequential IDs must not share a scan phase');
+  assert.ok(bins.every((count) => count >= 20 && count <= 60),
+    '400 sequential IDs should be spread across all ten phase bands: ' + bins.join(','));
+  const ordered = [...phases].sort((a, b) => a - b);
+  let maximumGap = ordered[0] - 0;
+  for (let index = 1; index < ordered.length; index++) {
+    maximumGap = Math.max(maximumGap, ordered[index] - ordered[index - 1]);
+  }
+  maximumGap = Math.max(maximumGap, COMBAT_RETARGET_SCAN_INTERVAL_SECONDS - ordered[ordered.length - 1]);
+  assert.ok(
+    maximumGap < COMBAT_RETARGET_SCAN_INTERVAL_SECONDS * 0.05,
+    'no part of the retarget interval should become a large synchronized gap',
+  );
+});

@@ -79,32 +79,84 @@ const FRONT_RESULT: DirectionalAttackResult = { zone: 'front', multiplier: 1 };
 export function getDirectionalAttackModifier(
   input: DirectionalAttackInput,
 ): DirectionalAttackResult {
-  const values = [
-    input.attackerX,
-    input.attackerZ,
-    input.defenderX,
-    input.defenderZ,
-    input.defenderFacingX,
-    input.defenderFacingZ,
-  ];
-  if (!values.every(Number.isFinite)) return FRONT_RESULT;
+  if (
+    !Number.isFinite(input.attackerX) ||
+    !Number.isFinite(input.attackerZ) ||
+    !Number.isFinite(input.defenderX) ||
+    !Number.isFinite(input.defenderZ) ||
+    !Number.isFinite(input.defenderFacingX) ||
+    !Number.isFinite(input.defenderFacingZ)
+  ) return FRONT_RESULT;
   if (input.attackerCategory !== 'melee' && input.attackerCategory !== 'cavalry') {
     return FRONT_RESULT;
   }
 
   const dx = input.attackerX - input.defenderX;
   const dz = input.attackerZ - input.defenderZ;
-  const distance = Math.hypot(dx, dz);
-  const facingLength = Math.hypot(input.defenderFacingX, input.defenderFacingZ);
-  if (distance < 0.001 || facingLength < 0.001) return FRONT_RESULT;
+  const facingX = input.defenderFacingX;
+  const facingZ = input.defenderFacingZ;
+  const distanceSquared = dx * dx + dz * dz;
+  const facingLengthSquared = facingX * facingX + facingZ * facingZ;
 
-  const facingDot =
-    (dx / distance) * (input.defenderFacingX / facingLength) +
-    (dz / distance) * (input.defenderFacingZ / facingLength);
+  // Compare squared cosine thresholds on ordinary battlefield coordinates.
+  // This avoids two Math.hypot calls and the associated divisions on the
+  // common path. Near either threshold, retain the original normalized-dot
+  // calculation so floating-point edge cases keep their exact classification.
+  let isRearAttack = false;
+  let classificationResolved = false;
+  const minimumLengthSquared = 1e-6 * (1 + Number.EPSILON * 8);
+  if (
+    Number.isFinite(distanceSquared) &&
+    Number.isFinite(facingLengthSquared) &&
+    distanceSquared > minimumLengthSquared &&
+    facingLengthSquared > minimumLengthSquared
+  ) {
+    const dot = dx * facingX + dz * facingZ;
+    const combinedSquared = distanceSquared * facingLengthSquared;
+    const dotSquared = dot * dot;
+    if (
+      Number.isFinite(dot) &&
+      Number.isFinite(combinedSquared) &&
+      Number.isFinite(dotSquared)
+    ) {
+      const frontLimitSquared = 0.35 * 0.35 * combinedSquared;
+      const rearLimitSquared = 0.45 * 0.45 * combinedSquared;
+      const comparisonScale = Math.max(
+        dotSquared,
+        frontLimitSquared,
+        rearLimitSquared,
+        Number.MIN_VALUE,
+      );
+      const comparisonSlack = comparisonScale * Number.EPSILON * 8;
 
-  if (facingDot >= 0.35) return FRONT_RESULT;
+      if (dot >= 0) {
+        if (dotSquared > frontLimitSquared + comparisonSlack) return FRONT_RESULT;
+        if (dotSquared < frontLimitSquared - comparisonSlack) {
+          classificationResolved = true;
+        }
+      } else {
+        if (dotSquared > rearLimitSquared + comparisonSlack) {
+          isRearAttack = true;
+          classificationResolved = true;
+        } else if (dotSquared < rearLimitSquared - comparisonSlack) {
+          classificationResolved = true;
+        }
+      }
+    }
+  }
 
-  const isRearAttack = facingDot <= -0.45;
+  if (!classificationResolved) {
+    const distance = Math.hypot(dx, dz);
+    const facingLength = Math.hypot(facingX, facingZ);
+    if (distance < 0.001 || facingLength < 0.001) return FRONT_RESULT;
+
+    const facingDot =
+      (dx / distance) * (facingX / facingLength) +
+      (dz / distance) * (facingZ / facingLength);
+    if (facingDot >= 0.35) return FRONT_RESULT;
+    isRearAttack = facingDot <= -0.45;
+  }
+
   const isCavalry = input.attackerCategory === 'cavalry';
   const vulnerableBackline =
     input.defenderCategory === 'ranged' || input.defenderCategory === 'siege';

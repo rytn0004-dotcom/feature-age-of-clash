@@ -160,3 +160,94 @@ test('invalid approach inputs remain finite and fail safe to the target point', 
   });
   assert.deepEqual(output, { x: 7, z: -3 });
 });
+
+function getLegacyDirectionalAttackModifier(input: Parameters<typeof getDirectionalAttackModifier>[0]) {
+  const values = [
+    input.attackerX,
+    input.attackerZ,
+    input.defenderX,
+    input.defenderZ,
+    input.defenderFacingX,
+    input.defenderFacingZ,
+  ];
+  if (!values.every(Number.isFinite)) return { zone: 'front' as const, multiplier: 1 };
+  if (input.attackerCategory !== 'melee' && input.attackerCategory !== 'cavalry') {
+    return { zone: 'front' as const, multiplier: 1 };
+  }
+
+  const dx = input.attackerX - input.defenderX;
+  const dz = input.attackerZ - input.defenderZ;
+  const distance = Math.hypot(dx, dz);
+  const facingLength = Math.hypot(input.defenderFacingX, input.defenderFacingZ);
+  if (distance < 0.001 || facingLength < 0.001) {
+    return { zone: 'front' as const, multiplier: 1 };
+  }
+
+  const facingDot =
+    (dx / distance) * (input.defenderFacingX / facingLength) +
+    (dz / distance) * (input.defenderFacingZ / facingLength);
+  if (facingDot >= 0.35) return { zone: 'front' as const, multiplier: 1 };
+  const rear = facingDot <= -0.45;
+  const cavalry = input.attackerCategory === 'cavalry';
+  const vulnerable = input.defenderCategory === 'ranged' || input.defenderCategory === 'siege';
+  return rear
+    ? { zone: 'rear' as const, multiplier: (cavalry ? 1.32 : 1.24) + (vulnerable ? 0.04 : 0) }
+    : { zone: 'flank' as const, multiplier: cavalry ? 1.18 : 1.12 };
+}
+
+test('squared directional attack classification matches the previous normalized-dot behavior', () => {
+  let randomState = 0x4a6f7921;
+  const random = () => {
+    randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
+    return randomState / 0x100000000;
+  };
+  const attackerCategories = ['melee', 'cavalry', 'ranged', 'siege', 'special'] as const;
+  const defenderCategories = ['melee', 'cavalry', 'ranged', 'siege', 'special'] as const;
+
+  for (let index = 0; index < 4096; index++) {
+    const input = {
+      attackerX: random() * 240 - 120,
+      attackerZ: random() * 240 - 120,
+      defenderX: random() * 240 - 120,
+      defenderZ: random() * 240 - 120,
+      defenderFacingX: random() * 4 - 2,
+      defenderFacingZ: random() * 4 - 2,
+      attackerCategory: attackerCategories[index % attackerCategories.length],
+      defenderCategory: defenderCategories[Math.floor(index / attackerCategories.length) % defenderCategories.length],
+    };
+    assert.deepEqual(
+      getDirectionalAttackModifier(input),
+      getLegacyDirectionalAttackModifier(input),
+      'classification changed for deterministic sample ' + index,
+    );
+  }
+});
+
+test('directional attack thresholds and unusual finite magnitudes retain legacy classifications', () => {
+  const thresholdInputs = [0.35 - 1e-12, 0.35, 0.35 + 1e-12, -0.45 - 1e-12, -0.45, -0.45 + 1e-12];
+  for (const facingDot of thresholdInputs) {
+    const input = {
+      ...base,
+      attackerX: Math.sqrt(1 - facingDot * facingDot),
+      attackerZ: facingDot,
+    };
+    assert.deepEqual(
+      getDirectionalAttackModifier(input),
+      getLegacyDirectionalAttackModifier(input),
+    );
+  }
+
+  const unusualInputs = [
+    { ...base, attackerX: 1e200, defenderX: -1e200 },
+    { ...base, defenderFacingX: 1e200, defenderFacingZ: -1e200 },
+    { ...base, attackerX: 0, attackerZ: 0.000999 },
+    { ...base, attackerX: 0, attackerZ: 0.001 },
+    { ...base, attackerX: 0, attackerZ: 0.001001 },
+  ];
+  for (const input of unusualInputs) {
+    assert.deepEqual(
+      getDirectionalAttackModifier(input),
+      getLegacyDirectionalAttackModifier(input),
+    );
+  }
+});
