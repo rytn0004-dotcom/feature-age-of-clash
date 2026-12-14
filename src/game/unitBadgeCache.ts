@@ -125,14 +125,23 @@ export function getUnitBadgeHealthBucket(
 }
 
 /**
- * Bound routine badge redraw bursts when browser frames exceed the 200ms
- * presentation cadence. At normal frame rates this remains above the 5Hz
- * per-unit demand; slow frames spread overdue updates across a fair rotation.
+ * Match the routine badge scan budget to elapsed wall time. At 60 FPS this
+ * visits roughly one refresh interval's share of the roster per frame instead
+ * of checking half the army every frame. Long frames grow the budget with the
+ * missed interval but cap at half the roster so a severe hitch is spread over
+ * at most two subsequent presentation passes.
  */
-export function getUnitBadgeRefreshBudget(unitCount: number): number {
+export function getUnitBadgeRefreshBudget(
+  unitCount: number,
+  elapsedWallMs = UNIT_BADGE_REFRESH_INTERVAL_MS,
+): number {
   if (!Number.isFinite(unitCount) || unitCount <= 0) return 0;
   const safeCount = Math.floor(unitCount);
-  return Math.min(safeCount, Math.max(1, Math.ceil(safeCount * 0.5)));
+  const elapsedRatio = Number.isFinite(elapsedWallMs)
+    ? Math.max(0, elapsedWallMs) / UNIT_BADGE_REFRESH_INTERVAL_MS
+    : 1;
+  const budgetRatio = Math.min(0.5, elapsedRatio);
+  return Math.min(safeCount, Math.max(1, Math.ceil(safeCount * budgetRatio)));
 }
 
 /** Returns whether a roster index belongs to this circular refresh window. */

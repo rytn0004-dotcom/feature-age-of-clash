@@ -151,9 +151,15 @@ test('badge damage and action labels are coalesced while level changes remain ur
 
 test('unit badge refresh budget spreads overdue redraws across fair circular batches', () => {
   assert.equal(getUnitBadgeRefreshBudget(0), 0);
-  assert.equal(getUnitBadgeRefreshBudget(1), 1);
-  assert.equal(getUnitBadgeRefreshBudget(100), 50);
-  assert.equal(getUnitBadgeRefreshBudget(400), 200);
+  assert.equal(getUnitBadgeRefreshBudget(1, 16), 1);
+  assert.equal(getUnitBadgeRefreshBudget(100, 16), 8);
+  assert.equal(getUnitBadgeRefreshBudget(400, 16), 32);
+  assert.equal(getUnitBadgeRefreshBudget(100, 100), 50);
+  assert.equal(getUnitBadgeRefreshBudget(400, 100), 200);
+  assert.equal(getUnitBadgeRefreshBudget(400, 1000), 200,
+    'a severe hitch must cap routine badge work at half the roster');
+  assert.equal(getUnitBadgeRefreshBudget(100, 0), 1);
+  assert.equal(getUnitBadgeRefreshBudget(400, Number.NaN), 200);
   assert.equal(getUnitBadgeRefreshBudget(Number.NaN), 0);
 
   const count = 5;

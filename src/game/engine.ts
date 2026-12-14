@@ -1052,8 +1052,9 @@ export class RtsEngine {
   public controlGroups: ControlGroupsMap = createEmptyControlGroups();
   /** Reused casualty IDs for in-place roster compaction and selection/control-group cleanup. */
   private deadUnitIdsScratch = new Set<string>();
-  /** Round-robin cursor bounds overdue CanvasTexture badge refreshes during slow frames. */
+  /** Round-robin cursor and wall-clock baseline for adaptive CanvasTexture refresh budgeting. */
   private unitBadgeRefreshCursor = 0;
+  private unitBadgeRefreshLastBudgetAtMs = Number.NaN;
   private lastGroupKeyTime: Record<number, number> = {};
   private movementGroupSequence = 0;
   private formationRegroupByGroup = new Map<string, FormationRegroupRuntimeState>();
@@ -9716,7 +9717,16 @@ export class RtsEngine {
     // A reusable dead-ID set avoids copying the entire living roster just to prune references.
     const currentUnits = this.units;
     const badgeRefreshUnitCount = updateBadgePresentation ? currentUnits.length : 0;
-    const badgeRefreshBudget = getUnitBadgeRefreshBudget(badgeRefreshUnitCount);
+    const unitBadgeWallClockNow = updateBadgePresentation ? performance.now() : 0;
+    const previousBadgeBudgetAtMs = this.unitBadgeRefreshLastBudgetAtMs;
+    const badgeRefreshElapsedWallMs = Number.isFinite(previousBadgeBudgetAtMs)
+      ? Math.max(0, unitBadgeWallClockNow - previousBadgeBudgetAtMs)
+      : UNIT_BADGE_REFRESH_INTERVAL_MS;
+    const badgeRefreshBudget = getUnitBadgeRefreshBudget(
+      badgeRefreshUnitCount,
+      badgeRefreshElapsedWallMs,
+    );
+    if (updateBadgePresentation) this.unitBadgeRefreshLastBudgetAtMs = unitBadgeWallClockNow;
     const badgeRefreshStartIndex = badgeRefreshUnitCount > 0
       ? ((this.unitBadgeRefreshCursor % badgeRefreshUnitCount) + badgeRefreshUnitCount) % badgeRefreshUnitCount
       : 0;
@@ -9725,7 +9735,6 @@ export class RtsEngine {
     const badgeRefreshWindowWrappedEnd = badgeRefreshWindowWraps
       ? badgeRefreshWindowEnd - badgeRefreshUnitCount
       : badgeRefreshWindowEnd;
-    const unitBadgeWallClockNow = updateBadgePresentation ? performance.now() : 0;
     const deadUnitIds = this.deadUnitIdsScratch;
     deadUnitIds.clear();
     let survivingUnitWriteIndex = 0;
