@@ -136,3 +136,38 @@ test('strict squared-distance comparisons preserve diagonal and non-finite seman
   assert.equal(isInsideRadius2D(0, 0, 0, 0, -1), false);
   assert.equal(isAtLeastRadius2D(0, 0, 0, 0, -1), true);
 });
+
+
+import { compareDistance2D } from './unitMotion';
+
+test('distance comparator matches Math.hypot ordering, including near-ties', () => {
+  const cases = [
+    { first: [3, 4], second: [0, 5], origin: [0, 0] },
+    { first: [1.08, 1.44], second: [0, 1.8], origin: [0, 0] },
+    { first: [3, 4.0001], second: [3, 4], origin: [0, 0] },
+    { first: [-7.499, 0], second: [7.5, 0], origin: [0, 0] },
+    { first: [1e150, 1e150], second: [1e150, 1e150 + 1e135], origin: [0, 0] },
+    { first: [Number.NaN, 0], second: [1, 0], origin: [0, 0] },
+    { first: [Number.POSITIVE_INFINITY, 0], second: [1, 0], origin: [0, 0] },
+  ] as const;
+
+  for (const item of cases) {
+    const firstDistance = Math.hypot(
+      item.first[0] - item.origin[0],
+      item.first[1] - item.origin[1],
+    );
+    const secondDistance = Math.hypot(
+      item.second[0] - item.origin[0],
+      item.second[1] - item.origin[1],
+    );
+    const expected = firstDistance < secondDistance ? -1 : firstDistance > secondDistance ? 1 : 0;
+    assert.equal(
+      compareDistance2D(
+        item.first[0], item.first[1],
+        item.second[0], item.second[1],
+        item.origin[0], item.origin[1],
+      ),
+      expected,
+    );
+  }
+});

@@ -139,3 +139,36 @@ export function isAtLeastRadius2D(
   }
   return Math.hypot(dx, dz) >= radius;
 }
+
+
+/**
+ * Compares two points' distances from an origin without routinely taking square roots.
+ * Values close enough that floating-point rounding could change ordering fall back
+ * to Math.hypot, preserving the legacy tie and near-tie behavior.
+ */
+export function compareDistance2D(
+  firstX: number,
+  firstZ: number,
+  secondX: number,
+  secondZ: number,
+  originX: number,
+  originZ: number,
+): -1 | 0 | 1 {
+  const firstDx = firstX - originX;
+  const firstDz = firstZ - originZ;
+  const secondDx = secondX - originX;
+  const secondDz = secondZ - originZ;
+  const firstSquared = firstDx * firstDx + firstDz * firstDz;
+  const secondSquared = secondDx * secondDx + secondDz * secondDz;
+
+  if (Number.isFinite(firstSquared) && Number.isFinite(secondSquared)) {
+    const slack =
+      Math.max(1, firstSquared, secondSquared) * Number.EPSILON * 8;
+    if (firstSquared < secondSquared - slack) return -1;
+    if (firstSquared > secondSquared + slack) return 1;
+  }
+
+  const firstDistance = Math.hypot(firstDx, firstDz);
+  const secondDistance = Math.hypot(secondDx, secondDz);
+  return firstDistance < secondDistance ? -1 : firstDistance > secondDistance ? 1 : 0;
+}

@@ -21,7 +21,7 @@ import {
 } from '../types/game';
 import { findTechDef, getCappedProductionSpeedMultiplier, getEffectiveProductionDuration, getResourceGatherTechMultiplier } from './civilizations';
 import { estimateDeliveredResourcePerMinute } from './economyInsights';
-import { isWithinRadius2D, isBeyondRadius2D } from './unitMotion';
+import { isWithinRadius2D, isBeyondRadius2D, isInsideRadius2D, compareDistance2D } from './unitMotion';
 import {
   advanceWildlifeGait,
   clampWildlifeDeltaSeconds,
@@ -2766,7 +2766,6 @@ export function findClosestEnemy<T extends EntityCommon>(
   myTeam?: number
 ): T | null {
   let closest: T | null = null;
-  let minDistance = maxRange;
   let minDistanceSquared = Number.POSITIVE_INFINITY;
   const maxRangeSquared = maxRange * maxRange;
   const maxRangeSquaredSlack = Number.isFinite(maxRangeSquared)
@@ -2791,12 +2790,11 @@ export function findClosestEnemy<T extends EntityCommon>(
       ) continue;
     }
 
-    const distance = getDistance(x, z, ent.x, ent.z);
-    if (distance < minDistance) {
-      minDistance = distance;
-      minDistanceSquared = Number.isFinite(distanceSquared)
-        ? distanceSquared
-        : distance * distance;
+    // Keep the legacy exclusive range boundary, but avoid calculating an
+    // actual distance unless the squared values are close enough to require it.
+    if (!isInsideRadius2D(x, z, ent.x, ent.z, maxRange)) continue;
+    if (!closest || compareDistance2D(ent.x, ent.z, closest.x, closest.z, x, z) < 0) {
+      minDistanceSquared = distanceSquared;
       closest = ent;
     }
   }
@@ -3923,24 +3921,24 @@ export function selectNearestStarRelicWorker<Unit extends StarRelicWorkerQueryUn
   ) return null;
 
   let best: Unit | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
   let bestRosterIndex = -1;
   for (const unit of candidates) {
     // Preserve the original ground-search comparison semantics, including
     // rejecting non-finite distances while allowing only positive-distance checks.
     if (unit.hp <= 0 || unit.garrisonedInBuildingId) continue;
     if (unit.unitDef.category !== 'worker' || unit.unitDef.isNaval) continue;
-    const distance = Math.hypot(unit.x - x, unit.z - z);
-    if (!(distance <= maxRange)) continue;
+    if (!isWithinRadius2D(unit.x, unit.z, x, z, maxRange)) continue;
 
-    if (!best || distance < bestDistance) {
+    const distanceOrder = best
+      ? compareDistance2D(unit.x, unit.z, best.x, best.z, x, z)
+      : -1;
+    if (!best || distanceOrder < 0) {
       best = unit;
-      bestDistance = distance;
       bestRosterIndex = -1;
       continue;
     }
 
-    if (distance === bestDistance) {
+    if (distanceOrder === 0) {
       if (bestRosterIndex < 0) bestRosterIndex = rosterOrder.indexOf(best);
       const candidateRosterIndex = rosterOrder.indexOf(unit);
       if (candidateRosterIndex >= 0 && (bestRosterIndex < 0 || candidateRosterIndex < bestRosterIndex)) {
@@ -4016,13 +4014,10 @@ export function selectNearestStarRelicDeliveryShrine<T extends StarRelicShrineCa
   shrines: readonly T[],
 ): T | null {
   let nearest: T | null = null;
-  let nearestDistance = Number.POSITIVE_INFINITY;
   for (const shrine of shrines) {
-    const distance = getDistance(x, z, shrine.x, shrine.z);
-    if (distance > shrine.radius + 0.4) continue;
-    if (!nearest || distance < nearestDistance) {
+    if (!isWithinRadius2D(x, z, shrine.x, shrine.z, shrine.radius + 0.4)) continue;
+    if (!nearest || compareDistance2D(shrine.x, shrine.z, nearest.x, nearest.z, x, z) < 0) {
       nearest = shrine;
-      nearestDistance = distance;
     }
   }
   return nearest;
@@ -4036,13 +4031,10 @@ export function selectNearestUnownedStarRelicShrine<T extends StarRelicShrineCan
   shrines: readonly T[],
 ): T | null {
   let nearest: T | null = null;
-  let nearestDistance = Number.POSITIVE_INFINITY;
   for (const shrine of shrines) {
     if (shrine.ownerFaction === faction) continue;
-    const distance = getDistance(x, z, shrine.x, shrine.z);
-    if (!nearest || distance < nearestDistance) {
+    if (!nearest || compareDistance2D(shrine.x, shrine.z, nearest.x, nearest.z, x, z) < 0) {
       nearest = shrine;
-      nearestDistance = distance;
     }
   }
   return nearest;

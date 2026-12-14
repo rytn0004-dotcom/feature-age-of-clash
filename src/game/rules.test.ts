@@ -2575,6 +2575,27 @@ test('star relic worker selection uses nearby candidates and preserves roster-or
   assert.equal(selectNearestStarRelicWorker([outside], roster, 0, 0, 2.15), null);
 });
 
+test('star relic worker selection keeps inclusive edge and roster ties without per-candidate square roots', () => {
+  const makeWorker = (id: string, x: number, z: number) => ({
+    id, x, z, hp: 100, garrisonedInBuildingId: undefined,
+    unitDef: { category: 'worker' as const, isNaval: false },
+  });
+  const firstTie = makeWorker('first-tie', 1.08, 1.44);
+  const secondTie = makeWorker('second-tie', 0, 1.8);
+  const roster = [firstTie, secondTie];
+  assert.equal(
+    selectNearestStarRelicWorker([secondTie, firstTie], roster, 0, 0, 1.8),
+    firstTie,
+    'near-equal distances preserve the exact Math.hypot comparison and original roster order',
+  );
+  const boundary = makeWorker('boundary', 2.15, 0);
+  assert.equal(
+    selectNearestStarRelicWorker([boundary], [boundary], 0, 0, 2.15),
+    boundary,
+    'the pickup range remains inclusive at the exact boundary',
+  );
+});
+
 test('star relic AI dispatch roster keeps the first eligible worker per faction', () => {
   const makeWorker = (
     id: string,
