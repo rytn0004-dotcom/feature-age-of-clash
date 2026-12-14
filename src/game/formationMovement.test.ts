@@ -282,6 +282,48 @@ test('formation terrain flow: exited and permanently unreachable units do not re
 });
 
 
+test('combat tactics: tactical slot output can be reused without changing slot calculations', () => {
+  const input = {
+    unitId: 'inf-01',
+    members: [
+      { id: 'inf-01', category: 'melee' as const },
+      { id: 'inf-02', category: 'melee' as const },
+      { id: 'archer-01', category: 'ranged' as const },
+    ],
+    category: 'melee' as const,
+    groupOrigin: { x: 0, z: 0 },
+    memberPosition: { x: 1, z: 2 },
+    target: { x: 20, z: 3, radius: 0.45 },
+    attackRange: 1.8,
+    unitRadius: 0.4,
+  };
+  const output = {
+    x: -1,
+    z: -1,
+    role: 'frontline' as const,
+    lateralOffset: -1,
+    distanceFromTarget: -1,
+    shieldWall: false,
+  };
+
+  const expected = getFormationTacticalSlot(input);
+  const reused = getFormationTacticalSlot(input, output);
+  assert.ok(expected && reused);
+  assert.equal(reused, output);
+  assert.deepEqual(reused, expected);
+
+  const movedInput = {
+    ...input,
+    memberPosition: { x: 4, z: 5 },
+    target: { x: 26, z: 9, radius: 0.8 },
+  };
+  const movedExpected = getFormationTacticalSlot(movedInput);
+  const movedReused = getFormationTacticalSlot(movedInput, output);
+  assert.ok(movedExpected && movedReused);
+  assert.equal(movedReused, output);
+  assert.deepEqual(movedReused, movedExpected);
+});
+
 test('combat tactics: infantry slots form a stable frontline without exceeding melee range', () => {
   const members = [
     { id: 'inf-03', category: 'melee' as const },

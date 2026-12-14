@@ -474,6 +474,8 @@ import {
   type FormationMovementMember,
   type FormationTacticalMember,
   type FormationTacticalRole,
+  type FormationTacticalSlot,
+  type FormationTacticalSlotInput,
   type FormationNarrowPassage,
   type FormationRegroupState,
 } from './formationMovement';
@@ -1088,6 +1090,24 @@ export class RtsEngine {
   private formationTacticalMemberArrayPool: FormationTacticalMember[][] = [];
   private formationStalledUnitArrayPool: UnitEntity[][] = [];
   /** Synchronous combat-step output; avoids one wrapper allocation per attacking unit per tick. */
+  private formationTacticalSlotInputScratch: FormationTacticalSlotInput = {
+    unitId: '',
+    members: [],
+    category: 'melee',
+    groupOrigin: { x: 0, z: 0 },
+    memberPosition: { x: 0, z: 0 },
+    target: { x: 0, z: 0, radius: 0 },
+    attackRange: 0,
+    unitRadius: 0.4,
+  };
+  private formationTacticalSlotCalculationScratch: FormationTacticalSlot = {
+    x: 0,
+    z: 0,
+    role: 'frontline',
+    lateralOffset: 0,
+    distanceFromTarget: 0,
+    shieldWall: false,
+  };
   private formationTacticalSlotResultScratch: {
     x: number;
     z: number;
@@ -9543,24 +9563,45 @@ export class RtsEngine {
         target.z,
       )
     ) {
-      const tacticalSlot = getFormationTacticalSlot({
-        unitId: unit.id,
-        members,
-        category: unit.unitDef.category,
-        groupOrigin,
-        memberPosition: { x: unit.x, z: unit.z },
-        target: { x: target.x, z: target.z, radius: targetRadius },
-        attackRange: unit.unitDef.stats.range,
-        unitRadius: getUnitColliderRadius(unit.unitDef.category, unit.unitDef.visual.scale),
-      });
+      // Tactical-slot refreshes are synchronous. Reuse one input graph and
+      // output record rather than allocating nested coordinates and a result
+      // object for every moving formation member.
+      const slotInput = this.formationTacticalSlotInputScratch;
+      slotInput.unitId = unit.id;
+      slotInput.members = members;
+      slotInput.category = unit.unitDef.category;
+      slotInput.groupOrigin = groupOrigin;
+      slotInput.memberPosition.x = unit.x;
+      slotInput.memberPosition.z = unit.z;
+      slotInput.target.x = target.x;
+      slotInput.target.z = target.z;
+      slotInput.target.radius = targetRadius;
+      slotInput.attackRange = unit.unitDef.stats.range;
+      slotInput.unitRadius = getUnitColliderRadius(unit.unitDef.category, unit.unitDef.visual.scale);
+      const tacticalSlot = getFormationTacticalSlot(
+        slotInput,
+        this.formationTacticalSlotCalculationScratch,
+      );
       if (!tacticalSlot) {
         this.clearFormationTacticalState(unit);
         return null;
       }
 
       unit.formationTacticalTargetId = target.id;
-      unit.formationTacticalAnchor = { x: target.x, z: target.z };
-      unit.formationTacticalGoal = { x: tacticalSlot.x, z: tacticalSlot.z };
+      const anchor = unit.formationTacticalAnchor;
+      if (anchor) {
+        anchor.x = target.x;
+        anchor.z = target.z;
+      } else {
+        unit.formationTacticalAnchor = { x: target.x, z: target.z };
+      }
+      const goal = unit.formationTacticalGoal;
+      if (goal) {
+        goal.x = tacticalSlot.x;
+        goal.z = tacticalSlot.z;
+      } else {
+        unit.formationTacticalGoal = { x: tacticalSlot.x, z: tacticalSlot.z };
+      }
       unit.formationTacticalRole = tacticalSlot.role;
       unit.formationTacticalShieldWall = tacticalSlot.shieldWall;
       unit.waypoints = undefined;

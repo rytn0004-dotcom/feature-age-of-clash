@@ -478,6 +478,7 @@ export interface FormationTacticalSlotInput {
 /** Stable, role-aware combat positions around a target. All slots remain inside weapon reach. */
 export function getFormationTacticalSlot(
   input: FormationTacticalSlotInput,
+  output?: FormationTacticalSlot,
 ): FormationTacticalSlot | null {
   const {
     unitId,
@@ -500,7 +501,12 @@ export function getFormationTacticalSlot(
   if (
     category === 'worker' ||
     members.length < 2 ||
-    ![groupOrigin.x, groupOrigin.z, memberPosition.x, memberPosition.z, target.x, target.z].every(Number.isFinite)
+    !Number.isFinite(groupOrigin.x) ||
+    !Number.isFinite(groupOrigin.z) ||
+    !Number.isFinite(memberPosition.x) ||
+    !Number.isFinite(memberPosition.z) ||
+    !Number.isFinite(target.x) ||
+    !Number.isFinite(target.z)
   ) {
     return null;
   }
@@ -592,7 +598,7 @@ export function getFormationTacticalSlot(
     sideZ * lateralOffset;
   const distanceFromTarget = Math.hypot(x - target.x, z - target.z);
 
-  return {
+  const result = output ?? {
     x,
     z,
     role,
@@ -600,6 +606,13 @@ export function getFormationTacticalSlot(
     distanceFromTarget,
     shieldWall,
   };
+  result.x = x;
+  result.z = z;
+  result.role = role;
+  result.lateralOffset = lateralOffset;
+  result.distanceFromTarget = distanceFromTarget;
+  result.shieldWall = shieldWall;
+  return result;
 }
 
 /** Avoids rebuilding tactical slots every frame; moving targets refresh only after a meaningful displacement. */
