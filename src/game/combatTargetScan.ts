@@ -25,7 +25,15 @@ function getUnitScanBucket(unitId: string): number {
 export const COMBAT_RETARGET_SCAN_INTERVAL_SECONDS = 0.85;
 
 export function getInitialCombatRetargetPhaseSeconds(unitId: string): number {
-  return (getUnitScanHash(unitId) / 0x100000000) * COMBAT_RETARGET_SCAN_INTERVAL_SECONDS;
+  // Avalanche the FNV hash so sequential IDs (unit_0, unit_1, ...) still
+  // cover the complete interval instead of clustering in a narrow phase band.
+  let hash = getUnitScanHash(unitId);
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d);
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 0x846ca68b);
+  hash ^= hash >>> 16;
+  return ((hash >>> 0) / 0x100000000) * COMBAT_RETARGET_SCAN_INTERVAL_SECONDS;
 }
 
 function getInitialScanPhaseFromBucket(bucket: number): number {
