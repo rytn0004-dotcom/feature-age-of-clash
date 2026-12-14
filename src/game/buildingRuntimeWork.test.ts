@@ -64,3 +64,26 @@ test('building visual state cache: HP, construction progress and completion inva
   assert.equal(updateBuildingVisualInputSnapshot(snapshot, true, 1, 119, 300), true);
   assert.equal(updateBuildingVisualInputSnapshot(snapshot, true, 1, 119, 300), false);
 });
+
+
+import {
+  createConstructionActionLabelCache,
+  updateConstructionActionLabel,
+} from './buildingRuntimeWork';
+
+test('construction action label cache preserves the same displayed text while inputs are unchanged', () => {
+  const cache = createConstructionActionLabelCache();
+  const first = updateConstructionActionLabel(cache, 'building_alpha', '城鎮中心 Town Center', 'build', 42);
+  const cachedLabel = cache.label;
+  assert.equal(first, '🔨 建造城鎮中心 (42%)');
+  assert.equal(updateConstructionActionLabel(cache, 'building_alpha', '城鎮中心 Town Center', 'build', 42), first);
+  assert.equal(cache.label, cachedLabel);
+});
+
+test('construction action label cache invalidates on progress, target and work-mode changes', () => {
+  const cache = createConstructionActionLabelCache();
+  assert.equal(updateConstructionActionLabel(cache, 'wall_a', '石牆 Wall', 'wall-repair', 8), '🧱 修復城牆 (8%)');
+  assert.equal(updateConstructionActionLabel(cache, 'wall_a', '石牆 Wall', 'wall-repair', 9), '🧱 修復城牆 (9%)');
+  assert.equal(updateConstructionActionLabel(cache, 'building_a', '箭塔 Archer Tower', 'repair', 9), '🔧 修復箭塔 (9%)');
+  assert.equal(updateConstructionActionLabel(cache, 'building_b', '箭塔 Archer Tower', 'build', 9), '🔨 建造箭塔 (9%)');
+});

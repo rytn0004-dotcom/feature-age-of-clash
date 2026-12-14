@@ -65,6 +65,8 @@ import {
   shouldUpdateBuildingDamageVisual,
   createBuildingVisualInputSnapshot,
   updateBuildingVisualInputSnapshot,
+  createConstructionActionLabelCache,
+  updateConstructionActionLabel,
 } from './buildingRuntimeWork';
 import { hideActiveSelectionRings, showAndTrackSelectionRing } from './selectionRingTracking';
 import {
@@ -12820,13 +12822,27 @@ export class RtsEngine {
       return;
     }
 
-    const pct = Math.round((bldg.hp / Math.max(1, bldg.maxHp)) * 100);
-    const buildingShortName = getDisplayFirstWord(bldg.buildingDef.name);
-    unit.currentActionText = repairingWall
-      ? `🧱 修復城牆 (${pct}%)`
+    const constructionActionMode = repairingWall
+      ? 'wall-repair'
       : repairingStructure
-        ? `🔧 修復${buildingShortName} (${pct}%)`
-        : `🔨 建造${buildingShortName} (${Math.round(bldg.buildProgress * 100)}%)`;
+        ? 'repair'
+        : 'build';
+    const constructionActionPercent = constructionActionMode === 'build'
+      ? Math.round(bldg.buildProgress * 100)
+      : Math.round((bldg.hp / Math.max(1, bldg.maxHp)) * 100);
+    const constructionActionRuntime = unit as UnitEntity & {
+      _constructionActionLabelCache?: ReturnType<typeof createConstructionActionLabelCache>;
+    };
+    const constructionActionLabelCache =
+      constructionActionRuntime._constructionActionLabelCache ??
+      (constructionActionRuntime._constructionActionLabelCache = createConstructionActionLabelCache());
+    unit.currentActionText = updateConstructionActionLabel(
+      constructionActionLabelCache,
+      bldg.id,
+      bldg.buildingDef.name,
+      constructionActionMode,
+      constructionActionPercent,
+    );
 
     // Keep a stable approach slot for the active foundation. Recomputing the angle
     // from the worker's moving position every tick caused the destination to orbit

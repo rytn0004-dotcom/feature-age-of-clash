@@ -97,3 +97,52 @@ export function updateBuildingVisualInputSnapshot(
   snapshot.maxHp = maxHp;
   return changed;
 }
+
+
+export type ConstructionActionMode = 'build' | 'repair' | 'wall-repair';
+
+export interface ConstructionActionLabelCache {
+  buildingId?: string;
+  mode?: ConstructionActionMode;
+  percent?: number;
+  label?: string;
+}
+
+/** Allocated once per active builder; keeps unchanged construction HUD text stable. */
+export function createConstructionActionLabelCache(): ConstructionActionLabelCache {
+  return {};
+}
+
+/**
+ * Reuses the previous label while the worker remains on the same building,
+ * work mode and displayed percentage. Building names are formatted only when
+ * one of those display inputs changes, rather than once per simulation step.
+ */
+export function updateConstructionActionLabel(
+  cache: ConstructionActionLabelCache,
+  buildingId: string,
+  buildingName: string,
+  mode: ConstructionActionMode,
+  percent: number,
+): string {
+  if (
+    cache.buildingId === buildingId &&
+    cache.mode === mode &&
+    cache.percent === percent &&
+    typeof cache.label === 'string'
+  ) return cache.label;
+
+  const firstSpace = buildingName.indexOf(' ');
+  const shortName = firstSpace < 0 ? buildingName : buildingName.slice(0, firstSpace);
+  const label = mode === 'wall-repair'
+    ? `🧱 修復城牆 (${percent}%)`
+    : mode === 'repair'
+      ? `🔧 修復${shortName} (${percent}%)`
+      : `🔨 建造${shortName} (${percent}%)`;
+
+  cache.buildingId = buildingId;
+  cache.mode = mode;
+  cache.percent = percent;
+  cache.label = label;
+  return label;
+}
