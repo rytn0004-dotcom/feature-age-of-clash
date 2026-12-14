@@ -34,7 +34,11 @@ import {
   isUnitAttackCommitmentValid,
   type AttackWindupProgress,
 } from './unitAttackTiming';
-import { consumeCombatTargetScanCooldown } from './combatTargetScan';
+import {
+  consumeCombatTargetScanCooldown,
+  getInitialCombatRetargetPhaseSeconds,
+  COMBAT_RETARGET_SCAN_INTERVAL_SECONDS,
+} from './combatTargetScan';
 import {
   isCombatActionLabelCacheCurrent,
   updateCombatActionLabelCache,
@@ -10947,8 +10951,12 @@ export class RtsEngine {
       ) &&
       (!this.isHumanControlled(unit.faction) || !!unit.attackMoveGoal)
     ) {
-      const rt = ((unit as any)._retargetTimer || 0) + dt;
-      if (rt >= 0.85) {
+      const storedRetargetTimer = (unit as any)._retargetTimer;
+      const retargetTimer = Number.isFinite(storedRetargetTimer)
+        ? storedRetargetTimer as number
+        : getInitialCombatRetargetPhaseSeconds(unit.id);
+      const rt = retargetTimer + dt;
+      if (rt >= COMBAT_RETARGET_SCAN_INTERVAL_SECONDS) {
         (unit as any)._retargetTimer = 0;
         const shouldSwitchOffBuilding =
           target.type === 'building' &&

@@ -9,12 +9,23 @@ export interface CombatTargetScanState {
   combatTargetScanIntervalSeconds?: number;
 }
 
-function getUnitScanBucket(unitId: string): number {
+function getUnitScanHash(unitId: string): number {
   let hash = 2166136261;
   for (let index = 0; index < unitId.length; index++) {
     hash = Math.imul(hash ^ unitId.charCodeAt(index), 16777619);
   }
-  return (hash >>> 0) % INITIAL_SCAN_PHASE_BUCKETS;
+  return hash >>> 0;
+}
+
+function getUnitScanBucket(unitId: string): number {
+  return getUnitScanHash(unitId) % INITIAL_SCAN_PHASE_BUCKETS;
+}
+
+/** First smart-retarget scan is spread across the unchanged 0.85s interval. */
+export const COMBAT_RETARGET_SCAN_INTERVAL_SECONDS = 0.85;
+
+export function getInitialCombatRetargetPhaseSeconds(unitId: string): number {
+  return (getUnitScanHash(unitId) / 0x100000000) * COMBAT_RETARGET_SCAN_INTERVAL_SECONDS;
 }
 
 function getInitialScanPhaseFromBucket(bucket: number): number {

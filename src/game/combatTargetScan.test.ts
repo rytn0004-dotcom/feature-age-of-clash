@@ -2,9 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COMBAT_TARGET_SCAN_INTERVAL_SECONDS,
+  COMBAT_RETARGET_SCAN_INTERVAL_SECONDS,
+  getInitialCombatRetargetPhaseSeconds,
   consumeCombatTargetScanCooldown,
   type CombatTargetScanState,
 } from './combatTargetScan';
+
+test('smart retarget phases are deterministic and distributed within the original 0.85s interval', () => {
+  const ids = Array.from({ length: 96 }, (_, index) => 'retarget-unit-' + index);
+  const phases = ids.map((id) => getInitialCombatRetargetPhaseSeconds(id));
+  const repeated = ids.map((id) => getInitialCombatRetargetPhaseSeconds(id));
+
+  assert.deepEqual(phases, repeated, 'the same unit ID must always receive the same initial phase');
+  assert.ok(phases.every((phase) =>
+    Number.isFinite(phase) &&
+    phase >= 0 &&
+    phase < COMBAT_RETARGET_SCAN_INTERVAL_SECONDS
+  ));
+  assert.ok(
+    Math.max(...phases) - Math.min(...phases) > COMBAT_RETARGET_SCAN_INTERVAL_SECONDS * 0.9,
+    'a large army should cover nearly the full retarget interval',
+  );
+  assert.ok(
+    new Set(phases).size > 90,
+    'unit IDs should not collapse into a small number of synchronized retarget buckets',
+  );
+});
 
 test('nearby target scans run immediately or after a stable initial phase', () => {
   const unit: CombatTargetScanState = { id: 'unit_alpha' };
