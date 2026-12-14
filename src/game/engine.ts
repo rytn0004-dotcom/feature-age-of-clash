@@ -905,7 +905,6 @@ export class RtsEngine {
   private emptyCombatBuildingCandidates: BuildingEntity[] = [];
   /** Reused candidate/pressure buffers for frequent nearby combat target scans. */
   private combatTargetSelectionScratch: CombatTargetSelectionScratch = {
-    nearbyAllies: [],
     alliesOnTargetCounts: new Map(),
   };
   /** Reused context object for synchronous per-unit target scans; never escapes this engine. */
