@@ -17,7 +17,7 @@ import {
   getResourceColliderRadius,
   sortCollisionEntriesByIndex,
   findFirstCollisionEntryAfterIndex,
-  compactCollisionEntriesAfterIndex,
+  appendCollisionEntriesAfterIndex,
   getUnitCollisionFirstDisplacementShare,
   extendMaximumBuildingCollisionRadius,
   createCollisionResolutionScratch,
@@ -98,23 +98,25 @@ function makeResource(
   } as ResourceNode;
 }
 
-test('collision candidates are compacted in place before sorting later roster pairs', () => {
-  const entries = [9, 1, 7, 0, 11, 3, 8, 2, 10, 4, 6, 5].map((index) => ({
+test('collision candidate collection appends only roster entries after the current unit', () => {
+  const source = [9, 1, 7, 0, 11, 3, 8, 2, 10, 4, 6, 5].map((index) => ({
     item: { id: index },
     index,
     radius: 0.4,
     key: index,
     bucketIndex: 0,
   }));
-  const originalRecords = new Set(entries);
+  const output = [source[0]];
+  const originalFirst = output[0];
 
-  const result = compactCollisionEntriesAfterIndex(entries, 5);
-  assert.strictEqual(result, entries, 'the reusable candidate array is retained');
-  assert.deepEqual(entries.map((entry) => entry.index), [9, 7, 11, 8, 10, 6]);
-  assert.ok(entries.every((entry) => originalRecords.has(entry)), 'candidate records are not replaced');
-  assert.equal(compactCollisionEntriesAfterIndex(entries, 10).length, 1);
-  assert.equal(entries[0].index, 11);
-  assert.equal(compactCollisionEntriesAfterIndex(entries, 11).length, 0);
+  appendCollisionEntriesAfterIndex(source, output, 5);
+  assert.deepEqual(output.map((entry) => entry.index), [9, 9, 7, 11, 8, 10, 6]);
+  assert.strictEqual(output[0], originalFirst, 'the reusable output keeps its existing prefix');
+  assert.ok(output.slice(1).every((entry) => source.includes(entry)), 'source collision records are reused');
+
+  const previousLength = output.length;
+  appendCollisionEntriesAfterIndex(source, output, 11);
+  assert.equal(output.length, previousLength, 'no later roster candidates are appended past the final unit');
 });
 
 test('collision candidate binary search skips every roster index at or before the current unit', () => {

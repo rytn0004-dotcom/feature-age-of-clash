@@ -519,14 +519,15 @@ function nearbyCollisionEntries<T extends { x: number; z: number }>(
     for (let cz = minCellZ; cz <= maxCellZ; cz++) {
       const bucket = index.buckets.get(collisionCellKey(cx, cz));
       if (!bucket) continue;
-      for (const entry of bucket) found.push(entry);
+      if (minimumIndexExclusive === undefined) {
+        for (const entry of bucket) found.push(entry);
+      } else {
+        appendCollisionEntriesAfterIndex(bucket, found, minimumIndexExclusive);
+      }
     }
   }
-  // Unit-unit collision only pairs with later roster entries. Compact before
-  // sorting so each unit does not sort the earlier neighbors that are discarded.
-  if (minimumIndexExclusive !== undefined) {
-    compactCollisionEntriesAfterIndex(found, minimumIndexExclusive);
-  }
+  // Unit-unit collision only pairs with later roster entries. Filter while
+  // collecting so earlier neighbors never enter the sort buffer.
   // Cell buckets are already ordered only when a single bucket is visited;
   // zero/one candidates are inherently ordered and need no native sort call.
   sortCollisionEntriesByIndex(found);
@@ -534,25 +535,24 @@ function nearbyCollisionEntries<T extends { x: number; z: number }>(
 }
 
 /**
- * Candidate batches are sorted by original roster index. Binary-search the
- * first index after the current unit so dense formations do not linearly walk
- * past every earlier neighbor before resolving the pairs that still matter.
+ * Appends only later roster entries to the reusable candidate buffer. Pair
+ * resolution is processed in roster order, so earlier entries are guaranteed
+ * to have been handled by a previous outer-loop unit.
  */
-/** Remove candidates that the current unit has already paired before sorting the remaining roster indices. */
-export function compactCollisionEntriesAfterIndex<T extends { index: number }>(
-  entries: T[],
+export function appendCollisionEntriesAfterIndex<T extends { index: number }>(
+  source: readonly T[],
+  output: T[],
   afterIndex: number,
-): T[] {
-  let writeIndex = 0;
-  for (let readIndex = 0; readIndex < entries.length; readIndex++) {
-    const entry = entries[readIndex];
-    if (entry.index <= afterIndex) continue;
-    entries[writeIndex++] = entry;
+): void {
+  for (const entry of source) {
+    if (entry.index > afterIndex) output.push(entry);
   }
-  entries.length = writeIndex;
-  return entries;
 }
 
+/**
+ * Candidate batches are sorted by original roster index. Binary-search the
+ * first index after the current unit when a caller already has a full batch.
+ */
 export function findFirstCollisionEntryAfterIndex(
   entries: readonly { index: number }[],
   afterIndex: number,
@@ -684,6 +684,9 @@ export function resolveUnitUnitCollisions(
       const dx = u2.x - u1.x;
       const dz = u2.z - u1.z;
       const minDist = first.radius + next.radius;
+      // Cheap axis rejection avoids two multiplications and an addition for
+      // most nearby broad-phase candidates that cannot overlap a circle.
+      if (dx <= -minDist || dx >= minDist || dz <= -minDist || dz >= minDist) continue;
       const distanceSquared = dx * dx + dz * dz;
       if (distanceSquared >= minDist * minDist) continue;
       const dist = Math.sqrt(distanceSquared);
