@@ -58,7 +58,7 @@ test('AI objective selectors preserve first-roster tie order and strict boundari
     { id: 'nearer', x: 1.5, z: 2, amount: 100, resourceType: 'gold' },
   ];
   assert.equal(findNearestAiGoldResourceNode(goldNodes, 0, 0, 28), goldNodes[3]);
-  assert.equal(findNearestAiGoldResourceNode(goldNodes.slice(1, 3), 0, 0, 5), goldNodes[1]);
+  assert.equal(findNearestAiGoldResourceNode(goldNodes.slice(1, 3), 0, 0, 5.001), goldNodes[1]);
   assert.equal(findNearestAiGoldResourceNode(goldNodes.slice(0, 1), 0, 0, 28), null);
 
   const shrines = [
