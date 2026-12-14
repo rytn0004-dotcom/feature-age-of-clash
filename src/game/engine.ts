@@ -2721,7 +2721,7 @@ export class RtsEngine {
               worker.state === 'building' &&
               worker.targetBuildingId === building.id &&
               !worker.garrisonedInBuildingId &&
-              getDistance(worker.x, worker.z, building.x, building.z) <= buildReach
+              isWithinRadius2D(worker.x, worker.z, building.x, building.z, buildReach)
           ).length
         : 0;
     const constructionWorkerMultiplier = getConstructionWorkerMultiplier(constructionWorkers);
@@ -2750,7 +2750,7 @@ export class RtsEngine {
           forge.faction === building.faction &&
           forge.isConstructed &&
           forge.buildingType === 'armory_forge' &&
-          getDistance(building.x, building.z, forge.x, forge.z) <= 16
+          isWithinRadius2D(building.x, building.z, forge.x, forge.z, 16)
       );
     const productionSpeedMultiplier = getCappedProductionSpeedMultiplier(hasNearbyForge ? 1.25 : 1);
     let researchRemainingSeconds: number | null = null;
@@ -2825,7 +2825,7 @@ export class RtsEngine {
           forge.faction === building.faction &&
           forge.isConstructed &&
           forge.buildingType === 'armory_forge' &&
-          getDistance(building.x, building.z, forge.x, forge.z) <= 16
+          isWithinRadius2D(building.x, building.z, forge.x, forge.z, 16)
       );
     const technologyTimeMultiplier = getTrainingTimeMultiplier(
       this.getResearchedTechs(building.faction),
@@ -2855,7 +2855,7 @@ export class RtsEngine {
           forge.faction === building.faction &&
           forge.isConstructed &&
           forge.buildingType === 'armory_forge' &&
-          getDistance(building.x, building.z, forge.x, forge.z) <= 16
+          isWithinRadius2D(building.x, building.z, forge.x, forge.z, 16)
       );
     return tech.researchTime / getCappedProductionSpeedMultiplier(hasNearbyForge ? 1.25 : 1);
   }
@@ -3741,12 +3741,20 @@ export class RtsEngine {
 
     const farmId = node.id.startsWith('food_') ? node.id.slice(5) : '';
     const exactFarm = farmId ? this.getBuildingById(farmId) : undefined;
-    const farm =
-      exactFarm?.buildingType === 'farm'
-        ? exactFarm
-        : this.buildings
-            .filter((building) => building.buildingType === 'farm' && building.hp > 0)
-            .sort((a, b) => getDistance(a.x, a.z, node.x, node.z) - getDistance(b.x, b.z, node.x, node.z))[0];
+    let farm = exactFarm?.buildingType === 'farm' ? exactFarm : undefined;
+    if (!farm) {
+      let nearestDistanceSquared = Number.POSITIVE_INFINITY;
+      for (const candidate of this.buildings) {
+        if (candidate.buildingType !== 'farm' || !(candidate.hp > 0)) continue;
+        const dx = candidate.x - node.x;
+        const dz = candidate.z - node.z;
+        const distanceSquared = dx * dx + dz * dz;
+        if (distanceSquared < nearestDistanceSquared) {
+          nearestDistanceSquared = distanceSquared;
+          farm = candidate;
+        }
+      }
+    }
     if (!farm) return;
 
     const farmMesh = this.buildingMeshes.get(farm.id);
@@ -4001,7 +4009,7 @@ export class RtsEngine {
     let buffed = 0;
     for (const ally of this.units) {
       if (ally.hp <= 0 || ally.garrisonedInBuildingId || this.isHostile(building, ally)) continue;
-      if (getDistance(building.x, building.z, ally.x, ally.z) > 16) continue;
+      if (isBeyondRadius2D(building.x, building.z, ally.x, ally.z, 16)) continue;
       ally.buffSpeedUntil = Math.max(ally.buffSpeedUntil || 0, this.simTime + 8);
       ally.buffAttackRateUntil = Math.max(ally.buffAttackRateUntil || 0, this.simTime + 8);
       buffed++;
@@ -4098,7 +4106,7 @@ export class RtsEngine {
         for (const enemy of this.units) {
           if (enemy.hp <= 0 || enemy.garrisonedInBuildingId ||
             !areHostile({ faction: zone.faction, team: zone.team }, enemy) ||
-            getDistance(zone.x, zone.z, enemy.x, enemy.z) > zone.radius) continue;
+            isBeyondRadius2D(zone.x, zone.z, enemy.x, enemy.z, zone.radius)) continue;
           const damage = Math.max(6, Math.round(zone.damagePerTick - enemy.unitDef.stats.defense * 0.2));
           enemy.hp -= damage;
           enemy.lastDamagedTime = performance.now();
@@ -4148,7 +4156,7 @@ export class RtsEngine {
       this.spawnParticleBurst(unit.x, 1.3, unit.z, 'leaf', 14);
       let healedCount = 0;
       this.units.forEach((ally) => {
-        if (ally.hp > 0 && !this.isHostile(unit, ally) && getDistance(unit.x, unit.z, ally.x, ally.z) <= 8.5) {
+        if (ally.hp > 0 && !this.isHostile(unit, ally) && isWithinRadius2D(unit.x, unit.z, ally.x, ally.z, 8.5)) {
           ally.hp = Math.min(ally.maxHp, ally.hp + ab.potency);
           healedCount++;
         }
@@ -4158,7 +4166,7 @@ export class RtsEngine {
         this.spawnParticleBurst(unit.x, 0.6, unit.z, 'leaf', 10);
         this.units.forEach((enemy) => {
           if (enemy.hp <= 0 || !this.isHostile(unit, enemy)) return;
-          if (getDistance(unit.x, unit.z, enemy.x, enemy.z) > 9) return;
+          if (isBeyondRadius2D(unit.x, unit.z, enemy.x, enemy.z, 9)) return;
           (enemy as any)._rootSlowUntil = this.simTime + 4.5;
         });
         this.addFloatingText(unit.x, 2.8, unit.z, `癒合·纏足`, '#86efac');
@@ -4170,7 +4178,7 @@ export class RtsEngine {
       this.spawnShockwaveRing(unit.x, unit.z, 0xfbbf24, 5.5);
       this.spawnParticleBurst(unit.x, 1.0, unit.z, 'spark', 12);
       this.units.forEach((ally) => {
-        if (ally.hp > 0 && !this.isHostile(unit, ally) && getDistance(unit.x, unit.z, ally.x, ally.z) <= 7.5) {
+        if (ally.hp > 0 && !this.isHostile(unit, ally) && isWithinRadius2D(unit.x, unit.z, ally.x, ally.z, 7.5)) {
           ally.buffSpeedUntil = this.simTime + 6.0;
           ally.buffDefenseBonus = Math.max(ally.buffDefenseBonus || 0, 2);
         }
@@ -4180,7 +4188,7 @@ export class RtsEngine {
         this.spawnParticleBurst(unit.x, 1.4, unit.z, 'smoke', 16);
         this.units.forEach((enemy) => {
           if (enemy.hp <= 0 || !this.isHostile(unit, enemy)) return;
-          if (getDistance(unit.x, unit.z, enemy.x, enemy.z) > 10) return;
+          if (isBeyondRadius2D(unit.x, unit.z, enemy.x, enemy.z, 10)) return;
           if (enemy.targetEntityId) {
             const locked = this.getUnitById(enemy.targetEntityId);
             if (locked && locked.faction === unit.faction) {
@@ -4201,8 +4209,14 @@ export class RtsEngine {
       const targets = this.units
         .filter((enemy) => enemy.hp > 0 && !enemy.garrisonedInBuildingId &&
           this.isHostile(unit, enemy) &&
-          getDistance(unit.x, unit.z, enemy.x, enemy.z) <= unit.unitDef.stats.range + 4)
-        .sort((a, b) => getDistance(unit.x, unit.z, a.x, a.z) - getDistance(unit.x, unit.z, b.x, b.z))
+          isWithinRadius2D(unit.x, unit.z, enemy.x, enemy.z, unit.unitDef.stats.range + 4))
+        .sort((a, b) => {
+          const aDx = a.x - unit.x;
+          const aDz = a.z - unit.z;
+          const bDx = b.x - unit.x;
+          const bDz = b.z - unit.z;
+          return aDx * aDx + aDz * aDz - (bDx * bDx + bDz * bDz);
+        })
         .slice(0, 3);
       for (const enemy of targets) {
         enemy.armorShredUntil = this.simTime + 6;
@@ -4241,7 +4255,7 @@ export class RtsEngine {
       let hitCount = 0;
       for (const enemy of this.units) {
         if (enemy.hp <= 0 || enemy.garrisonedInBuildingId || !this.isHostile(unit, enemy) ||
-          getDistance(unit.x, unit.z, enemy.x, enemy.z) > 4.6) continue;
+          isBeyondRadius2D(unit.x, unit.z, enemy.x, enemy.z, 4.6)) continue;
         const damage = getUnitVsUnitDamage(
           ab.potency + Math.round(unit.unitDef.stats.attack * 0.8), enemy, false,
           this.simTime, unit.unitDef.stats.bonusVsCategory
@@ -4283,7 +4297,7 @@ export class RtsEngine {
       }
       if (nearest) { x = nearest.x; z = nearest.z; }
       else if (unit.targetX !== undefined && unit.targetZ !== undefined &&
-        getDistance(unit.x, unit.z, unit.targetX, unit.targetZ) <= unit.unitDef.stats.range + 4) {
+        isWithinRadius2D(unit.x, unit.z, unit.targetX, unit.targetZ, unit.unitDef.stats.range + 4)) {
         x = unit.targetX; z = unit.targetZ;
       }
       this.spawnGroundZone(unit.faction, unit.team, x, z, 5.5, 5, ab.potency, unit.id);
@@ -4300,7 +4314,7 @@ export class RtsEngine {
       let hitCount = 0;
       this.units.forEach((enemy) => {
         if (enemy.hp <= 0 || !this.isHostile(unit, enemy)) return;
-        if (getDistance(unit.x, unit.z, enemy.x, enemy.z) <= 6.0) {
+        if (isWithinRadius2D(unit.x, unit.z, enemy.x, enemy.z, 6.0)) {
           const dmg = calculateDamage(ab.potency + Math.round(unit.unitDef.stats.attack * 0.6), enemy.unitDef.stats.defense);
           enemy.hp -= dmg;
           enemy.lastDamagedTime = performance.now();
@@ -4316,7 +4330,7 @@ export class RtsEngine {
       });
       this.buildings.forEach((b) => {
         if (b.hp <= 0 || !this.isHostile(unit, b)) return;
-        if (getDistance(unit.x, unit.z, b.x, b.z) <= 6.0 + getBuildingCollisionRadius(b)) {
+        if (isWithinRadius2D(unit.x, unit.z, b.x, b.z, 6.0 + getBuildingCollisionRadius(b))) {
           const dmg = Math.max(10, Math.round(ab.potency * 0.8));
           applyBuildingDamage(b, dmg);
           if (b.hp <= 0 && b.buildingDef.isWall) this.wallEndpointIndexDirty = true;
@@ -4377,7 +4391,7 @@ export class RtsEngine {
       if (boat.transportCargoIds.length >= cap) break;
       if (u.id === boat.id || u.unitDef.isNaval) continue;
       if (u.unitDef.category === 'siege') continue;
-      if (getDistance(u.x, u.z, boat.x, boat.z) > 18) {
+      if (isBeyondRadius2D(u.x, u.z, boat.x, boat.z, 18)) {
         // Walk toward boat first
         u.targetX = boat.x;
         u.targetZ = boat.z;
@@ -5515,12 +5529,16 @@ export class RtsEngine {
     }
 
     const chosen = [...eligible]
-      .sort(
-        (a, b) =>
-          getDistance(a.x, a.z, bldg.x, bldg.z) -
-            getDistance(b.x, b.z, bldg.x, bldg.z) ||
-          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-      )
+      .sort((a, b) => {
+        const aDx = a.x - bldg.x;
+        const aDz = a.z - bldg.z;
+        const bDx = b.x - bldg.x;
+        const bDz = b.z - bldg.z;
+        return (
+          aDx * aDx + aDz * aDz -
+          (bDx * bDx + bDz * bDz)
+        ) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      })
       .slice(0, availableSlots);
 
     const bName = bldg.buildingDef.name.split(' ')[0];
@@ -5852,7 +5870,7 @@ export class RtsEngine {
         worker.unitDef.category !== 'worker' ||
         worker.state === 'garrisoning' ||
         worker.targetGarrisonBuildingId ||
-        getDistance(tc.x, tc.z, worker.x, worker.z) > 28
+        isBeyondRadius2D(tc.x, tc.z, worker.x, worker.z, 28)
       ) continue;
       nearbyWorkers.push(worker);
     }
@@ -8962,7 +8980,7 @@ export class RtsEngine {
             const pathIsCurrent =
               !!stalledUnit.waypoints?.length &&
               !!stalledUnit.pathGoal &&
-              getDistance(stalledUnit.pathGoal.x, stalledUnit.pathGoal.z, goalX, goalZ) <= 1.8;
+              isWithinRadius2D(stalledUnit.pathGoal.x, stalledUnit.pathGoal.z, goalX, goalZ, 1.8);
             const route = pathIsCurrent
               ? stalledUnit.waypoints!
               : findPath(stalledUnit.x, stalledUnit.z, goalX, goalZ, navGrid, this.pathfindingScratch);
@@ -11549,7 +11567,7 @@ export class RtsEngine {
           waitSlotIndex,
         );
         const waitGoal = this.wildlifeCarcassWaitingPointScratch;
-        if (getDistance(unit.x, unit.z, waitGoal.x, waitGoal.z) > 0.9) {
+        if (isBeyondRadius2D(unit.x, unit.z, waitGoal.x, waitGoal.z, 0.9)) {
           this.moveUnitAlongPath(unit, waitGoal.x, waitGoal.z, dt);
         } else {
           unit.velocity.x = 0;
@@ -12209,7 +12227,7 @@ export class RtsEngine {
         continue;
       }
 
-      const readyBuilders = builders.filter((unit) => getDistance(unit.x, unit.z, project.x, project.z) <= 4.1);
+      const readyBuilders = builders.filter((unit) => isWithinRadius2D(unit.x, unit.z, project.x, project.z, 4.1));
       if (readyBuilders.length >= 3) {
         project.progress = Math.min(1, project.progress + (dt * readyBuilders.length) / (4 * project.duration));
       }
@@ -13502,7 +13520,7 @@ export class RtsEngine {
           }
         }
 
-        if (target && getDistance(node.x, node.z, target.x, target.z) <= 2.4 &&
+        if (target && isWithinRadius2D(node.x, node.z, target.x, target.z, 2.4) &&
           (node.animalAttackCooldown || 0) <= this.simTime) {
           const rawDamage = isAurochs
             ? target.unitDef.category === 'worker' ? 30 : 21
@@ -13686,7 +13704,7 @@ export class RtsEngine {
           if (p.controller !== 'ai' || p.aiPersonality === 'defensive') continue;
           const worker = workersByFaction.get(p.id);
           if (!worker) continue;
-          if (getDistance(worker.x, worker.z, this.starRelicX, this.starRelicZ) <= STAR_RELIC_PICKUP_RANGE) {
+          if (isWithinRadius2D(worker.x, worker.z, this.starRelicX, this.starRelicZ, STAR_RELIC_PICKUP_RANGE)) {
             continue;
           }
           worker.targetX = this.starRelicX;
@@ -13870,7 +13888,7 @@ export class RtsEngine {
         if (u.unitDef.isNaval) continue;
         // The indexed query already applies this exact circular range check.
         // Keep the distance guard only for matches without a spatial snapshot.
-        if (!this.combatSpatialIndex && getDistance(u.x, u.z, point.x, point.z) > point.radius) continue;
+        if (!this.combatSpatialIndex && isBeyondRadius2D(u.x, u.z, point.x, point.z, point.radius)) continue;
         // Siege engines count double (securing a shrine with artillery feels decisive)
         const weight = u.unitDef.category === 'siege' ? 2 : 1;
         const team = u.team ?? this.getParticipant(u.faction)?.team ?? 1;
@@ -14149,7 +14167,7 @@ export class RtsEngine {
         for (const u of auraUnits) {
           if (u.faction !== point.ownerFaction || u.hp <= 0) continue;
           // queryCombatAuraUnits already filters indexed results to this exact radius.
-          if (!this.combatSpatialIndex && getDistance(u.x, u.z, point.x, point.z) > point.radius + 5) continue;
+          if (!this.combatSpatialIndex && isBeyondRadius2D(u.x, u.z, point.x, point.z, point.radius) + 5) continue;
           if (point.shrineType === 'harvest') {
             // Harvest shrines accelerate nearby logistics crews as well as protecting the area.
             if (u.unitDef.category === 'worker') {
@@ -14617,7 +14635,7 @@ export class RtsEngine {
               ally.hp <= 0 ||
               ally.garrisonedInBuildingId ||
               this.isHostile(bldg, ally) ||
-              getDistance(bldg.x, bldg.z, ally.x, ally.z) > 13.5
+              isBeyondRadius2D(bldg.x, bldg.z, ally.x, ally.z, 13.5)
             ) continue;
             ally.buffSpeedUntil = Math.max(ally.buffSpeedUntil || 0, this.simTime + 0.8);
             if (ally.unitDef.category === 'cavalry' || this.getCivilizationForFaction(ally.faction) === 'mongol') {
@@ -14652,7 +14670,7 @@ export class RtsEngine {
         );
         for (const nearby of nearbyBuildings) {
           if (nearby.faction !== bldg.faction || !nearby.isConstructed) continue;
-          if (getDistance(bldg.x, bldg.z, nearby.x, nearby.z) > 16) continue;
+          if (isBeyondRadius2D(bldg.x, bldg.z, nearby.x, nearby.z, 16)) continue;
           if (bldg.buildingType !== 'armory_forge' && nearby.buildingType === 'armory_forge') {
             hasNearbyForge = true;
           }
@@ -16151,7 +16169,7 @@ export class RtsEngine {
               unit.state !== 'garrisoning' &&
               !unit.garrisonedInBuildingId &&
               shouldAiUnitSeekShelter(unit.hp, unit.maxHp, unit.unitDef.category, personality) &&
-              getDistance(anchorX, anchorZ, unit.x, unit.z) <= 28
+              isWithinRadius2D(anchorX, anchorZ, unit.x, unit.z, 28)
           )
           .sort(
             (a, b) =>
@@ -17190,7 +17208,7 @@ export class RtsEngine {
               node.amount > 0 &&
               node.resourceType === 'food' &&
               node.subtype !== 'farm' &&
-              getDistance(anchorX, anchorZ, node.x, node.z) <= 28
+              isWithinRadius2D(anchorX, anchorZ, node.x, node.z, 28)
             ) {
               nearbyWildFood++;
             }
@@ -17264,7 +17282,7 @@ export class RtsEngine {
             for (const seed of candidateSeeds) {
               const cluster = assignedGatherers.filter((entry) =>
                 entry.node.resourceType === seed.node.resourceType &&
-                getDistance(seed.node.x, seed.node.z, entry.node.x, entry.node.z) <= 13
+                isWithinRadius2D(seed.node.x, seed.node.z, entry.node.x, entry.node.z, 13)
               );
               if (cluster.length < 3) continue;
               const nodeIds = [...new Set(cluster.map((entry) => entry.node.id))].sort();
@@ -17281,7 +17299,7 @@ export class RtsEngine {
               const buildingType = seed.node.resourceType === 'wood' ? 'lumber_camp' : 'mining_camp';
               const hasNearbyCamp = aiBuildings.some((building) =>
                 building.buildingType === buildingType &&
-                getDistance(centerX, centerZ, building.x, building.z) <= 14
+                isWithinRadius2D(centerX, centerZ, building.x, building.z, 14)
               );
               if (hasNearbyCamp) continue;
 
@@ -17560,7 +17578,7 @@ export class RtsEngine {
             siege.state !== 'attacking' ||
             siege.targetEntityId !== enemyTc.id ||
             !siege.attackMoveGoal ||
-            getDistance(siege.attackMoveGoal.x, siege.attackMoveGoal.z, enemyTc.x, enemyTc.z) > 2
+            isBeyondRadius2D(siege.attackMoveGoal.x, siege.attackMoveGoal.z, enemyTc.x, enemyTc.z, 2)
           ) {
             siege.targetEntityId = enemyTc.id;
             siege.attackMoveGoal = { x: enemyTc.x, z: enemyTc.z };
@@ -17603,11 +17621,11 @@ export class RtsEngine {
             continue;
           }
 
-          if (getDistance(escort.x, escort.z, followX, followZ) > 2.2) {
+          if (isBeyondRadius2D(escort.x, escort.z, followX, followZ, 2.2)) {
             const goalChanged =
               escort.targetX === undefined ||
               escort.targetZ === undefined ||
-              getDistance(escort.targetX, escort.targetZ, followX, followZ) > 1.5;
+              isBeyondRadius2D(escort.targetX, escort.targetZ, followX, followZ, 1.5);
             if (escort.state !== 'moving' || goalChanged || escort.targetEntityId) {
               escort.targetEntityId = undefined;
               escort.targetX = followX;
@@ -17674,7 +17692,7 @@ export class RtsEngine {
             );
             const needsAnchorSync =
               !unit.attackMoveGoal ||
-              getDistance(unit.attackMoveGoal.x, unit.attackMoveGoal.z, anchorX, anchorZ) > 1;
+              isBeyondRadius2D(unit.attackMoveGoal.x, unit.attackMoveGoal.z, anchorX, anchorZ, 1);
             if (unit.state !== 'attacking' || needsRetarget || needsAnchorSync) {
               unit.targetEntityId = bestTarget.id;
               unit.attackMoveGoal = { x: anchorX, z: anchorZ };
@@ -17690,9 +17708,9 @@ export class RtsEngine {
             const guardGoalChanged =
               unit.targetX === undefined ||
               unit.targetZ === undefined ||
-              getDistance(unit.targetX, unit.targetZ, gx, gz) > 1.5;
+              isBeyondRadius2D(unit.targetX, unit.targetZ, gx, gz, 1.5);
             if (
-              (getDistance(unit.x, unit.z, anchorX, anchorZ) > 13 || unit.state === 'idle') &&
+              (isBeyondRadius2D(unit.x, unit.z, anchorX, anchorZ, 13) || unit.state === 'idle') &&
               (unit.state !== 'moving' || guardGoalChanged)
             ) {
               unit.targetX = gx;
@@ -17718,7 +17736,7 @@ export class RtsEngine {
               unit.targetEntityId = nearbyEnemy.id;
               unit.waypoints = undefined;
               unit.state = 'attacking';
-            } else if (getDistance(unit.x, unit.z, stageX, stageZ) > 7.5) {
+            } else if (isBeyondRadius2D(unit.x, unit.z, stageX, stageZ, 7.5)) {
               const row = Math.floor(idx / cols);
               const col = idx % cols;
               const gx = Math.max(-84, Math.min(84, stageX + (col - (cols - 1) / 2) * 2.2));
@@ -17830,7 +17848,7 @@ export class RtsEngine {
               unit.formationGroupId === formationGroupId &&
               unit.formationOrderOrigin &&
               unit.formationOrderGoal &&
-              getDistance(unit.formationOrderGoal.x, unit.formationOrderGoal.z, goalX, goalZ) <= 2,
+              isWithinRadius2D(unit.formationOrderGoal.x, unit.formationOrderGoal.z, goalX, goalZ, 2),
           );
           const formationOrigin = existingFormationMember?.formationOrderOrigin || {
             x: strikeUnits.reduce((sum, unit) => sum + unit.x, 0) / Math.max(1, strikeUnits.length),
@@ -17853,7 +17871,7 @@ export class RtsEngine {
               if (
                 unit.formationGroupId !== formationGroupId ||
                 !unit.formationOrderGoal ||
-                getDistance(unit.formationOrderGoal.x, unit.formationOrderGoal.z, goalX, goalZ) > 2
+                isBeyondRadius2D(unit.formationOrderGoal.x, unit.formationOrderGoal.z, goalX, goalZ, 2)
               ) {
                 this.assignFormationMovement(unit, formationGroupId, formationOrigin, { x: goalX, z: goalZ });
               }
@@ -17882,10 +17900,10 @@ export class RtsEngine {
               const slotChanged =
                 unit.targetX === undefined ||
                 unit.targetZ === undefined ||
-                getDistance(unit.targetX, unit.targetZ, slot.x, slot.z) > 1.5;
+                isBeyondRadius2D(unit.targetX, unit.targetZ, slot.x, slot.z, 1.5);
               const formationGoalChanged =
                 !unit.attackMoveGoal ||
-                getDistance(unit.attackMoveGoal.x, unit.attackMoveGoal.z, slot.x, slot.z) > 1.5;
+                isBeyondRadius2D(unit.attackMoveGoal.x, unit.attackMoveGoal.z, slot.x, slot.z, 1.5);
               const shouldStage =
                 unit.state !== 'moving' ||
                 slotChanged ||
@@ -17929,7 +17947,7 @@ export class RtsEngine {
               this.clearFormationMovement(unit);
               const goalChanged =
                 !unit.attackMoveGoal ||
-                getDistance(unit.attackMoveGoal.x, unit.attackMoveGoal.z, prey.x, prey.z) > 3;
+                isBeyondRadius2D(unit.attackMoveGoal.x, unit.attackMoveGoal.z, prey.x, prey.z, 3);
               if (unit.state !== 'attacking' || unit.targetEntityId !== prey.id || goalChanged) {
                 unit.targetEntityId = prey.id;
                 unit.attackMoveGoal = { x: prey.x, z: prey.z };
@@ -17945,7 +17963,7 @@ export class RtsEngine {
               this.clearFormationMovement(unit);
               const goalChanged =
                 !unit.attackMoveGoal ||
-                getDistance(unit.attackMoveGoal.x, unit.attackMoveGoal.z, ecoBuilding.x, ecoBuilding.z) > 3;
+                isBeyondRadius2D(unit.attackMoveGoal.x, unit.attackMoveGoal.z, ecoBuilding.x, ecoBuilding.z, 3);
               if (unit.state !== 'attacking' || unit.targetEntityId !== ecoBuilding.id || goalChanged) {
                 unit.targetEntityId = ecoBuilding.id;
                 unit.attackMoveGoal = { x: ecoBuilding.x, z: ecoBuilding.z };
@@ -17987,7 +18005,7 @@ export class RtsEngine {
             );
             const goalChanged =
               !unit.attackMoveGoal ||
-              getDistance(unit.attackMoveGoal.x, unit.attackMoveGoal.z, goalX, goalZ) > 2;
+              isBeyondRadius2D(unit.attackMoveGoal.x, unit.attackMoveGoal.z, goalX, goalZ, 2);
             if (unit.state !== 'attacking' || targetChanged || goalChanged) {
               unit.targetEntityId = chosen.id;
               unit.attackMoveGoal = { x: goalX, z: goalZ };
