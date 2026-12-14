@@ -14167,7 +14167,7 @@ export class RtsEngine {
         for (const u of auraUnits) {
           if (u.faction !== point.ownerFaction || u.hp <= 0) continue;
           // queryCombatAuraUnits already filters indexed results to this exact radius.
-          if (!this.combatSpatialIndex && isBeyondRadius2D(u.x, u.z, point.x, point.z, point.radius) + 5) continue;
+          if (!this.combatSpatialIndex && isBeyondRadius2D(u.x, u.z, point.x, point.z, point.radius + 5)) continue;
           if (point.shrineType === 'harvest') {
             // Harvest shrines accelerate nearby logistics crews as well as protecting the area.
             if (u.unitDef.category === 'worker') {
@@ -16136,11 +16136,11 @@ export class RtsEngine {
           const exposed = this.aiObjectiveUnitScratch;
           exposed.length = 0;
           for (const worker of aiActiveWorkers) {
-            const distanceFromBase = getDistance(anchorX, anchorZ, worker.x, worker.z);
+            const isNearBase = isWithinRadius2D(anchorX, anchorZ, worker.x, worker.z, 22);
             if (
               worker.state === 'building' ||
               worker.state === 'garrisoning' ||
-              !(distanceFromBase <= 22)
+              !isNearBase
             ) continue;
             exposed.push(worker);
             if (exposed.length >= 5) break;
