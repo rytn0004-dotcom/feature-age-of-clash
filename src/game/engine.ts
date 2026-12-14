@@ -9283,17 +9283,20 @@ export class RtsEngine {
         }
       }
 
+      // Most units are not active builders. Test the inexpensive state/target
+      // gates first, before finite-coordinate checks and the building-ID lookup.
+      // Keep the later HP/position validation for every unit type that can build.
+      if (
+        worker.state !== 'building' ||
+        !worker.targetBuildingId ||
+        worker.garrisonedInBuildingId
+      ) continue;
       if (
         !Number.isFinite(worker.hp) ||
         worker.hp <= 0 ||
         !Number.isFinite(worker.x) ||
-        !Number.isFinite(worker.z) ||
-        worker.state !== 'building' ||
-        !worker.targetBuildingId ||
-        worker.garrisonedInBuildingId
-      ) {
-        continue;
-      }
+        !Number.isFinite(worker.z)
+      ) continue;
 
       const building = this.combatBuildingLookupById.get(worker.targetBuildingId);
       if (
