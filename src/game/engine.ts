@@ -85,7 +85,6 @@ import {
 import {
   consumeUnitBadgeRefreshCadence,
   getUnitBadgeRefreshBudget,
-  isUnitBadgeRefreshIndexScheduled,
   advanceUnitBadgeRefreshCursor,
   shouldSkipUnitBadgePresentationRefresh,
   hasUrgentUnitBadgeChange,
@@ -9721,6 +9720,11 @@ export class RtsEngine {
     const badgeRefreshStartIndex = badgeRefreshUnitCount > 0
       ? ((this.unitBadgeRefreshCursor % badgeRefreshUnitCount) + badgeRefreshUnitCount) % badgeRefreshUnitCount
       : 0;
+    const badgeRefreshWindowEnd = badgeRefreshStartIndex + badgeRefreshBudget;
+    const badgeRefreshWindowWraps = badgeRefreshWindowEnd > badgeRefreshUnitCount;
+    const badgeRefreshWindowWrappedEnd = badgeRefreshWindowWraps
+      ? badgeRefreshWindowEnd - badgeRefreshUnitCount
+      : badgeRefreshWindowEnd;
     const unitBadgeWallClockNow = updateBadgePresentation ? performance.now() : 0;
     const deadUnitIds = this.deadUnitIdsScratch;
     deadUnitIds.clear();
@@ -10055,12 +10059,11 @@ export class RtsEngine {
           );
           // Damage/health labels and ordinary action text share the 5 Hz cadence.
           // Level and visibility changes remain immediate; hit-flash stays frame-driven.
-          const isWithinBadgeRefreshBudget = isUnitBadgeRefreshIndexScheduled(
-            unitIndex,
-            badgeRefreshStartIndex,
-            badgeRefreshUnitCount,
-            badgeRefreshBudget,
-          );
+          // The circular window is precomputed once per presentation pass;
+          // keep the per-unit hot path to two integer comparisons.
+          const isWithinBadgeRefreshBudget = badgeRefreshWindowWraps
+            ? unitIndex >= badgeRefreshStartIndex || unitIndex < badgeRefreshWindowWrappedEnd
+            : unitIndex >= badgeRefreshStartIndex && unitIndex < badgeRefreshWindowEnd;
           const shouldSyncBadge =
             badgeVisibilityChanged ||
             hasImmediateBadgeChange ||
