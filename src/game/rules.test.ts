@@ -1231,6 +1231,11 @@ test('ai-planner & economy: evaluateAiPlan prevents rule starvation and computeA
   assert.equal(aiPlanScratch.matchedActions, matchedBuffer);
   assert.equal(aiPlanScratch.seenTrainTargets, seenTargetBuffer);
   assert.equal(aiPlanScratch.seenTrainTargets.size, 2);
+  assert.deepEqual(
+    plan.trainActions.map((action) => action.targetId),
+    ['villager', 'swordsman'],
+    'the current faction must consume its train plan before the shared scratch is reused',
+  );
 
   const emptyScratchPlan = evaluateAiPlan([], {
     food: 0, wood: 0, gold: 0, stone: 0, armyCount: 0,
@@ -1265,10 +1270,7 @@ test('ai-planner & economy: evaluateAiPlan prevents rule starvation and computeA
   });
   assert.equal(tiedPlan.primaryAction?.type, 'cluster_attack',
     'equal priority rules must retain their original declaration order');
-  assert.deepEqual(
-    plan.trainActions.map((t) => t.targetId),
-    ['villager', 'swordsman']
-  );
+
 
   // Worker allocation prioritizes food when starving
   const starvedAlloc = computeAiWorkerAllocation(
