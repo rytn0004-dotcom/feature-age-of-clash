@@ -1,3 +1,5 @@
+import { compareDistance2D, isInsideRadius2D } from './unitMotion';
+
 export interface AiGoldResourceNodeLike {
   x: number;
   z: number;
@@ -25,15 +27,14 @@ export function findNearestAiGoldResourceNode<Node extends AiGoldResourceNodeLik
   if (!(maxDistance > 0)) return null;
 
   let nearest: Node | null = null;
-  let nearestDistance = Infinity;
   for (const node of nodes) {
     if (node.resourceType !== 'gold' || !(node.amount > 0)) continue;
-    const dx = node.x - anchorX;
-    const dz = node.z - anchorZ;
-    const distance = Math.sqrt(dx * dx + dz * dz);
-    if (distance < maxDistance && distance < nearestDistance) {
+    if (!isInsideRadius2D(anchorX, anchorZ, node.x, node.z, maxDistance)) continue;
+    if (
+      !nearest ||
+      compareDistance2D(node.x, node.z, nearest.x, nearest.z, anchorX, anchorZ) < 0
+    ) {
       nearest = node;
-      nearestDistance = distance;
     }
   }
   return nearest;
@@ -53,15 +54,14 @@ export function findNearestAiHomeShrine<Point extends AiHomeShrineLike>(
   if (!(maxDistance > 0)) return null;
 
   let nearest: Point | null = null;
-  let nearestDistance = Infinity;
   for (const point of points) {
     if (point.ownerFaction !== 'neutral' && point.ownerFaction !== factionId) continue;
-    const dx = point.x - anchorX;
-    const dz = point.z - anchorZ;
-    const distance = Math.sqrt(dx * dx + dz * dz);
-    if (distance < maxDistance && distance < nearestDistance) {
+    if (!isInsideRadius2D(anchorX, anchorZ, point.x, point.z, maxDistance)) continue;
+    if (
+      !nearest ||
+      compareDistance2D(point.x, point.z, nearest.x, nearest.z, anchorX, anchorZ) < 0
+    ) {
       nearest = point;
-      nearestDistance = distance;
     }
   }
   return nearest;
