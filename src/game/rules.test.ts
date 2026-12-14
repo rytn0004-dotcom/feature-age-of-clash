@@ -1526,21 +1526,36 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
   };
   const selectionScratch = createCombatTargetSelectionScratch();
   const focusCountMap = selectionScratch.alliesOnTargetCounts;
+  const hostileCandidateBuffer = selectionScratch.hostileUnitCandidates;
+  const sharedCandidates = [
+    knight,
+    focusAlly,
+    secondFocusAlly,
+    outsideFocusAlly,
+    enemyMelee,
+    enemyArcher,
+  ];
   const scratchPick = selectOptimalCombatTarget(
     knight,
-    [enemyMelee, enemyArcher],
+    sharedCandidates,
     [],
-    [knight, focusAlly, secondFocusAlly, outsideFocusAlly],
+    sharedCandidates,
     {},
     selectionScratch,
   );
   assert.equal(scratchPick?.id, 'ea1');
+  assert.equal(selectionScratch.hostileUnitCandidates, hostileCandidateBuffer);
+  assert.deepEqual(
+    selectionScratch.hostileUnitCandidates.map((unit) => unit.id),
+    ['em1', 'ea1'],
+    'a shared roster is partitioned into hostile candidates in source order',
+  );
   assert.equal(selectionScratch.alliesOnTargetCounts.get('ea1'), 2,
     'allies inside the 16-unit focus radius must contribute exactly once');
   assert.equal(selectionScratch.alliesOnTargetCounts.has('outside-only'), false,
     'allies outside the 16-unit focus radius must not contribute to target scoring');
 
-
+  // The same scratch also supports distinct hostile/allied rosters used by external callers.
   const nextScratchPick = selectOptimalCombatTarget(
     knight,
     [enemyMelee],
@@ -1552,6 +1567,12 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
   assert.equal(nextScratchPick?.id, 'em1');
   assert.equal(selectionScratch.alliesOnTargetCounts, focusCountMap);
   assert.equal(selectionScratch.alliesOnTargetCounts.size, 0, 'old target focus counts must not leak into the next scan');
+  assert.equal(selectionScratch.hostileUnitCandidates, hostileCandidateBuffer);
+  assert.deepEqual(
+    selectionScratch.hostileUnitCandidates.map((unit) => unit.id),
+    ['em1'],
+    'the reused hostile buffer must clear candidates from the previous scan',
+  );
 
   // 2. Siege catapult should prioritize enemy defensive Watch Tower over a skirmisher
   const catapult = mkUnit('cat1', 'ai1', 1, 'siege', 0, 0, 160, 160, 18, 2.2);

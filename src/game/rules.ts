@@ -2811,11 +2811,14 @@ export interface CombatTargetContext {
 
 /** Reusable buffers for the synchronous per-unit target-selection hot path. */
 export interface CombatTargetSelectionScratch {
+  /** Reusable hostile candidate list when hostile and allied inputs share a roster. */
+  hostileUnitCandidates: UnitEntity[];
   alliesOnTargetCounts: Map<string, number>;
 }
 
 export function createCombatTargetSelectionScratch(): CombatTargetSelectionScratch {
   return {
+    hostileUnitCandidates: [],
     alliesOnTargetCounts: new Map<string, number>(),
   };
 }
@@ -2980,28 +2983,51 @@ export function selectOptimalCombatTarget(
     ? Math.max(1, maxRangeSquared) * Number.EPSILON * 4
     : 0;
 
+  const hostileCandidates = scratch?.hostileUnitCandidates ?? [];
+  hostileCandidates.length = 0;
   const alliesOnTargetCounts = scratch?.alliesOnTargetCounts ?? new Map<string, number>();
   alliesOnTargetCounts.clear();
-  // The precomputed counts are the only ally data used by candidate scoring.
-  // Keep the 16-unit focus radius, but do not also collect a nearbyAllies array:
-  // scoreUnitMatchupTargetInternal skips its fallback roster scan whenever this
-  // count map is supplied, so that array was populated and then never read.
-  for (const ally of alliedUnits) {
-    if (ally.id === attacker.id || ally.hp <= 0 || ally.faction !== attacker.faction || !ally.targetEntityId) continue;
+
+  const countFocusAlly = (ally: UnitEntity): void => {
+    if (
+      ally.id === attacker.id ||
+      ally.hp <= 0 ||
+      ally.faction !== attacker.faction ||
+      !ally.targetEntityId
+    ) return;
     const dx = attacker.x - ally.x;
     const dz = attacker.z - ally.z;
-    if (dx * dx + dz * dz > 256) continue;
+    if (dx * dx + dz * dz > 256) return;
     alliesOnTargetCounts.set(
       ally.targetEntityId,
       (alliesOnTargetCounts.get(ally.targetEntityId) || 0) + 1,
     );
+  };
+
+  if (hostileUnits === alliedUnits) {
+    // The live engine passes one spatial candidate roster for both roles.
+    // Classify each candidate once: hostile units are cached in source order,
+    // while local same-faction targets contribute to the focus-fire counters.
+    for (const candidate of hostileUnits) {
+      if (candidate.hp > 0 && !candidate.garrisonedInBuildingId && areHostile(attacker, candidate)) {
+        hostileCandidates.push(candidate);
+      }
+      countFocusAlly(candidate);
+    }
+  } else {
+    // Keep the public selector's existing behavior for distinct unit rosters.
+    for (const ally of alliedUnits) countFocusAlly(ally);
+    for (const candidate of hostileUnits) {
+      if (candidate.hp > 0 && !candidate.garrisonedInBuildingId && areHostile(attacker, candidate)) {
+        hostileCandidates.push(candidate);
+      }
+    }
   }
 
   let bestTarget: UnitEntity | BuildingEntity | null = null;
   let bestScore = -Infinity;
 
-  for (const u of hostileUnits) {
-    if (u.hp <= 0 || u.garrisonedInBuildingId || !areHostile(attacker, u)) continue;
+  for (const u of hostileCandidates) {
     const dx = u.x - attacker.x;
     const dz = u.z - attacker.z;
     const distanceSquared = dx * dx + dz * dz;
