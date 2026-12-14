@@ -275,6 +275,7 @@ import {
   shouldAiUnitSeekShelter,
   shouldAiUnitLeaveShelter,
   countPendingGarrisonReservations,
+  hasPendingGarrisonReservationCapacity,
   countPendingGarrisonReservationsByBuilding,
   getAvailableGarrisonSlots,
   collectFriendlyGarrisonedWorkerShelters,
@@ -5544,14 +5545,19 @@ export class RtsEngine {
     if (!bldg || bldg.hp <= 0 || !bldg.isConstructed || bldg.faction !== unit.faction) return false;
     const maxCap = getBuildingMaxGarrison(bldg);
     if (maxCap <= 0) return false;
-    const incoming = countPendingGarrisonReservations(
+    const availableSlots = getAvailableGarrisonSlots(
+      maxCap,
+      bldg.garrisonedUnitIds?.length || 0,
+      0,
+    );
+    return hasPendingGarrisonReservationCapacity(
       bldg.id,
       bldg.faction,
       this.units,
+      availableSlots,
       undefined,
       unit.id,
     );
-    return getAvailableGarrisonSlots(maxCap, bldg.garrisonedUnitIds?.length || 0, incoming) > 0;
   }
 
   public issueGarrisonOrder(buildingId: string, queue = false): boolean {
@@ -13286,14 +13292,15 @@ export class RtsEngine {
 
     const maxCap = getBuildingMaxGarrison(bldg);
     const curCount = bldg.garrisonedUnitIds?.length || 0;
-    const pendingOther = countPendingGarrisonReservations(
+    const availableSlots = getAvailableGarrisonSlots(maxCap, curCount, 0);
+    if (!hasPendingGarrisonReservationCapacity(
       bldg.id,
       bldg.faction,
       this.units,
+      availableSlots,
       undefined,
       unit.id,
-    );
-    if (getAvailableGarrisonSlots(maxCap, curCount, pendingOther) <= 0) {
+    )) {
       unit.targetGarrisonBuildingId = undefined;
       unit.waypoints = undefined;
       unit.pathGoal = undefined;

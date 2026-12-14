@@ -4982,6 +4982,28 @@ test('garrison reservations: only live same-faction units actively approaching a
   assert.equal(getAvailableGarrisonSlots(Number.NaN, 0, 0), 0);
 });
 
+test('garrison reservation capacity check exits once every available slot is reserved', async () => {
+  const { hasPendingGarrisonReservationCapacity } = await import('./rules');
+  const units = [
+    { id: 'incoming-a', faction: 'blue', hp: 42, state: 'garrisoning', targetGarrisonBuildingId: 'keep' },
+    { id: 'incoming-b', faction: 'blue', hp: 18, state: 'garrisoning', targetGarrisonBuildingId: 'keep' },
+    { id: 'dead', faction: 'blue', hp: 0, state: 'garrisoning', targetGarrisonBuildingId: 'keep' },
+    { id: 'enemy', faction: 'red', hp: 80, state: 'garrisoning', targetGarrisonBuildingId: 'keep' },
+    { id: 'not-walking', faction: 'blue', hp: 80, state: 'moving', targetGarrisonBuildingId: 'keep' },
+    { id: 'already-inside', faction: 'blue', hp: 80, state: 'garrisoning', targetGarrisonBuildingId: 'keep', garrisonedInBuildingId: 'keep' },
+  ];
+
+  assert.equal(hasPendingGarrisonReservationCapacity('keep', 'blue', units, 3), true,
+    'two incoming units leave one of three slots available');
+  assert.equal(hasPendingGarrisonReservationCapacity('keep', 'blue', units, 2), false,
+    'the scan can stop as soon as two valid reservations fill two slots');
+  assert.equal(hasPendingGarrisonReservationCapacity('keep', 'blue', units, 1), false);
+  assert.equal(hasPendingGarrisonReservationCapacity('keep', 'blue', units, 2, undefined, 'incoming-a'), true,
+    'the current unit does not consume its own reservation while checking arrival');
+  assert.equal(hasPendingGarrisonReservationCapacity('keep', 'blue', units, 0), false);
+  assert.equal(hasPendingGarrisonReservationCapacity('keep', 'blue', units, Number.NaN), false);
+});
+
 test('garrison shelter selection: nearest free shelter is deterministic and does not require a Town Center', async () => {
   const { selectNearestGarrisonShelter } = await import('./rules');
   const survivingShelters = [

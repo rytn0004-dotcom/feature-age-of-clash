@@ -159,6 +159,43 @@ export interface GarrisonReservationUnit {
   garrisonedInBuildingId?: string;
 }
 
+/**
+ * Checks whether any garrison slots remain without counting every incoming
+ * reservation after the building is already full. Common unit arrival checks
+ * only need this boolean; callers that need an exact count keep using
+ * countPendingGarrisonReservations.
+ */
+export function hasPendingGarrisonReservationCapacity(
+  buildingId: string,
+  faction: string,
+  units: readonly GarrisonReservationUnit[],
+  availableSlots: number,
+  excludedUnitIds?: ReadonlySet<string>,
+  excludedUnitId?: string,
+): boolean {
+  if (!Number.isFinite(availableSlots) || availableSlots <= 0) return false;
+  const slotLimit = Math.floor(availableSlots);
+  if (slotLimit <= 0) return false;
+
+  let count = 0;
+  for (const unit of units) {
+    if (
+      Number.isFinite(unit.hp) &&
+      unit.hp > 0 &&
+      unit.faction === faction &&
+      unit.state === 'garrisoning' &&
+      unit.targetGarrisonBuildingId === buildingId &&
+      !unit.garrisonedInBuildingId &&
+      unit.id !== excludedUnitId &&
+      !excludedUnitIds?.has(unit.id)
+    ) {
+      count++;
+      if (count >= slotLimit) return false;
+    }
+  }
+  return true;
+}
+
 export function countPendingGarrisonReservations(
   buildingId: string,
   faction: string,
