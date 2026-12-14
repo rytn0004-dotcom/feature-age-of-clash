@@ -10,7 +10,7 @@ import {
   UnitCategory,
   UnitEntity,
 } from '../types/game';
-import { isWithinRadius2D } from './unitMotion';
+import { isWithinRadius2D, isInsideRadius2D } from './unitMotion';
 
 export enum CollisionLayer {
   Unit = 1 << 0,
@@ -1270,14 +1270,14 @@ export function canPlaceDockLocation(
   if (sd < -2.6 || sd > 3.2) return false;
 
   for (const br of bridges) {
-    if (Math.hypot(x - br.x, z - br.z) < Math.max(br.halfWidth, br.halfLength) + footprintSize + 1.5) {
+    if (isInsideRadius2D(x, z, br.x, br.z, Math.max(br.halfWidth, br.halfLength) + footprintSize + 1.5)) {
       return false;
     }
   }
 
   for (const b of buildings) {
     if (b.hp <= 0) continue;
-    if (Math.hypot(x - b.x, z - b.z) < footprintSize + b.buildingDef.size) {
+    if (isInsideRadius2D(x, z, b.x, b.z, footprintSize + b.buildingDef.size)) {
       return false;
     }
   }
@@ -1285,7 +1285,7 @@ export function canPlaceDockLocation(
   for (const n of nodes) {
     if (n.amount <= 0) continue;
     const nRadius = getResourceColliderRadius(n.resourceType, n.subtype);
-    if (Math.hypot(x - n.x, z - n.z) < footprintSize + nRadius + 0.4) {
+    if (isInsideRadius2D(x, z, n.x, n.z, footprintSize + nRadius + 0.4)) {
       return false;
     }
   }
@@ -1332,7 +1332,7 @@ export function isPlacementLocationValid(
       _isWall && b.buildingDef.isWall
         ? Math.max(2.15, (footprintSize + b.buildingDef.size) * 0.72)
         : footprintSize + b.buildingDef.size;
-    if (Math.hypot(x - b.x, z - b.z) < minDist) {
+    if (isInsideRadius2D(x, z, b.x, b.z, minDist)) {
       return false;
     }
   }
@@ -1342,7 +1342,7 @@ export function isPlacementLocationValid(
     if (n.amount <= 0) continue;
     const nRadius = getResourceColliderRadius(n.resourceType, n.subtype);
     const minDist = footprintSize + nRadius + 0.5;
-    if (Math.hypot(x - n.x, z - n.z) < minDist) {
+    if (isInsideRadius2D(x, z, n.x, n.z, minDist)) {
       return false;
     }
   }

@@ -4540,7 +4540,7 @@ export function stepWildAnimalState(
       const brake = Math.exp(-8 * clampedDt);
       node.animalVx = (node.animalVx || 0) * brake;
       node.animalVz = (node.animalVz || 0) * brake;
-      if (Math.hypot(node.animalVx, node.animalVz) < 0.05) {
+      if (isInsideRadius2D(node.animalVx, node.animalVz, 0, 0, 0.05)) {
         node.animalVx = 0;
         node.animalVz = 0;
       }

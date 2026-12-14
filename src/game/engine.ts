@@ -8234,8 +8234,13 @@ export class RtsEngine {
       this.cameraTarget.z = dampScalar(this.cameraTarget.z, this.cameraDesiredTarget.z, 12, dt);
       this.updateCameraPosition();
       if (
-        Math.hypot(this.cameraTarget.x - this.cameraDesiredTarget.x, this.cameraTarget.z - this.cameraDesiredTarget.z) <
-        0.15
+        isInsideRadius2D(
+          this.cameraTarget.x,
+          this.cameraTarget.z,
+          this.cameraDesiredTarget.x,
+          this.cameraDesiredTarget.z,
+          0.15,
+        )
       ) {
         this.cameraDesiredTarget = null;
       }
