@@ -665,13 +665,6 @@ const RESOURCE_SUBTYPE_LABELS: Readonly<Record<string, string>> = Object.freeze(
   food: '糧食',
 });
 
-const RETURN_RESOURCE_LABELS: Readonly<Record<ResourceType, string>> = Object.freeze({
-  wood: '木材',
-  gold: '黃金',
-  stone: '石料',
-  food: '糧食',
-});
-
 const RETURN_RESOURCE_ACTION_LABELS: Readonly<Record<ResourceType, string>> = Object.freeze({
   wood: '🏃 運送木材回基地',
   gold: '🏃 運送黃金回基地',
@@ -11711,7 +11704,10 @@ export class RtsEngine {
       }
     }
 
-    const dist = getDistance(unit.x, unit.z, node.x, node.z);
+    const deltaToNodeX = unit.x - node.x;
+    const deltaToNodeZ = unit.z - node.z;
+    const distanceSquaredToNode =
+      deltaToNodeX * deltaToNodeX + deltaToNodeZ * deltaToNodeZ;
     const nodeRadius = getResourceColliderRadius(node.resourceType, node.subtype);
     const isLiveHuntableWildlife =
       assignedWildlife &&
@@ -11799,6 +11795,16 @@ export class RtsEngine {
             ? Math.max(3.6, nodeRadius + 2.65)
             : nodeRadius + 1.35
     );
+    const isBeyondGatherRange = isBeyondRadius2D(
+      unit.x,
+      unit.z,
+      node.x,
+      node.z,
+      gatherRange,
+    );
+    // Ordinary gatherers only need a range threshold. Compute the exact
+    // distance for the melee-hunt reposition scorer, which needs its magnitude.
+    const dist = usesMeleeHuntSlots ? Math.sqrt(distanceSquaredToNode) : 0;
     let meleeApproachGoal: { x: number; z: number } | undefined;
     let meleeApproachDistance = Number.POSITIVE_INFINITY;
     if (usesMeleeHuntSlots) {
@@ -11826,7 +11832,7 @@ export class RtsEngine {
 
     const slotFallbackBlocked =
       !!usesMeleeHuntSlots &&
-      dist <= gatherRange &&
+      !isBeyondGatherRange &&
       meleeApproachDistance > WILDLIFE_HUNT_SLOT_TOLERANCE &&
       (
         (Number.isFinite(unit.stuckDuration) && (unit.stuckDuration || 0) >= MOVEMENT_STALL_RECOVERY_SECONDS) ||
@@ -11842,7 +11848,7 @@ export class RtsEngine {
       WILDLIFE_HUNT_SLOT_TOLERANCE,
     );
 
-    if (dist > gatherRange || shouldRepositionMeleeHunter) {
+    if (isBeyondGatherRange || shouldRepositionMeleeHunter) {
       if (meleeApproachGoal) {
         this.moveUnitAlongPath(unit, meleeApproachGoal.x, meleeApproachGoal.z, dt);
         if (dist <= gatherRange) unit.currentActionText = '⚔️ 調整包圍位置';
