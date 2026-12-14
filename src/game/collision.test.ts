@@ -728,6 +728,31 @@ test('terrain obstacle AABB filtering preserves exact collision results througho
   }
 });
 
+test('terrain obstacle disc and capsule checks preserve inclusive radius boundaries', () => {
+  assert.equal(
+    isPointInTerrainObstacle(3, 4, [], [{ x: 0, z: 0, radius: 5, kind: 'water' }], []),
+    true,
+    'a point exactly on a circular obstacle boundary remains blocked',
+  );
+  assert.equal(
+    isPointInTerrainObstacle(3, 4.0001, [], [{ x: 0, z: 0, radius: 5, kind: 'water' }], []),
+    false,
+    'a point just outside a circular obstacle remains clear',
+  );
+
+  const capsule = [{ x1: -10, z1: 0, x2: 10, z2: 0, halfWidth: 5, kind: 'water' as const }];
+  assert.equal(
+    isPointInTerrainObstacle(0, 5, capsule, [], []),
+    true,
+    'a point exactly on a segment obstacle boundary remains blocked',
+  );
+  assert.equal(
+    isPointInTerrainObstacle(0, 5.0001, capsule, [], []),
+    false,
+    'a point just outside a segment obstacle remains clear',
+  );
+});
+
 test('terrain obstacle AABB filtering rejects invalid bounds without throwing', () => {
   assert.deepEqual(
     filterTerrainObstaclesToBounds({ minX: 2, maxX: 1, minZ: 0, maxZ: 1 }, [], [], []),

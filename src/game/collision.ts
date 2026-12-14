@@ -10,6 +10,7 @@ import {
   UnitCategory,
   UnitEntity,
 } from '../types/game';
+import { isWithinRadius2D } from './unitMotion';
 
 export enum CollisionLayer {
   Unit = 1 << 0,
@@ -1165,7 +1166,7 @@ export function isPointInTerrainObstacle(
   if (isPointOnBridge(x, z, bridges)) return false;
 
   for (const d of discs) {
-    if (Math.hypot(x - d.x, z - d.z) <= d.radius) {
+    if (isWithinRadius2D(x, z, d.x, d.z, d.radius)) {
       return true;
     }
   }
@@ -1180,7 +1181,7 @@ export function isPointInTerrainObstacle(
     const px = r.x1 + vx * t;
     const pz = r.z1 + vz * t;
     const halfWidth = r.halfWidth ?? (r.kind === 'water' ? 9.8 : 2.6);
-    if (Math.hypot(x - px, z - pz) <= halfWidth) {
+    if (isWithinRadius2D(x, z, px, pz, halfWidth)) {
       return true;
     }
   }
