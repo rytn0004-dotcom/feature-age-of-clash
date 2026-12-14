@@ -3817,7 +3817,7 @@ test('wall-chain planning: creates modular segments for each polyline edge and s
 
 
 test('wall defence: siege thresholds create breaches, linked towers add armor, and repair uses fixed materials', async () => {
-  const { WALL_BREACH_HP_RATIO, WALL_REPAIR_COST, isWallLinkedToTower, shouldBreachWallAfterSiegeHit, getEffectiveBuildingArmor } = await import('./rules');
+  const { WALL_BREACH_HP_RATIO, WALL_REPAIR_COST, WALL_TOWER_LINK_RANGE, isWallLinkedToTower, shouldBreachWallAfterSiegeHit, getEffectiveBuildingArmor } = await import('./rules');
   const { DEFAULT_BUILDINGS } = await import('./mods');
   const { getBuildableTypesForCiv } = await import('./civilizations');
   const { BUILDING_HOTKEYS, eventCodeToHotkeyLabel } = await import('./hotkeys');
@@ -3862,6 +3862,7 @@ test('wall defence: siege thresholds create breaches, linked towers add armor, a
   assert.equal(isWallLinkedToTower({ ...wall, buildingType: 'gate' as const, gateOpen: false }, [tower]), true);
   assert.equal(isWallLinkedToTower(wall, [{ ...tower, faction: 'enemy' as const }]), false);
   assert.equal(isWallLinkedToTower(wall, [{ ...tower, x: 12 }]), false);
+  assert.equal(isWallLinkedToTower(wall, [{ ...tower, x: WALL_TOWER_LINK_RANGE }]), true, 'the inclusive tower-link range remains reachable at its exact boundary');
   const baseArmor = getEffectiveBuildingArmor({ buildingDef: DEFAULT_BUILDINGS.wall, buildingType: 'wall', wallTowerLinked: false }, 1, []);
   const linkedArmor = getEffectiveBuildingArmor({ buildingDef: DEFAULT_BUILDINGS.wall, buildingType: 'wall', wallTowerLinked: true }, 1, []);
   assert.equal(linkedArmor - baseArmor, 4);

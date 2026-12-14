@@ -355,7 +355,7 @@ export function isWallLinkedToTower(
       building.faction === wall.faction &&
       building.hp > 0 &&
       building.isConstructed &&
-      getDistance(wall.x, wall.z, building.x, building.z) <= WALL_TOWER_LINK_RANGE
+      isWithinRadius2D(wall.x, wall.z, building.x, building.z, WALL_TOWER_LINK_RANGE)
   );
 }
 
