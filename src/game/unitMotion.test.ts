@@ -35,6 +35,16 @@ test('movement goal threshold: squared-distance fast path preserves exact inclus
   assert.equal(hasMovementGoalShifted(0, 0, 1.0801, 1.44), true);
 });
 
+test('movement goal unchanged-coordinate fast path preserves ordinary threshold semantics', () => {
+  for (const threshold of [0, 0.0001, 1.8, Number.POSITIVE_INFINITY]) {
+    assert.equal(hasMovementGoalShifted(12.5, -4.25, 12.5, -4.25, threshold), false);
+    assert.equal(hasMovementGoalShifted(-0, 0, 0, -0, threshold), false);
+  }
+
+  // Negative thresholds retain the legacy distance > threshold behavior.
+  assert.equal(hasMovementGoalShifted(12.5, -4.25, 12.5, -4.25, -1), true);
+});
+
 test('movement goal threshold: invalid coordinates and unusual thresholds preserve Math.hypot semantics', () => {
   assert.equal(hasMovementGoalShifted(Number.NaN, 0, 0, 0), false);
   assert.equal(hasMovementGoalShifted(1, 0, 0, 0, -1), true);

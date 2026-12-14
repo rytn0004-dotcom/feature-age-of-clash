@@ -17,6 +17,7 @@ import {
   getResourceColliderRadius,
   sortCollisionEntriesByIndex,
   findFirstCollisionEntryAfterIndex,
+  compactCollisionEntriesAfterIndex,
   getUnitCollisionFirstDisplacementShare,
   extendMaximumBuildingCollisionRadius,
   createCollisionResolutionScratch,
@@ -96,6 +97,25 @@ function makeResource(
     subtype,
   } as ResourceNode;
 }
+
+test('collision candidates are compacted in place before sorting later roster pairs', () => {
+  const entries = [9, 1, 7, 0, 11, 3, 8, 2, 10, 4, 6, 5].map((index) => ({
+    item: { id: index },
+    index,
+    radius: 0.4,
+    key: index,
+    bucketIndex: 0,
+  }));
+  const originalRecords = new Set(entries);
+
+  const result = compactCollisionEntriesAfterIndex(entries, 5);
+  assert.strictEqual(result, entries, 'the reusable candidate array is retained');
+  assert.deepEqual(entries.map((entry) => entry.index), [9, 7, 11, 8, 10, 6]);
+  assert.ok(entries.every((entry) => originalRecords.has(entry)), 'candidate records are not replaced');
+  assert.equal(compactCollisionEntriesAfterIndex(entries, 10).length, 1);
+  assert.equal(entries[0].index, 11);
+  assert.equal(compactCollisionEntriesAfterIndex(entries, 11).length, 0);
+});
 
 test('collision candidate binary search skips every roster index at or before the current unit', () => {
   const entries = [0, 2, 4, 7, 11, 18, 25].map((index) => ({ index }));

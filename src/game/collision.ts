@@ -508,6 +508,7 @@ function nearbyCollisionEntries<T extends { x: number; z: number }>(
   minCellZ: number,
   maxCellZ: number,
   output: CollisionEntry<T>[] = [],
+  minimumIndexExclusive?: number,
 ): CollisionEntry<T>[] {
   // Callers already calculate and cache this AABB to detect when a moved
   // entity crosses a cell boundary. Reuse those exact bounds instead of doing
@@ -521,6 +522,11 @@ function nearbyCollisionEntries<T extends { x: number; z: number }>(
       for (const entry of bucket) found.push(entry);
     }
   }
+  // Unit-unit collision only pairs with later roster entries. Compact before
+  // sorting so each unit does not sort the earlier neighbors that are discarded.
+  if (minimumIndexExclusive !== undefined) {
+    compactCollisionEntriesAfterIndex(found, minimumIndexExclusive);
+  }
   // Cell buckets are already ordered only when a single bucket is visited;
   // zero/one candidates are inherently ordered and need no native sort call.
   sortCollisionEntriesByIndex(found);
@@ -532,6 +538,21 @@ function nearbyCollisionEntries<T extends { x: number; z: number }>(
  * first index after the current unit so dense formations do not linearly walk
  * past every earlier neighbor before resolving the pairs that still matter.
  */
+/** Remove candidates that the current unit has already paired before sorting the remaining roster indices. */
+export function compactCollisionEntriesAfterIndex<T extends { index: number }>(
+  entries: T[],
+  afterIndex: number,
+): T[] {
+  let writeIndex = 0;
+  for (let readIndex = 0; readIndex < entries.length; readIndex++) {
+    const entry = entries[readIndex];
+    if (entry.index <= afterIndex) continue;
+    entries[writeIndex++] = entry;
+  }
+  entries.length = writeIndex;
+  return entries;
+}
+
 export function findFirstCollisionEntryAfterIndex(
   entries: readonly { index: number }[],
   afterIndex: number,
@@ -634,8 +655,8 @@ export function resolveUnitUnitCollisions(
           minCellZ !== cachedMinCellZ ||
           maxCellZ !== cachedMaxCellZ
         ) {
-          nearbyCollisionEntries(index, minCellX, maxCellX, minCellZ, maxCellZ, candidates);
-          candidateCursor = findFirstCollisionEntryAfterIndex(candidates, i);
+          nearbyCollisionEntries(index, minCellX, maxCellX, minCellZ, maxCellZ, candidates, i);
+          candidateCursor = 0;
           cachedMinCellX = minCellX;
           cachedMaxCellX = maxCellX;
           cachedMinCellZ = minCellZ;

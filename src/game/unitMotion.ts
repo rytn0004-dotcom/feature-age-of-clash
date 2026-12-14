@@ -36,6 +36,10 @@ export function hasMovementGoalShifted(
     return Math.hypot(currentX - goalX, currentZ - goalZ) > threshold;
   }
 
+  // Moving units commonly reuse the exact same world destination for many
+  // consecutive steps. Skip all distance arithmetic in that dominant case.
+  if (currentX === goalX && currentZ === goalZ) return false;
+
   const dx = currentX - goalX;
   const dz = currentZ - goalZ;
   const distanceSquared = dx * dx + dz * dz;
