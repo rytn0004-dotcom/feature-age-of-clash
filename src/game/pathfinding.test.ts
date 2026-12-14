@@ -1,10 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPathfindingScratch, findPath, hasLineOfSight, isNavGridPointWalkable, worldToGrid, type NavGrid } from './pathfinding';
+import { createPathfindingScratch, findPath, getOctileDistance, hasLineOfSight, isNavGridPointWalkable, worldToGrid, type NavGrid } from './pathfinding';
 
 function createGrid(dim: number, blocked: Uint8Array): NavGrid {
   return { cellSize: 1, dim, halfExtent: dim / 2, blocked };
 }
+
+test('octile heuristic lookup exactly matches the original formula for runtime grid offsets', () => {
+  for (let dx = 0; dx < 208; dx++) {
+    for (let dz = 0; dz < 208; dz++) {
+      const expected = Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
+      assert.equal(getOctileDistance(dx, dz, 0, 0), expected, `offset ${dx},${dz}`);
+      assert.equal(getOctileDistance(0, 0, dx, dz), expected, `reverse offset ${dx},${dz}`);
+    }
+  }
+});
+
+test('octile heuristic fallback supports custom grids beyond the runtime lookup size', () => {
+  const dx = 240;
+  const dz = 311;
+  assert.equal(
+    getOctileDistance(dx, dz, 0, 0),
+    Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz),
+  );
+});
 
 test('findPath reports disconnected regions instead of returning a straight-line fallback', () => {
   const dim = 9;

@@ -508,7 +508,20 @@ class MinHeap {
   }
 }
 
-function getOctileDistance(
+// The runtime navigation grid is fixed at 208 × 208. Precompute every
+// integer cell-offset heuristic once so each A* neighbor relaxation is a
+// pair of absolute differences plus one table read instead of abs/max/min/mul.
+const OCTILE_LOOKUP_DIM = NAV_GRID_DIM;
+const OCTILE_DISTANCE_LOOKUP = new Float64Array(OCTILE_LOOKUP_DIM * OCTILE_LOOKUP_DIM);
+for (let dx = 0; dx < OCTILE_LOOKUP_DIM; dx++) {
+  for (let dz = 0; dz < OCTILE_LOOKUP_DIM; dz++) {
+    OCTILE_DISTANCE_LOOKUP[dx * OCTILE_LOOKUP_DIM + dz] =
+      Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
+  }
+}
+
+/** Octile A* heuristic; the fallback supports custom grids larger than the runtime map. */
+export function getOctileDistance(
   gx: number,
   gz: number,
   goalX: number,
@@ -516,19 +529,21 @@ function getOctileDistance(
 ): number {
   const dx = Math.abs(gx - goalX);
   const dz = Math.abs(gz - goalZ);
+  if (
+    Number.isInteger(dx) &&
+    Number.isInteger(dz) &&
+    dx < OCTILE_LOOKUP_DIM &&
+    dz < OCTILE_LOOKUP_DIM
+  ) {
+    return OCTILE_DISTANCE_LOOKUP[dx * OCTILE_LOOKUP_DIM + dz];
+  }
   return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
 }
 
-const DIRS: Array<[number, number, number]> = [
-  [1, 0, 1],
-  [-1, 0, 1],
-  [0, 1, 1],
-  [0, -1, 1],
-  [1, 1, Math.SQRT2],
-  [1, -1, Math.SQRT2],
-  [-1, 1, Math.SQRT2],
-  [-1, -1, Math.SQRT2],
-];
+// Parallel immutable direction arrays avoid tuple destructuring in the A* inner loop.
+const DIR_DX = [1, -1, 0, 0, 1, 1, -1, -1] as const;
+const DIR_DZ = [0, 0, 1, -1, 1, -1, 1, -1] as const;
+const DIR_STEP_COST = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2] as const;
 
 /**
  * Computes shortest obstacle-free smoothed path from (startX, startZ) to (goalX, goalZ).
@@ -630,8 +645,10 @@ export function findPath(
     const cz: number = (current - cx) / dim;
     const currentG = gScore[current];
 
-    for (let i = 0; i < DIRS.length; i++) {
-      const [dx, dz, stepCost] = DIRS[i];
+    for (let i = 0; i < DIR_DX.length; i++) {
+      const dx = DIR_DX[i];
+      const dz = DIR_DZ[i];
+      const stepCost = DIR_STEP_COST[i];
       const nx: number = cx + dx;
       const nz: number = cz + dz;
       if (nx < 0 || nx >= dim || nz < 0 || nz >= dim) continue;
