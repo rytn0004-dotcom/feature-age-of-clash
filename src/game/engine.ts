@@ -781,6 +781,8 @@ export class RtsEngine {
   private aiRaiderUnitScratch: UnitEntity[] = [];
   /** Reused AI cavalry retreat candidates and short objective squads. */
   private aiDisengagingCavalryScratch: UnitEntity[] = [];
+  /** Reused low-health retreat candidates; avoids filter-array allocation on every AI decision. */
+  private aiVulnerableArmyScratch: UnitEntity[] = [];
   private aiObjectiveUnitScratch: UnitEntity[] = [];
   private aiRangedStrikeUnitScratch: UnitEntity[] = [];
   private aiRaidTargetAssignmentScratch = createRaidTargetAssignmentScratch<UnitEntity, UnitEntity>();
@@ -16347,16 +16349,31 @@ export class RtsEngine {
 
       // 1. Evaluate threats near base & recently attacked entities
       let underAttack = 0;
-      let nearestEnemyDist = 60;
       let baseThreat: UnitEntity | null = null;
       for (const enemy of aiHostileUnits) {
         if (enemy.hp <= 0 || enemy.garrisonedInBuildingId) continue;
-        const dBase = getDistance(anchorX, anchorZ, enemy.x, enemy.z);
-        if (dBase < nearestEnemyDist) {
-          nearestEnemyDist = dBase;
+        if (!baseThreat) {
+          // Preserve the original strict 60-unit acquisition radius without
+          // taking a square root for every hostile candidate.
+          if (isInsideRadius2D(anchorX, anchorZ, enemy.x, enemy.z, 60)) {
+            baseThreat = enemy;
+          }
+        } else if (
+          compareDistance2D(
+            enemy.x,
+            enemy.z,
+            baseThreat.x,
+            baseThreat.z,
+            anchorX,
+            anchorZ,
+          ) < 0
+        ) {
           baseThreat = enemy;
         }
       }
+      const nearestEnemyDist = baseThreat
+        ? getDistance(anchorX, anchorZ, baseThreat.x, baseThreat.z)
+        : 60;
       const nowMs = performance.now();
       const recentBaseDmg = aiBuildings.some((b) => (b as any).lastDamagedTime && nowMs - (b as any).lastDamagedTime < 3500);
       const recentUnitDmg = aiUnits.some(
@@ -16400,24 +16417,30 @@ export class RtsEngine {
 
         // Preserve expensive frontline troops: critically wounded non-siege units retreat
         // to the nearest available friendly shelter instead of fighting to the last HP.
-        const vulnerableArmy = aiArmy
-          .filter(
-            (unit) =>
-              unit.state !== 'garrisoning' &&
-              !unit.garrisonedInBuildingId &&
-              shouldAiUnitSeekShelter(unit.hp, unit.maxHp, unit.unitDef.category, personality) &&
-              isWithinRadius2D(anchorX, anchorZ, unit.x, unit.z, 28)
-          )
-          .sort((a, b) => {
-            const healthDifference =
-              a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp);
-            if (healthDifference !== 0) return healthDifference;
-            const aDx = a.x - anchorX;
-            const aDz = a.z - anchorZ;
-            const bDx = b.x - anchorX;
-            const bDz = b.z - anchorZ;
-            return aDx * aDx + aDz * aDz - (bDx * bDx + bDz * bDz);
-          });
+        const vulnerableArmy = this.aiVulnerableArmyScratch;
+        vulnerableArmy.length = 0;
+        for (const unit of aiArmy) {
+          if (
+            unit.state !== 'garrisoning' &&
+            !unit.garrisonedInBuildingId &&
+            shouldAiUnitSeekShelter(unit.hp, unit.maxHp, unit.unitDef.category, personality) &&
+            isWithinRadius2D(anchorX, anchorZ, unit.x, unit.z, 28)
+          ) {
+            vulnerableArmy.push(unit);
+          }
+        }
+        // The reused roster keeps filter's original order; stable sort preserves
+        // that tie order when health and distance are identical.
+        vulnerableArmy.sort((a, b) => {
+          const healthDifference =
+            a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp);
+          if (healthDifference !== 0) return healthDifference;
+          const aDx = a.x - anchorX;
+          const aDz = a.z - anchorZ;
+          const bDx = b.x - anchorX;
+          const bDz = b.z - anchorZ;
+          return aDx * aDx + aDz * aDz - (bDx * bDx + bDz * bDz);
+        });
 
         for (const wounded of vulnerableArmy) {
           const open = selectNearestGarrisonShelter(wounded.x, wounded.z, aiShelters);
