@@ -11714,7 +11714,11 @@ export class RtsEngine {
       node.animalAlive !== false &&
       (node.animalHp === undefined || node.animalHp > 0);
     if (isLiveHuntableWildlife) (unit as any)._gatherNodeType = node.subtype;
-    const fallbackAngle = getWildlifeHuntFallbackAngle(unit.id);
+    // Ordinary resource gatherers do not need the deterministic wildlife
+    // approach angle; avoid hashing their unit ID on every simulation substep.
+    const fallbackAngle = isLiveHuntableWildlife || isCarcassWorker
+      ? getWildlifeHuntFallbackAngle(unit.id)
+      : 0;
     const rangedWildlifePlan = isLiveHuntableWildlife && unit.unitDef.category === 'ranged'
       ? getWildlifeRangedHuntPlan(
           unit.x,
