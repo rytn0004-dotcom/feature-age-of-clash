@@ -21,6 +21,7 @@ import {
 } from '../types/game';
 import { findTechDef, getCappedProductionSpeedMultiplier, getEffectiveProductionDuration, getResourceGatherTechMultiplier } from './civilizations';
 import { estimateDeliveredResourcePerMinute } from './economyInsights';
+import { isWithinRadius2D, isBeyondRadius2D } from './unitMotion';
 import {
   advanceWildlifeGait,
   clampWildlifeDeltaSeconds,
@@ -2877,7 +2878,7 @@ function scoreUnitMatchupTargetInternal(
         ally.hp > 0 &&
         ally.faction === attacker.faction &&
         ally.targetEntityId === target.id &&
-        (nearbyAlliesOnly || getDistance(attacker.x, attacker.z, ally.x, ally.z) <= 16)
+        (nearbyAlliesOnly || isWithinRadius2D(attacker.x, attacker.z, ally.x, ally.z, 16))
       ) {
         alliesOnSameTarget++;
       }
@@ -3995,7 +3996,7 @@ export function pickStarRelicSite(
   for (let i = 0; i < 28; i++) {
     const x = (rand() - 0.5) * 110;
     const z = (rand() - 0.5) * 110;
-    const clear = avoid.every((a) => Math.hypot(a.x - x, a.z - z) > 20);
+    const clear = avoid.every((a) => isBeyondRadius2D(a.x, a.z, x, z, 20));
     if (clear) return { x, z };
   }
   return { x: 0, z: 8 };
@@ -4059,11 +4060,11 @@ export function resolveStarRelicDelivery(opts: {
   if (
     opts.shrine &&
     opts.shrine.ownerFaction !== opts.shrine.carrierFaction &&
-    Math.hypot(opts.carrierX - opts.shrine.x, opts.carrierZ - opts.shrine.z) <= opts.shrine.radius + 0.4
+    isWithinRadius2D(opts.carrierX, opts.carrierZ, opts.shrine.x, opts.shrine.z, opts.shrine.radius + 0.4)
   ) {
     return 'shrine';
   }
-  if (Math.hypot(opts.carrierX - opts.townCenterX, opts.carrierZ - opts.townCenterZ) <= 4.2) {
+  if (isWithinRadius2D(opts.carrierX, opts.carrierZ, opts.townCenterX, opts.townCenterZ, 4.2)) {
     return 'oath';
   }
   return 'none';
