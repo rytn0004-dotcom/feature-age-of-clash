@@ -527,6 +527,25 @@ function nearbyCollisionEntries<T extends { x: number; z: number }>(
   return found;
 }
 
+/**
+ * Candidate batches are sorted by original roster index. Binary-search the
+ * first index after the current unit so dense formations do not linearly walk
+ * past every earlier neighbor before resolving the pairs that still matter.
+ */
+export function findFirstCollisionEntryAfterIndex(
+  entries: readonly { index: number }[],
+  afterIndex: number,
+): number {
+  let low = 0;
+  let high = entries.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (entries[middle].index <= afterIndex) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 export interface UnitCollisionMotionState {
   state?: string;
   targetBuildingId?: string;
@@ -616,7 +635,7 @@ export function resolveUnitUnitCollisions(
           maxCellZ !== cachedMaxCellZ
         ) {
           nearbyCollisionEntries(index, minCellX, maxCellX, minCellZ, maxCellZ, candidates);
-          candidateCursor = 0;
+          candidateCursor = findFirstCollisionEntryAfterIndex(candidates, i);
           cachedMinCellX = minCellX;
           cachedMaxCellX = maxCellX;
           cachedMinCellZ = minCellZ;
@@ -629,7 +648,8 @@ export function resolveUnitUnitCollisions(
       let next: CollisionEntry<UnitEntity> | undefined;
       while (candidateCursor < candidates.length) {
         const candidate = candidates[candidateCursor++];
-        if (candidate.index > i && collisionVisitMarks[candidate.index] !== visitToken) {
+        // The binary search already excluded all candidates at/before this unit.
+        if (collisionVisitMarks[candidate.index] !== visitToken) {
           next = candidate;
           break;
         }

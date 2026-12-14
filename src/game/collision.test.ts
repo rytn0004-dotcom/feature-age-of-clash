@@ -16,6 +16,7 @@ import {
   getUnitColliderRadius,
   getResourceColliderRadius,
   sortCollisionEntriesByIndex,
+  findFirstCollisionEntryAfterIndex,
   getUnitCollisionFirstDisplacementShare,
   extendMaximumBuildingCollisionRadius,
   createCollisionResolutionScratch,
@@ -95,6 +96,17 @@ function makeResource(
     subtype,
   } as ResourceNode;
 }
+
+test('collision candidate binary search skips every roster index at or before the current unit', () => {
+  const entries = [0, 2, 4, 7, 11, 18, 25].map((index) => ({ index }));
+  assert.equal(findFirstCollisionEntryAfterIndex(entries, -1), 0);
+  assert.equal(findFirstCollisionEntryAfterIndex(entries, 0), 1);
+  assert.equal(findFirstCollisionEntryAfterIndex(entries, 3), 2);
+  assert.equal(findFirstCollisionEntryAfterIndex(entries, 11), 5);
+  assert.equal(findFirstCollisionEntryAfterIndex(entries, 24), 6);
+  assert.equal(findFirstCollisionEntryAfterIndex(entries, 25), entries.length);
+  assert.equal(findFirstCollisionEntryAfterIndex([], 0), 0);
+});
 
 test('collision candidate sorting preserves stable roster order for small and large batches', () => {
   const smallOrder = [9, 1, 7, 0, 11, 3, 8, 2, 10, 4, 6, 5];
