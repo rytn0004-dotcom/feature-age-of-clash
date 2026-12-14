@@ -11,7 +11,7 @@ import {
   getUnitAnimationPhaseOffsetSeconds,
 } from './unitLodSelection';
 import { getLodFocalPixels } from './unitVisualLodTransform';
-import { hasMovementGoalShifted, setUnitVelocity, isWithinRadius2D, isBeyondRadius2D } from './unitMotion';
+import { hasMovementGoalShifted, setUnitVelocity, isWithinRadius2D, isBeyondRadius2D, isInsideRadius2D, isAtLeastRadius2D } from './unitMotion';
 import {
   createUnitDecorationInstanceSnapshot,
   updateUnitDecorationInstanceSnapshot,
