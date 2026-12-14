@@ -1525,7 +1525,6 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
     targetEntityId: 'ea1',
   };
   const selectionScratch = createCombatTargetSelectionScratch();
-  const nearbyAllyBuffer = selectionScratch.nearbyAllies;
   const focusCountMap = selectionScratch.alliesOnTargetCounts;
   const scratchPick = selectOptimalCombatTarget(
     knight,
@@ -1536,13 +1535,10 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
     selectionScratch,
   );
   assert.equal(scratchPick?.id, 'ea1');
-  assert.equal(selectionScratch.nearbyAllies, nearbyAllyBuffer);
-  assert.deepEqual(
-    selectionScratch.nearbyAllies.map((ally) => ally.id),
-    ['focus-ally', 'focus-ally-two'],
-  );
   assert.equal(selectionScratch.alliesOnTargetCounts.get('ea1'), 2,
     'allies inside the 16-unit focus radius must contribute exactly once');
+  assert.equal(selectionScratch.alliesOnTargetCounts.has('outside-only'), false,
+    'allies outside the 16-unit focus radius must not contribute to target scoring');
 
 
   const nextScratchPick = selectOptimalCombatTarget(
@@ -1554,9 +1550,7 @@ test('tactical-combat: 1v1 counter matchups and coordinated cluster focus-fire s
     selectionScratch,
   );
   assert.equal(nextScratchPick?.id, 'em1');
-  assert.equal(selectionScratch.nearbyAllies, nearbyAllyBuffer);
   assert.equal(selectionScratch.alliesOnTargetCounts, focusCountMap);
-  assert.equal(selectionScratch.nearbyAllies.length, 0);
   assert.equal(selectionScratch.alliesOnTargetCounts.size, 0, 'old target focus counts must not leak into the next scan');
 
   // 2. Siege catapult should prioritize enemy defensive Watch Tower over a skirmisher

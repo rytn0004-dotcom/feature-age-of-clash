@@ -2811,13 +2811,11 @@ export interface CombatTargetContext {
 
 /** Reusable buffers for the synchronous per-unit target-selection hot path. */
 export interface CombatTargetSelectionScratch {
-  nearbyAllies: UnitEntity[];
   alliesOnTargetCounts: Map<string, number>;
 }
 
 export function createCombatTargetSelectionScratch(): CombatTargetSelectionScratch {
   return {
-    nearbyAllies: [],
     alliesOnTargetCounts: new Map<string, number>(),
   };
 }
@@ -2982,25 +2980,21 @@ export function selectOptimalCombatTarget(
     ? Math.max(1, maxRangeSquared) * Number.EPSILON * 4
     : 0;
 
-  const nearbyAllies = scratch?.nearbyAllies ?? [];
-  nearbyAllies.length = 0;
   const alliesOnTargetCounts = scratch?.alliesOnTargetCounts ?? new Map<string, number>();
   alliesOnTargetCounts.clear();
-  // Collect local allies and their current focus counts in one pass. Both
-  // snapshots use the same alive/faction/16-unit filter, so a second traversal
-  // over nearbyAllies would repeat those checks without changing the result.
+  // The precomputed counts are the only ally data used by candidate scoring.
+  // Keep the 16-unit focus radius, but do not also collect a nearbyAllies array:
+  // scoreUnitMatchupTargetInternal skips its fallback roster scan whenever this
+  // count map is supplied, so that array was populated and then never read.
   for (const ally of alliedUnits) {
-    if (ally.id === attacker.id || ally.hp <= 0 || ally.faction !== attacker.faction) continue;
+    if (ally.id === attacker.id || ally.hp <= 0 || ally.faction !== attacker.faction || !ally.targetEntityId) continue;
     const dx = attacker.x - ally.x;
     const dz = attacker.z - ally.z;
     if (dx * dx + dz * dz > 256) continue;
-    nearbyAllies.push(ally);
-    if (ally.targetEntityId) {
-      alliesOnTargetCounts.set(
-        ally.targetEntityId,
-        (alliesOnTargetCounts.get(ally.targetEntityId) || 0) + 1,
-      );
-    }
+    alliesOnTargetCounts.set(
+      ally.targetEntityId,
+      (alliesOnTargetCounts.get(ally.targetEntityId) || 0) + 1,
+    );
   }
 
   let bestTarget: UnitEntity | BuildingEntity | null = null;
@@ -3014,7 +3008,7 @@ export function selectOptimalCombatTarget(
     if (maxRange < 0 || distanceSquared > maxRangeSquared + rangeSquaredSlack) continue;
     const d = getDistance(attacker.x, attacker.z, u.x, u.z);
     if (d > maxRange) continue;
-    const s = scoreUnitMatchupTargetInternal(attacker, u, nearbyAllies, context, true, alliesOnTargetCounts, d);
+    const s = scoreUnitMatchupTargetInternal(attacker, u, alliedUnits, context, true, alliesOnTargetCounts, d);
     if (s > bestScore || (s === bestScore && (!bestTarget || u.id.localeCompare(bestTarget.id) < 0))) {
       bestScore = s;
       bestTarget = u;
@@ -3029,7 +3023,7 @@ export function selectOptimalCombatTarget(
     if (maxRange < 0 || distanceSquared > maxRangeSquared + rangeSquaredSlack) continue;
     const d = getDistance(attacker.x, attacker.z, b.x, b.z);
     if (d > maxRange) continue;
-    const s = scoreUnitMatchupTargetInternal(attacker, b, nearbyAllies, context, true, alliesOnTargetCounts, d);
+    const s = scoreUnitMatchupTargetInternal(attacker, b, alliedUnits, context, true, alliesOnTargetCounts, d);
     if (s > bestScore || (s === bestScore && (!bestTarget || b.id.localeCompare(bestTarget.id) < 0))) {
       bestScore = s;
       bestTarget = b;
