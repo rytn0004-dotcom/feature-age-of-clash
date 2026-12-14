@@ -2446,7 +2446,7 @@ export class RtsEngine {
     const groveBadgeFlags = new Set<string>();
     layout.resourceNodes.forEach((rn) => {
       // Extra runtime safety guard: never drop a resource node inside any Town Center courtyard
-      const nearTc = this.buildings.some((b) => getDistance(rn.x, rn.z, b.x, b.z) < 10.5);
+      const nearTc = this.buildings.some((b) => isInsideRadius2D(rn.x, rn.z, b.x, b.z, 10.5));
       if (nearTc) return;
 
       let showBadge = true;
@@ -4715,7 +4715,7 @@ export class RtsEngine {
         this.onSelectionChange?.();
         return;
       }
-      const nearSelf = transports.every((boat) => getDistance(boat.x, boat.z, x, z) < 5);
+      const nearSelf = transports.every((boat) => isInsideRadius2D(boat.x, boat.z, x, z, 5));
       if (nearSelf) {
         transports.forEach((boat) => {
           boat.commandQueue = undefined;
@@ -6724,7 +6724,7 @@ export class RtsEngine {
     for (const point of this.wallPlacementPoints) points.push(point);
     if (this.wallPlacementCursor && points.length > 0) {
       const last = points[points.length - 1];
-      if (getDistance(last.x, last.z, this.wallPlacementCursor.x, this.wallPlacementCursor.z) >= 0.1) {
+      if (isAtLeastRadius2D(last.x, last.z, this.wallPlacementCursor.x, this.wallPlacementCursor.z, 0.1)) {
         points.push(this.wallPlacementCursor);
       }
     }
@@ -7341,7 +7341,7 @@ export class RtsEngine {
     if (
       activeStart &&
       activeCursor &&
-      getDistance(activeStart.x, activeStart.z, activeCursor.x, activeCursor.z) >= 0.1
+      isAtLeastRadius2D(activeStart.x, activeStart.z, activeCursor.x, activeCursor.z, 0.1)
     ) {
       const activeSection = layoutWallChainSection(
         activeStart,
@@ -13008,7 +13008,7 @@ export class RtsEngine {
         } else if (bldg.buildingType === 'dock') {
           const landNodes = this.resourceNodes.filter((n) => n.subtype !== 'deep_fish');
           const nearbyLand = findClosestResourceNode(bldg.x, bldg.z, landNodes);
-          if (nearbyLand && getDistance(bldg.x, bldg.z, nearbyLand.x, nearbyLand.z) < 22) {
+          if (nearbyLand && isInsideRadius2D(bldg.x, bldg.z, nearbyLand.x, nearbyLand.z, 22)) {
             unit.targetResourceNodeId = nearbyLand.id;
             unit.state = 'gathering';
             unit.currentActionText = '⛏️ 自動採集資源';
@@ -13019,7 +13019,7 @@ export class RtsEngine {
         } else {
           const landNodes = this.resourceNodes.filter((n) => n.subtype !== 'deep_fish');
           const nearbyRes = findClosestResourceNode(bldg.x, bldg.z, landNodes);
-          if (nearbyRes && getDistance(bldg.x, bldg.z, nearbyRes.x, nearbyRes.z) < 18) {
+          if (nearbyRes && isInsideRadius2D(bldg.x, bldg.z, nearbyRes.x, nearbyRes.z, 18)) {
             unit.targetResourceNodeId = nearbyRes.id;
             unit.state = 'gathering';
             unit.currentActionText = '⛏️ 自動採集資源';
@@ -16123,7 +16123,7 @@ export class RtsEngine {
       const nowMs = performance.now();
       const recentBaseDmg = aiBuildings.some((b) => (b as any).lastDamagedTime && nowMs - (b as any).lastDamagedTime < 3500);
       const recentUnitDmg = aiUnits.some(
-        (u) => u.lastDamagedTime && nowMs - u.lastDamagedTime < 3000 && getDistance(anchorX, anchorZ, u.x, u.z) < 28
+        (u) => u.lastDamagedTime && nowMs - u.lastDamagedTime < 3000 && isInsideRadius2D(anchorX, anchorZ, u.x, u.z, 28)
       );
       if (nearestEnemyDist < 20 || recentBaseDmg || recentUnitDmg) {
         underAttack = 1;
@@ -16377,7 +16377,7 @@ export class RtsEngine {
               (building) =>
                 building.buildingType === 'town_center' &&
                 building.hp > 0 &&
-                getDistance(building.x, building.z, ew.x, ew.z) < 14
+                isInsideRadius2D(building.x, building.z, ew.x, ew.z, 14)
             );
             if (nearTheirTc) score -= 25;
             else score += 20;
@@ -16392,7 +16392,7 @@ export class RtsEngine {
               (unit) =>
                 unit.hp > 0 &&
                 unit.unitDef.category !== 'worker' &&
-                getDistance(unit.x, unit.z, b.x, b.z) < 12
+                isInsideRadius2D(unit.x, unit.z, b.x, b.z, 12)
             );
             let score = b.buildingType === 'dock' ? 50 : b.buildingType === 'mining_camp' ? 45 : 30;
             if (guarded) score -= 30;
