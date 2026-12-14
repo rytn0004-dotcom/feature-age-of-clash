@@ -74,6 +74,10 @@ import {
   resetResourceDeliveryTargetCache,
   shouldRefreshResourceDeliveryTarget,
 } from './resourceDeliveryCache';
+import {
+  createGatherActionLabelCache,
+  updateGatherActionLabel,
+} from './gatherActionLabelCache';
 import { hideActiveSelectionRings, showAndTrackSelectionRing } from './selectionRingTracking';
 import {
   buildWallPatrolRoutes,
@@ -666,6 +670,13 @@ const RETURN_RESOURCE_LABELS: Readonly<Record<ResourceType, string>> = Object.fr
   gold: '黃金',
   stone: '石料',
   food: '糧食',
+});
+
+const RETURN_RESOURCE_ACTION_LABELS: Readonly<Record<ResourceType, string>> = Object.freeze({
+  wood: '🏃 運送木材回基地',
+  gold: '🏃 運送黃金回基地',
+  stone: '🏃 運送石料回基地',
+  food: '🏃 運送糧食回基地',
 });
 
 function getDisplayFirstWord(value: string): string {
@@ -11682,18 +11693,23 @@ export class RtsEngine {
           unit.pathCooldown = 0;
         }
         unit.wildlifeHuntApproachGoal = undefined;
-        unit.currentActionText = `⏳ 等待${rLabel}採集位置（同時上限 ${getWildlifeCarcassHarvestCapacity(node.subtype)} 人）`;
+        const gatherLabelRuntime = unit as UnitEntity & {
+          _gatherActionLabelCache?: ReturnType<typeof createGatherActionLabelCache>;
+        };
+        const gatherLabelCache =
+          gatherLabelRuntime._gatherActionLabelCache ??
+          (gatherLabelRuntime._gatherActionLabelCache = createGatherActionLabelCache());
+        unit.currentActionText = updateGatherActionLabel(
+          gatherLabelCache,
+          node.id,
+          'carcass-wait',
+          rLabel,
+          0,
+          getWildlifeCarcassHarvestCapacity(node.subtype),
+        );
         return;
       }
     }
-
-    unit.currentActionText = huntingLive
-      ? node.subtype === 'aurochs'
-        ? `🦬 多人圍獵原牛 (${Math.ceil(node.animalHp ?? 360)} HP)`
-        : node.subtype === 'boar'
-          ? `🐗 圍獵野豬 (${Math.ceil(node.animalHp ?? 200)} HP)`
-          : `🦌 狩獵山羌 (${Math.ceil(node.animalHp ?? 32)} HP)`
-      : `⛏️ 採集${rLabel} (${curAmt}/${cap})`;
 
     const dist = getDistance(unit.x, unit.z, node.x, node.z);
     const nodeRadius = getResourceColliderRadius(node.resourceType, node.subtype);
@@ -11724,7 +11740,49 @@ export class RtsEngine {
 
     if (rangedWildlifePlan) {
       const targetName = node.subtype === 'aurochs' ? '原牛' : node.subtype === 'boar' ? '野豬' : '山羌';
-      unit.currentActionText = `🏹 遠程狩獵${targetName} (${Math.ceil(node.animalHp ?? getWildlifeMaxHealth(node.subtype))} HP)`;
+      const gatherLabelRuntime = unit as UnitEntity & {
+        _gatherActionLabelCache?: ReturnType<typeof createGatherActionLabelCache>;
+      };
+      const gatherLabelCache =
+        gatherLabelRuntime._gatherActionLabelCache ??
+        (gatherLabelRuntime._gatherActionLabelCache = createGatherActionLabelCache());
+      unit.currentActionText = updateGatherActionLabel(
+        gatherLabelCache,
+        node.id,
+        'ranged-hunt',
+        targetName,
+        Math.ceil(node.animalHp ?? getWildlifeMaxHealth(node.subtype)),
+      );
+    } else {
+      const gatherLabelRuntime = unit as UnitEntity & {
+        _gatherActionLabelCache?: ReturnType<typeof createGatherActionLabelCache>;
+      };
+      const gatherLabelCache =
+        gatherLabelRuntime._gatherActionLabelCache ??
+        (gatherLabelRuntime._gatherActionLabelCache = createGatherActionLabelCache());
+      const gatherMode = huntingLive ? 'hunt' : 'gather';
+      const gatherSubject = huntingLive
+        ? node.subtype === 'aurochs'
+          ? '🦬 多人圍獵原牛'
+          : node.subtype === 'boar'
+            ? '🐗 圍獵野豬'
+            : '🦌 狩獵山羌'
+        : rLabel;
+      const gatherAmount = huntingLive
+        ? node.subtype === 'aurochs'
+          ? Math.ceil(node.animalHp ?? 360)
+          : node.subtype === 'boar'
+            ? Math.ceil(node.animalHp ?? 200)
+            : Math.ceil(node.animalHp ?? 32)
+        : curAmt;
+      unit.currentActionText = updateGatherActionLabel(
+        gatherLabelCache,
+        node.id,
+        gatherMode,
+        gatherSubject,
+        gatherAmount,
+        huntingLive ? undefined : cap,
+      );
     }
 
     const usesMeleeHuntSlots =
@@ -12107,6 +12165,10 @@ export class RtsEngine {
 
   private stepUnitReturning(unit: UnitEntity, dt: number) {
     if (!unit.carryingResource || unit.carryingResource.amount <= 0) {
+      const existingReturnCache = (unit as UnitEntity & {
+        _returnDropOffTargetCache?: ReturnType<typeof createResourceDeliveryTargetCache>;
+      })._returnDropOffTargetCache;
+      if (existingReturnCache) resetResourceDeliveryTargetCache(existingReturnCache);
       if (!this.tryDequeueCommand(unit)) {
         unit.state = 'idle';
         unit.currentActionText = '💤 待命中 (閒置)';
@@ -12114,7 +12176,7 @@ export class RtsEngine {
       return;
     }
 
-    unit.currentActionText = `🏃 運送${RETURN_RESOURCE_LABELS[unit.carryingResource.type] || '物資'}回基地`;
+    unit.currentActionText = RETURN_RESOURCE_ACTION_LABELS[unit.carryingResource.type] || '🏃 運送物資回基地';
 
     const isNaval = !!unit.unitDef.isNaval || unit.unitDefId === 'fishing_boat';
     const resourceType = unit.carryingResource.type;
