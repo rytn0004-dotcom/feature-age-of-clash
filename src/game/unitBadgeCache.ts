@@ -124,6 +124,58 @@ export function getUnitBadgeHealthBucket(
   return Math.ceil(safeRatio * safeBucketCount);
 }
 
+/**
+ * Bound routine badge redraw bursts when browser frames exceed the 200ms
+ * presentation cadence. At normal frame rates this remains above the 5Hz
+ * per-unit demand; slow frames spread overdue updates across a fair rotation.
+ */
+export function getUnitBadgeRefreshBudget(unitCount: number): number {
+  if (!Number.isFinite(unitCount) || unitCount <= 0) return 0;
+  const safeCount = Math.floor(unitCount);
+  return Math.min(safeCount, Math.max(1, Math.ceil(safeCount * 0.5)));
+}
+
+/** Returns whether a roster index belongs to this circular refresh window. */
+export function isUnitBadgeRefreshIndexScheduled(
+  unitIndex: number,
+  startIndex: number,
+  unitCount: number,
+  budget: number,
+): boolean {
+  if (
+    !Number.isFinite(unitIndex) ||
+    !Number.isFinite(startIndex) ||
+    !Number.isFinite(unitCount) ||
+    !Number.isFinite(budget) ||
+    unitCount <= 0 ||
+    budget <= 0
+  ) return false;
+  const count = Math.floor(unitCount);
+  const index = Math.floor(unitIndex);
+  const start = ((Math.floor(startIndex) % count) + count) % count;
+  const safeBudget = Math.min(count, Math.max(0, Math.floor(budget)));
+  const offset = ((index - start) % count + count) % count;
+  return index >= 0 && index < count && offset < safeBudget;
+}
+
+/** Advances the circular cursor so overdue badges cannot be starved by slow frames. */
+export function advanceUnitBadgeRefreshCursor(
+  startIndex: number,
+  budget: number,
+  unitCount: number,
+): number {
+  if (!Number.isFinite(unitCount) || unitCount <= 0) return 0;
+  const count = Math.floor(unitCount);
+  if (count <= 0) return 0;
+  const start = Number.isFinite(startIndex)
+    ? ((Math.floor(startIndex) % count) + count) % count
+    : 0;
+  const step = Number.isFinite(budget)
+    ? Math.min(count, Math.max(0, Math.floor(budget)))
+    : 0;
+  return (start + step) % count;
+}
+
 /** Badge text/health are presentation data; refresh at 5 Hz of real time. */
 export const UNIT_BADGE_REFRESH_INTERVAL_MS = 200;
 

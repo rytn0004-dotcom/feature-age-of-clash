@@ -84,6 +84,9 @@ import {
 } from './wildlifeBadge';
 import {
   consumeUnitBadgeRefreshCadence,
+  getUnitBadgeRefreshBudget,
+  isUnitBadgeRefreshIndexScheduled,
+  advanceUnitBadgeRefreshCursor,
   shouldSkipUnitBadgePresentationRefresh,
   hasUrgentUnitBadgeChange,
   getCachedUnitBadgeByName,
@@ -1050,6 +1053,8 @@ export class RtsEngine {
   public controlGroups: ControlGroupsMap = createEmptyControlGroups();
   /** Reused casualty IDs for in-place roster compaction and selection/control-group cleanup. */
   private deadUnitIdsScratch = new Set<string>();
+  /** Round-robin cursor bounds overdue CanvasTexture badge refreshes during slow frames. */
+  private unitBadgeRefreshCursor = 0;
   private lastGroupKeyTime: Record<number, number> = {};
   private movementGroupSequence = 0;
   private formationRegroupByGroup = new Map<string, FormationRegroupRuntimeState>();
@@ -9708,6 +9713,11 @@ export class RtsEngine {
     // Preserve the roster array and compact survivors in place only when casualties occur.
     // A reusable dead-ID set avoids copying the entire living roster just to prune references.
     const currentUnits = this.units;
+    const badgeRefreshUnitCount = updateBadgePresentation ? currentUnits.length : 0;
+    const badgeRefreshBudget = getUnitBadgeRefreshBudget(badgeRefreshUnitCount);
+    const badgeRefreshStartIndex = badgeRefreshUnitCount > 0
+      ? ((this.unitBadgeRefreshCursor % badgeRefreshUnitCount) + badgeRefreshUnitCount) % badgeRefreshUnitCount
+      : 0;
     const unitBadgeWallClockNow = updateBadgePresentation ? performance.now() : 0;
     const deadUnitIds = this.deadUnitIdsScratch;
     deadUnitIds.clear();
@@ -10042,10 +10052,17 @@ export class RtsEngine {
           );
           // Damage/health labels and ordinary action text share the 5 Hz cadence.
           // Level and visibility changes remain immediate; hit-flash stays frame-driven.
+          const isWithinBadgeRefreshBudget = isUnitBadgeRefreshIndexScheduled(
+            unitIndex,
+            badgeRefreshStartIndex,
+            badgeRefreshUnitCount,
+            badgeRefreshBudget,
+          );
           const shouldSyncBadge =
             badgeVisibilityChanged ||
             hasImmediateBadgeChange ||
-            consumeUnitBadgeRefreshCadence(unit as any, unitBadgeWallClockNow);
+            (isWithinBadgeRefreshBudget &&
+              consumeUnitBadgeRefreshCadence(unit as any, unitBadgeWallClockNow));
 
           // A new badge starts on its ID-derived phase instead of synchronizing
           // every unit in the same frame. Re-enabling an existing badge remains immediate.
@@ -10165,6 +10182,14 @@ export class RtsEngine {
       if (measureUnitPhases) {
         this.performanceCurrentSimulationPhases.unitUpdateBadgeMs += performance.now() - unitSubphaseStartedAt;
       }
+    }
+
+    if (badgeRefreshUnitCount > 0) {
+      this.unitBadgeRefreshCursor = advanceUnitBadgeRefreshCursor(
+        badgeRefreshStartIndex,
+        badgeRefreshBudget,
+        badgeRefreshUnitCount,
+      );
     }
 
     if (measureUnitPhases) {

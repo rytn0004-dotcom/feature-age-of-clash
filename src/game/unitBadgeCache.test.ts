@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   consumeUnitBadgeRefreshCadence,
+  getUnitBadgeRefreshBudget,
+  isUnitBadgeRefreshIndexScheduled,
+  advanceUnitBadgeRefreshCursor,
   hasUrgentUnitBadgeChange,
   isUnitBadgePresentationCacheCurrent,
   getCachedUnitBadge,
@@ -144,6 +147,44 @@ test('badge damage and action labels are coalesced while level changes remain ur
     'level changes must refresh immediately');
   assert.equal(hasUrgentUnitBadgeChange(false, true), false,
     'a badge that was not enabled must keep its ID-staggered initial cadence');
+});
+
+test('unit badge refresh budget spreads overdue redraws across fair circular batches', () => {
+  assert.equal(getUnitBadgeRefreshBudget(0), 0);
+  assert.equal(getUnitBadgeRefreshBudget(1), 1);
+  assert.equal(getUnitBadgeRefreshBudget(100), 50);
+  assert.equal(getUnitBadgeRefreshBudget(400), 200);
+  assert.equal(getUnitBadgeRefreshBudget(Number.NaN), 0);
+
+  const count = 5;
+  const budget = getUnitBadgeRefreshBudget(count);
+  const firstStart = 4;
+  const firstBatch = Array.from({ length: count }, (_, index) => index)
+    .filter((index) => isUnitBadgeRefreshIndexScheduled(index, firstStart, count, budget));
+  assert.deepEqual(firstBatch, [0, 1, 4], 'the first batch wraps across the end of the roster');
+
+  const secondStart = advanceUnitBadgeRefreshCursor(firstStart, budget, count);
+  assert.equal(secondStart, 2);
+  const secondBatch = Array.from({ length: count }, (_, index) => index)
+    .filter((index) => isUnitBadgeRefreshIndexScheduled(index, secondStart, count, budget));
+  assert.deepEqual(secondBatch, [2, 3, 4]);
+  assert.deepEqual(
+    [...new Set([...firstBatch, ...secondBatch])].sort((a, b) => a - b),
+    [0, 1, 2, 3, 4],
+    'two consecutive refresh windows must cover the complete roster',
+  );
+});
+
+test('unit badge refresh window safely rejects invalid indices and handles full-roster budgets', () => {
+  assert.equal(isUnitBadgeRefreshIndexScheduled(0, 0, 0, 1), false);
+  assert.equal(isUnitBadgeRefreshIndexScheduled(0, 0, 10, 0), false);
+  assert.equal(isUnitBadgeRefreshIndexScheduled(-1, 0, 10, 5), false);
+  assert.equal(isUnitBadgeRefreshIndexScheduled(10, 0, 10, 5), false);
+  assert.equal(isUnitBadgeRefreshIndexScheduled(0, Number.NaN, 10, 5), false);
+  assert.equal(isUnitBadgeRefreshIndexScheduled(9, 0, 10, 10), true);
+  assert.equal(advanceUnitBadgeRefreshCursor(7, 10, 10), 7);
+  assert.equal(advanceUnitBadgeRefreshCursor(7, 3, 10), 0);
+  assert.equal(advanceUnitBadgeRefreshCursor(7, 3, 0), 0);
 });
 
 test('unit badge refresh cadence distributes the initial real-time refresh across deterministic ID phases', () => {
