@@ -8336,18 +8336,12 @@ export class RtsEngine {
         }
         syncUnitMeshRootTransform(mesh, unit, updateFramePresentation);
 
-        const dx = unit.x - this.cameraTarget.x;
-        const dz = unit.z - this.cameraTarget.z;
-        const forceHighDetail =
-          this.unitAnimationHighDetailIds.has(unit.id) ||
-          unit.state === 'building' ||
-          unit.state === 'assembling';
-        const interval = getUnitAnimationUpdateIntervalSeconds(dx * dx + dz * dz, forceHighDetail);
         // Every unit mesh initializes this numeric accumulator at creation/replacement.
         const accumulated = mesh.userData.unitAnimationAccumulator + dt;
-        // These swing timers are stored as numbers by the combat/animation code;
-        // nullish fallback preserves the previous non-positive/undefined behavior
-        // without converting every value through Number() for every unit.
+        // Hit/recoil/swing poses are urgent and bypass distance LOD. Resolve them
+        // before camera distance, selected-unit membership and cadence work.
+        // This avoids computing a camera interval for the many units already due
+        // for an immediate combat pose in dense battles.
         const hasImmediateVisualEvent =
           (unit.hitFlashTimer ?? 0) > 0 ||
           (unit.recoilTimer ?? 0) > 0 ||
@@ -8359,11 +8353,24 @@ export class RtsEngine {
           // the time accumulated while this distant unit was on a lower cadence.
           this.animateUnitMesh(unit, mesh, dt);
           mesh.userData.unitAnimationAccumulator = 0;
-        } else if (accumulated >= interval) {
-          this.animateUnitMesh(unit, mesh, accumulated);
-          mesh.userData.unitAnimationAccumulator = accumulated % interval;
         } else {
-          mesh.userData.unitAnimationAccumulator = accumulated;
+          const forceHighDetail =
+            this.unitAnimationHighDetailIds.has(unit.id) ||
+            unit.state === 'building' ||
+            unit.state === 'assembling';
+          // Selected/building units have a fixed high-detail interval and do not
+          // need camera-relative distance math.
+          const interval = forceHighDetail
+            ? 0.05
+            : getUnitAnimationUpdateIntervalSeconds(
+                (unit.x - this.cameraTarget.x) ** 2 + (unit.z - this.cameraTarget.z) ** 2,
+              );
+          if (accumulated >= interval) {
+            this.animateUnitMesh(unit, mesh, accumulated);
+            mesh.userData.unitAnimationAccumulator = accumulated % interval;
+          } else {
+            mesh.userData.unitAnimationAccumulator = accumulated;
+          }
         }
 
         if (updateFramePresentation) {
