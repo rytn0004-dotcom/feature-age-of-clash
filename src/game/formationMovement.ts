@@ -626,13 +626,11 @@ export function shouldRefreshFormationTacticalSlot(
 ): boolean {
   if (currentTargetId !== nextTargetId || !currentAnchor) return true;
   if (
-    ![
-      currentAnchor.x,
-      currentAnchor.z,
-      nextTargetX,
-      nextTargetZ,
-      refreshDistance,
-    ].every(Number.isFinite) ||
+    !Number.isFinite(currentAnchor.x) ||
+    !Number.isFinite(currentAnchor.z) ||
+    !Number.isFinite(nextTargetX) ||
+    !Number.isFinite(nextTargetZ) ||
+    !Number.isFinite(refreshDistance) ||
     refreshDistance < 0
   ) {
     return true;

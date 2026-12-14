@@ -533,6 +533,18 @@ test('combat tactics: invalid scalar target coordinates force a safe slot refres
     true,
   );
   assert.equal(
+    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-a', 10, Number.POSITIVE_INFINITY),
+    true,
+  );
+  assert.equal(
+    shouldRefreshFormationTacticalSlot('target-a', { x: Number.NaN, z: 10 }, 'target-a', 10, 10),
+    true,
+  );
+  assert.equal(
+    shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: Number.POSITIVE_INFINITY }, 'target-a', 10, 10),
+    true,
+  );
+  assert.equal(
     shouldRefreshFormationTacticalSlot('target-a', { x: 10, z: 10 }, 'target-a', 10, 10, -1),
     true,
   );
