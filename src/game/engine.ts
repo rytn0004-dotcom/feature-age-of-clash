@@ -5399,9 +5399,9 @@ export class RtsEngine {
 
     for (const enemy of this.units) {
       if (enemy.hp <= 0 || enemy.garrisonedInBuildingId || !this.isHostileToPlayer(enemy)) continue;
-      const nearUnit = friendlyUnits.some((fu) => getDistance(fu.x, fu.z, enemy.x, enemy.z) <= 17);
+      const nearUnit = friendlyUnits.some((fu) => isWithinRadius2D(fu.x, fu.z, enemy.x, enemy.z, 17));
       const nearBldg =
-        !nearUnit && friendlyBuildings.some((fb) => getDistance(fb.x, fb.z, enemy.x, enemy.z) <= 20);
+        !nearUnit && friendlyBuildings.some((fb) => isWithinRadius2D(fb.x, fb.z, enemy.x, enemy.z, 20));
 
       if (nearUnit || nearBldg) {
         this.lastEnemySpottedBroadcastTime = now;
@@ -16171,11 +16171,16 @@ export class RtsEngine {
               shouldAiUnitSeekShelter(unit.hp, unit.maxHp, unit.unitDef.category, personality) &&
               isWithinRadius2D(anchorX, anchorZ, unit.x, unit.z, 28)
           )
-          .sort(
-            (a, b) =>
-              a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp) ||
-              getDistance(a.x, a.z, anchorX, anchorZ) - getDistance(b.x, b.z, anchorX, anchorZ)
-          );
+          .sort((a, b) => {
+            const healthDifference =
+              a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp);
+            if (healthDifference !== 0) return healthDifference;
+            const aDx = a.x - anchorX;
+            const aDz = a.z - anchorZ;
+            const bDx = b.x - anchorX;
+            const bDz = b.z - anchorZ;
+            return aDx * aDx + aDz * aDz - (bDx * bDx + bDz * bDz);
+          });
 
         for (const wounded of vulnerableArmy) {
           const open = selectNearestGarrisonShelter(wounded.x, wounded.z, aiShelters);
@@ -16449,7 +16454,7 @@ export class RtsEngine {
             for (const u of pickets) {
               if (u.state === 'attacking' || u.state === 'garrisoning') continue;
               if (isSameAiObjectiveOrder(u.currentActionText, u.attackMoveGoal, '礦區警戒', localGold)) continue;
-              if (getDistance(u.x, u.z, localGold.x, localGold.z) > 6) {
+              if (isBeyondRadius2D(u.x, u.z, localGold.x, localGold.z, 6)) {
                 const offset = getStableAiObjectiveOffset(u.id, localGold.id, 1.5);
                 u.targetX = localGold.x + offset.x;
                 u.targetZ = localGold.z + offset.z;
@@ -17889,14 +17894,12 @@ export class RtsEngine {
             const targetIsNear =
               !!currentFormationTarget &&
               currentFormationTarget.hp > 0 &&
-              getDistance(unit.x, unit.z, currentFormationTarget.x, currentFormationTarget.z) <=
-                Math.max(13, Math.min(24, unit.unitDef.stats.range + 2));
-            const distanceToSlot = slot
-              ? getDistance(unit.x, unit.z, slot.x, slot.z)
-              : 0;
+              isWithinRadius2D(unit.x, unit.z, currentFormationTarget.x, currentFormationTarget.z,
+                Math.max(13, Math.min(24, unit.unitDef.stats.range + 2)));
+            const slotNotReached = !!slot && isBeyondRadius2D(unit.x, unit.z, slot.x, slot.z, 1.8);
 
             // Keep an active target when it is within the unit's engagement envelope; otherwise stage into the role lane.
-            if (slot && distanceToSlot > 1.8 && !targetIsNear) {
+            if (slotNotReached && !targetIsNear) {
               const slotChanged =
                 unit.targetX === undefined ||
                 unit.targetZ === undefined ||
