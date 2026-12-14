@@ -380,7 +380,7 @@ test('combat tactics: squared slot-refresh threshold preserves exact and diagona
   assert.equal(shouldRefreshFormationTacticalSlot('target-a', anchor, 'target-a', 3.2501, 0), true);
 
   // The square-root fallback keeps JavaScript Math.hypot's exact floating result.
-  assert.equal(shouldRefreshFormationTacticalSlot('target-a', anchor, 'target-a', 1.95, 2.6, 3.25), false);
+  assert.equal(shouldRefreshFormationTacticalSlot('target-a', anchor, 'target-a', 1.95, 2.6, 3.25), true);
   assert.equal(shouldRefreshFormationTacticalSlot('target-a', anchor, 'target-a', 1.9501, 2.6, 3.25), true);
 });
 

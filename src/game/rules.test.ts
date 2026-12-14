@@ -2577,7 +2577,8 @@ test('star relic worker selection uses nearby candidates and preserves roster-or
 
 test('star relic worker selection keeps inclusive edge and roster ties without per-candidate square roots', () => {
   const makeWorker = (id: string, x: number, z: number) => ({
-    id, x, z, hp: 100, garrisonedInBuildingId: undefined,
+    id, x, z, hp: 100, faction: 'blue', state: 'idle',
+    garrisonedInBuildingId: undefined,
     unitDef: { category: 'worker' as const, isNaval: false },
   });
   const firstTie = makeWorker('first-tie', 1.08, 1.44);
