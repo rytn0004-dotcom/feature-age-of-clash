@@ -2782,8 +2782,8 @@ export function findClosestEnemy<T extends EntityCommon>(
     const distanceSquared = dx * dx + dz * dz;
     if (Number.isFinite(distanceSquared)) {
       // Broad-phase reject candidates that cannot beat the exclusive range
-      // or the current nearest target. Keep a floating-point margin and use
-      // the original exact distance calculation for every surviving candidate.
+      // or the current nearest target. Close comparisons fall back to Math.hypot
+      // so floating-point ties keep the original first-roster selection.
       if (
         distanceSquared > maxRangeSquared + maxRangeSquaredSlack ||
         (closest && distanceSquared > minDistanceSquared + Math.max(1, minDistanceSquared) * Number.EPSILON * 4)

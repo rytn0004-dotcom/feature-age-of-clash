@@ -11,7 +11,7 @@ import {
   getUnitAnimationPhaseOffsetSeconds,
 } from './unitLodSelection';
 import { getLodFocalPixels } from './unitVisualLodTransform';
-import { hasMovementGoalShifted, setUnitVelocity, isWithinRadius2D, isBeyondRadius2D, isInsideRadius2D, isAtLeastRadius2D } from './unitMotion';
+import { hasMovementGoalShifted, setUnitVelocity, isWithinRadius2D, isBeyondRadius2D, isInsideRadius2D, isAtLeastRadius2D, compareDistance2D } from './unitMotion';
 import {
   createUnitDecorationInstanceSnapshot,
   updateUnitDecorationInstanceSnapshot,
@@ -3724,7 +3724,7 @@ export class RtsEngine {
       (n) =>
         n.resourceType === 'food' &&
         n.amount > 0 &&
-        (n.id === `food_${building.id}` || Math.hypot(n.x - building.x, n.z - building.z) < 2.5)
+        (n.id === `food_${building.id}` || isInsideRadius2D(n.x, n.z, building.x, building.z, 2.5))
     );
     if (!node) {
       node = this.addResourceNode(`food_${building.id}`, 'food', building.x, building.z, 2500, true, 'farm');
@@ -3960,14 +3960,14 @@ export class RtsEngine {
         )
       ) return false;
       for (const cliff of this.mapLayout.cliffDiscs) {
-        if (Math.hypot(x - cliff.x, z - cliff.z) <= cliff.radius + radius) return false;
+        if (isWithinRadius2D(x, z, cliff.x, cliff.z, cliff.radius + radius)) return false;
       }
     }
     for (const building of this.buildings) {
       if (building.hp <= 0) continue;
       const buildingRadius = getBuildingCollisionRadius(building);
       if (buildingRadius > 0 &&
-        Math.hypot(x - building.x, z - building.z) <= buildingRadius + radius) return false;
+        isWithinRadius2D(x, z, building.x, building.z, buildingRadius + radius)) return false;
     }
     return true;
   }
@@ -5458,14 +5458,14 @@ export class RtsEngine {
           if (b.hp <= 0 || b.id === ignoreBuildingId) return false;
           const bRad = getBuildingCollisionRadius(b);
           if (bRad <= 0) return false;
-          return Math.hypot(candX - b.x, candZ - b.z) < bRad + unitRadius + 0.2;
+          return isInsideRadius2D(candX, candZ, b.x, b.z, bRad + unitRadius + 0.2);
         });
         if (hitsBuilding) continue;
 
         const hitsNode = this.resourceNodes.some((n) => {
           if (n.amount <= 0 || (n.resourceType === 'food' && (!n.subtype || n.subtype === 'farm'))) return false;
           const nRad = getResourceColliderRadius(n.resourceType, n.subtype);
-          return Math.hypot(candX - n.x, candZ - n.z) < nRad + unitRadius + 0.15;
+          return isInsideRadius2D(candX, candZ, n.x, n.z, nRad + unitRadius + 0.15);
         });
         if (hitsNode) continue;
 
@@ -11925,7 +11925,7 @@ export class RtsEngine {
               b.hp > 0 &&
               b.isConstructed &&
               b.faction === unit.faction &&
-              Math.hypot(b.x - node.x, b.z - node.z) < 2.5
+              isInsideRadius2D(b.x, b.z, node.x, node.z, 2.5)
           );
           const resBag = this.getResourcesForFaction(unit.faction);
           if (owningFarm && resBag.wood >= FARM_RESEED_WOOD_COST) {
@@ -13145,8 +13145,12 @@ export class RtsEngine {
       if (!this.isHostile(attacker, b)) continue;
       const bx = b.x - attacker.x;
       const bz = b.z - attacker.z;
+      if (
+        isBeyondRadius2D(attacker.x, attacker.z, b.x, b.z, range) ||
+        isInsideRadius2D(attacker.x, attacker.z, b.x, b.z, 0.2)
+      ) continue;
       const bd = Math.hypot(bx, bz);
-      if (bd > range || bd < 0.2) continue;
+      if (!Number.isFinite(bd)) continue;
       const dot = (bx / bd) * fx + (bz / bd) * fz;
       if (dot < cosHalf) continue;
       const splash = Math.max(3, Math.round(12 * dot * (1 - bd / range)));
@@ -13163,8 +13167,13 @@ export class RtsEngine {
       if (!this.isHostile(attacker, u)) continue;
       const ux = u.x - attacker.x;
       const uz = u.z - attacker.z;
+      const unitRange = range * 0.9;
+      if (
+        isBeyondRadius2D(attacker.x, attacker.z, u.x, u.z, unitRange) ||
+        isInsideRadius2D(attacker.x, attacker.z, u.x, u.z, 0.2)
+      ) continue;
       const ud = Math.hypot(ux, uz);
-      if (ud > range * 0.9 || ud < 0.2) continue;
+      if (!Number.isFinite(ud)) continue;
       const dot = (ux / ud) * fx + (uz / ud) * fz;
       if (dot < cosHalf) continue;
       const splash = Math.max(2, Math.round(9 * dot * (1 - ud / range)));
@@ -18468,14 +18477,13 @@ export class RtsEngine {
     if (groundPoint) {
       // 3. Proximity check around ground point for forgiving clicks
       let closestUnit: UnitEntity | null = null;
-      let minUnitDist = 2.2;
       for (const u of this.units) {
         if (u.hp <= 0 || u.garrisonedInBuildingId) continue;
-        const d = Math.hypot(u.x - groundPoint.x, u.z - groundPoint.z);
-        if (d < minUnitDist) {
-          minUnitDist = d;
-          closestUnit = u;
-        }
+        if (!isInsideRadius2D(u.x, u.z, groundPoint.x, groundPoint.z, 2.2)) continue;
+        if (
+          !closestUnit ||
+          compareDistance2D(u.x, u.z, closestUnit.x, closestUnit.z, groundPoint.x, groundPoint.z) < 0
+        ) closestUnit = u;
       }
       if (closestUnit) {
         return { hitType: 'unit', unit: closestUnit, point: groundPoint };
@@ -18483,8 +18491,7 @@ export class RtsEngine {
 
       for (const b of this.buildings) {
         if (b.hp <= 0) continue;
-        const d = Math.hypot(b.x - groundPoint.x, b.z - groundPoint.z);
-        if (d < b.buildingDef.size) {
+        if (isInsideRadius2D(b.x, b.z, groundPoint.x, groundPoint.z, b.buildingDef.size)) {
           if (hasWorkerSelected && b.buildingType === 'farm' && b.isConstructed && !this.isHostileToPlayer(b)) {
             const farmNode = this.getOrCreateFarmFoodNode(b);
             if (farmNode && farmNode.amount > 0) {
@@ -18497,7 +18504,6 @@ export class RtsEngine {
 
       for (const n of this.resourceNodes) {
         if (n.amount <= 0) continue;
-        const d = Math.hypot(n.x - groundPoint.x, n.z - groundPoint.z);
         const pickR =
           n.resourceType === 'gold'
             ? 3.0
@@ -18506,14 +18512,13 @@ export class RtsEngine {
             : n.resourceType === 'wood'
             ? 1.5
             : 2.1;
-        if (d < pickR) {
+        if (isInsideRadius2D(n.x, n.z, groundPoint.x, groundPoint.z, pickR)) {
           return { hitType: 'resource', resource: n, point: groundPoint };
         }
       }
 
       for (const cp of this.contestedPoints) {
-        const d = Math.hypot(cp.x - groundPoint.x, cp.z - groundPoint.z);
-        if (d < 2.8) {
+        if (isInsideRadius2D(cp.x, cp.z, groundPoint.x, groundPoint.z, 2.8)) {
           return { hitType: 'contested', contested: cp, point: groundPoint };
         }
       }
