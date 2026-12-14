@@ -1165,7 +1165,7 @@ test('all-ai spectator: isAllAiMatch and resolveMatchOutcome handle zero-human m
 });
 
 test('ai-planner & economy: evaluateAiPlan prevents rule starvation and computeAiWorkerAllocation balances deficits', async () => {
-  const { evaluateAiPlan, computeAiWorkerAllocation } = await import('./rules');
+  const { evaluateAiPlan, createAiPlanScratch, computeAiWorkerAllocation } = await import('./rules');
   const rules: AiRule[] = [
     {
       id: 'atk',
@@ -1211,6 +1211,10 @@ test('ai-planner & economy: evaluateAiPlan prevents rule starvation and computeA
     },
   ];
 
+  const aiPlanScratch = createAiPlanScratch();
+  const matchedBuffer = aiPlanScratch.matchedActions;
+  const trainBuffer = aiPlanScratch.trainActions;
+  const seenTargetBuffer = aiPlanScratch.seenTrainTargets;
   const plan = evaluateAiPlan(rules, {
     food: 450,
     wood: 180,
@@ -1222,7 +1226,20 @@ test('ai-planner & economy: evaluateAiPlan prevents rule starvation and computeA
     enemyProximity: 45,
     gameTime: 95,
     age: 1,
-  });
+  }, aiPlanScratch);
+  assert.equal(plan.trainActions, trainBuffer);
+  assert.equal(aiPlanScratch.matchedActions, matchedBuffer);
+  assert.equal(aiPlanScratch.seenTrainTargets, seenTargetBuffer);
+  assert.equal(aiPlanScratch.seenTrainTargets.size, 2);
+
+  const emptyScratchPlan = evaluateAiPlan([], {
+    food: 0, wood: 0, gold: 0, stone: 0, armyCount: 0,
+    workerCount: 0, underAttack: 0, enemyProximity: 0, gameTime: 0, age: 1,
+  }, aiPlanScratch);
+  assert.equal(emptyScratchPlan.trainActions, trainBuffer);
+  assert.equal(trainBuffer.length, 0, 'the reused train buffer must clear the preceding faction plan');
+  assert.equal(matchedBuffer.length, 0, 'the reused rule-match buffer must clear preceding matches');
+  assert.equal(seenTargetBuffer.size, 0, 'the reused train-target set must clear preceding targets');
 
   assert.equal(plan.combatAction?.type, 'cluster_attack');
   assert.equal(plan.buildAction?.type, 'advance_age');

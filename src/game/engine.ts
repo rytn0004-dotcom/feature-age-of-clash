@@ -308,6 +308,7 @@ import {
   computeSpatialAudioGain,
   computeStridePhaseDelta,
   createDefaultParticipants,
+  createAiPlanScratch,
   deductCost,
   evaluateAiPlan,
   evaluateAiTechChoice,
@@ -825,6 +826,8 @@ export class RtsEngine {
   private aiWorkerResourceFallbackScratch: ResourceType[] = [];
   private aiWorkerFallbackExcludedTypesScratch = new Set<ResourceType>();
   private aiMergedRulesScratch: AiRule[] = [];
+  /** Reuse rule-matching/training arrays across sequential AI faction evaluations. */
+  private aiPlanScratch = createAiPlanScratch();
   public playerResources: Resources = { food: 250, wood: 200, gold: 120, stone: 60 };
   public enemyResources: Resources = { food: 250, wood: 200, gold: 120, stone: 60 };
   public activeMods: GameMod[] = JSON.parse(JSON.stringify(INITIAL_MODS));
@@ -16600,7 +16603,7 @@ export class RtsEngine {
         enemyArmyCount,
       };
 
-      const plan = evaluateAiPlan(activeRules, snapshot);
+      const plan = evaluateAiPlan(activeRules, snapshot, this.aiPlanScratch);
       const gatherFocus = plan.gatherAction?.targetId || (aiWorkers.length >= 8 ? 'military_eco' : 'balanced_eco');
 
       // Aurochs and boars are explicit hunting objectives, never automatic

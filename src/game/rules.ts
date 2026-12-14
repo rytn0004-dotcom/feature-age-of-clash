@@ -1050,15 +1050,35 @@ export interface AiPlanResult {
   gatherAction: AiAction | null;
 }
 
+/** Caller-owned synchronous buffers for repeated per-faction AI plan evaluation. */
+export interface AiPlanScratch {
+  matchedActions: AiAction[];
+  trainActions: AiAction[];
+  seenTrainTargets: Set<string>;
+}
+
+export function createAiPlanScratch(): AiPlanScratch {
+  return {
+    matchedActions: [],
+    trainActions: [],
+    seenTrainTargets: new Set<string>(),
+  };
+}
+
 /**
  * Multi-category tactical AI script evaluator: allows AI to execute combat, worker/army production,
  * base expansion/age advancement, and economy focus simultaneously without rules starving each other.
+ *
+ * When scratch is supplied, its arrays are reused and the returned trainActions
+ * must be consumed before the next call with that same scratch object.
  */
 export function evaluateAiPlan(
   rules: AiRule[],
-  snapshot: AiEvaluationSnapshot
+  snapshot: AiEvaluationSnapshot,
+  scratch?: AiPlanScratch
 ): AiPlanResult {
-  const matched: AiAction[] = [];
+  const matched = scratch?.matchedActions ?? [];
+  matched.length = 0;
   for (const rule of rules) {
     if (!rule.enabled) continue;
     let conditionsMet = true;
@@ -1076,8 +1096,10 @@ export function evaluateAiPlan(
   let combatAction: AiAction | null = null;
   let buildAction: AiAction | null = null;
   let gatherAction: AiAction | null = null;
-  const trainActions: AiAction[] = [];
-  const seenTrainTargets = new Set<string>();
+  const trainActions = scratch?.trainActions ?? [];
+  trainActions.length = 0;
+  const seenTrainTargets = scratch?.seenTrainTargets ?? new Set<string>();
+  seenTrainTargets.clear();
 
   for (const act of matched) {
     switch (act.type) {
