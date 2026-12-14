@@ -95,3 +95,44 @@ test('animation movement threshold: squared-distance path preserves the strict 0
   const fastTinyDtResult = tinyDt > 0.0001 && isBeyondRadius2D(1, 0, 0, 0, tinyDt * 0.18);
   assert.equal(fastTinyDtResult, oldTinyDtResult);
 });
+
+
+import { isInsideRadius2D, isAtLeastRadius2D } from './unitMotion';
+
+test('strict squared-distance comparisons preserve strict boundaries', () => {
+  const cases = [
+    { distance: 7.499, radius: 7.5, inside: true, atLeast: false },
+    { distance: 7.5, radius: 7.5, inside: false, atLeast: true },
+    { distance: 7.501, radius: 7.5, inside: false, atLeast: true },
+    { distance: 1.7999, radius: 1.8, inside: true, atLeast: false },
+    { distance: 1.8, radius: 1.8, inside: false, atLeast: true },
+    { distance: 1.8001, radius: 1.8, inside: false, atLeast: true },
+  ];
+  for (const item of cases) {
+    assert.equal(
+      isInsideRadius2D(0, 0, item.distance, 0, item.radius),
+      Math.hypot(item.distance, 0) < item.radius,
+    );
+    assert.equal(isInsideRadius2D(0, 0, item.distance, 0, item.radius), item.inside);
+    assert.equal(
+      isAtLeastRadius2D(0, 0, item.distance, 0, item.radius),
+      Math.hypot(item.distance, 0) >= item.radius,
+    );
+    assert.equal(isAtLeastRadius2D(0, 0, item.distance, 0, item.radius), item.atLeast);
+  }
+});
+
+test('strict squared-distance comparisons preserve diagonal and non-finite semantics', () => {
+  assert.equal(isInsideRadius2D(0, 0, 1.08, 1.44, 1.8), true);
+  assert.equal(isInsideRadius2D(0, 0, 1.0801, 1.44, 1.8), false);
+  assert.equal(isAtLeastRadius2D(0, 0, 1.08, 1.44, 1.8), true);
+  assert.equal(isAtLeastRadius2D(0, 0, 1.0799, 1.44, 1.8), false);
+  assert.equal(isInsideRadius2D(Number.NaN, 0, 0, 0, 1), false);
+  assert.equal(isAtLeastRadius2D(Number.NaN, 0, 0, 0, 1), false);
+  assert.equal(isInsideRadius2D(0, 0, 0, 0, 0), false);
+  assert.equal(isAtLeastRadius2D(0, 0, 0, 0, 0), true);
+  assert.equal(isInsideRadius2D(0, 0, 0, 0, Number.NaN), false);
+  assert.equal(isAtLeastRadius2D(0, 0, 0, 0, Number.NaN), false);
+  assert.equal(isInsideRadius2D(0, 0, 0, 0, -1), false);
+  assert.equal(isAtLeastRadius2D(0, 0, 0, 0, -1), true);
+});
