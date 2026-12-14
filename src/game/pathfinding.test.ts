@@ -204,6 +204,31 @@ test('A* reuses the same min-heap instance and refreshes its score array after r
 });
 
 
+test('blocked endpoint ring lookup keeps deterministic nearest-cell ties across map edges', () => {
+  const dim = 31;
+  const grid = createGrid(dim, new Uint8Array(dim * dim));
+  const cases = [
+    { start: [-14, -14] as const, goal: [14, 14] as const, blocked: [0, 0] as const },
+    { start: [-12, 9] as const, goal: [13, -8] as const, blocked: [13, -8] as const },
+    { start: [0, 0] as const, goal: [-14, 14] as const, blocked: [-14, 14] as const },
+  ];
+
+  for (const item of cases) {
+    const [blockedX, blockedZ] = item.blocked;
+    const cell = worldToGrid(blockedX, blockedZ, grid.halfExtent, grid.cellSize, grid.dim);
+    grid.blocked[cell.gz * dim + cell.gx] = 1;
+    const routeA = findPath(item.start[0], item.start[1], item.goal[0], item.goal[1], grid, createPathfindingScratch(dim));
+    const routeB = findPath(item.start[0], item.start[1], item.goal[0], item.goal[1], grid, createPathfindingScratch(dim));
+    assert.deepEqual(routeA, routeB, 'blocked endpoint resolution must remain deterministic');
+    assert.ok(routeA.length > 0);
+    assert.ok(
+      isNavGridPointWalkable(grid, routeA[routeA.length - 1].x, routeA[routeA.length - 1].z),
+      'the resolved endpoint must remain walkable',
+    );
+    grid.blocked[cell.gz * dim + cell.gx] = 0;
+  }
+});
+
 test('findPath resolves blocked endpoints with stable cell indices and reusable scratch', () => {
   const dim = 15;
   const blocked = new Uint8Array(dim * dim);

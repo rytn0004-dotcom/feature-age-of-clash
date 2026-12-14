@@ -291,6 +291,36 @@ function worldToGridIndex(
 }
 
 /**
+ * The two endpoint searches use radii 10 and 14 in live movement. Precompute
+ * their ring offsets in the exact legacy (radius, dz, dx) order, including the
+ * original Math.hypot result, so blocked-endpoint resolution does not rebuild
+ * perimeter predicates or square roots for every A* request.
+ */
+interface WalkableSearchRingOffset {
+  dx: number;
+  dz: number;
+  distanceFromTarget: number;
+}
+
+const MAX_PRECOMPUTED_WALKABLE_SEARCH_RADIUS = 14;
+const WALKABLE_SEARCH_RING_OFFSETS: readonly WalkableSearchRingOffset[][] = (() => {
+  const rings: WalkableSearchRingOffset[][] = Array.from(
+    { length: MAX_PRECOMPUTED_WALKABLE_SEARCH_RADIUS + 1 },
+    () => [],
+  );
+  for (let radius = 1; radius <= MAX_PRECOMPUTED_WALKABLE_SEARCH_RADIUS; radius++) {
+    const ring = rings[radius];
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (Math.abs(dx) !== radius && Math.abs(dz) !== radius) continue;
+        ring.push({ dx, dz, distanceFromTarget: Math.hypot(dx, dz) });
+      }
+    }
+  }
+  return rings;
+})();
+
+/**
  * Resolves a blocked endpoint to the nearest walkable ring cell.
  * A linear cell index avoids creating temporary {gx, gz} objects for every route.
  */
@@ -310,14 +340,38 @@ function findNearestWalkableCell(
   let bestScore = Infinity;
 
   for (let r = 1; r <= maxRadius; r++) {
-    for (let dz = -r; dz <= r; dz++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
-        const nx = targetGx + dx;
-        const nz = targetGz + dz;
+    if (r <= MAX_PRECOMPUTED_WALKABLE_SEARCH_RADIUS) {
+      const ring = WALKABLE_SEARCH_RING_OFFSETS[r];
+      for (let offsetIndex = 0; offsetIndex < ring.length; offsetIndex++) {
+        const offset = ring[offsetIndex];
+        const nx = targetGx + offset.dx;
+        const nz = targetGz + offset.dz;
         if (nx < 0 || nx >= grid.dim || nz < 0 || nz >= grid.dim) continue;
         const candidateIndex = nz * grid.dim + nx;
-        if (grid.blocked[candidateIndex] === 0) {
+        if (grid.blocked[candidateIndex] !== 0) continue;
+
+        const distFromStart =
+          biasFromGx !== undefined && biasFromGz !== undefined
+            ? Math.hypot(nx - biasFromGx, nz - biasFromGz) * 0.25
+            : 0;
+        const score = offset.distanceFromTarget + distFromStart;
+        if (score < bestScore) {
+          bestScore = score;
+          bestIndex = candidateIndex;
+        }
+      }
+    } else {
+      // Preserve support for callers using custom search radii beyond the
+      // precomputed live-game range, with the original exact iteration order.
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const nx = targetGx + dx;
+          const nz = targetGz + dz;
+          if (nx < 0 || nx >= grid.dim || nz < 0 || nz >= grid.dim) continue;
+          const candidateIndex = nz * grid.dim + nx;
+          if (grid.blocked[candidateIndex] !== 0) continue;
+
           const distFromTarget = Math.hypot(dx, dz);
           const distFromStart =
             biasFromGx !== undefined && biasFromGz !== undefined
