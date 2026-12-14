@@ -773,6 +773,29 @@ export class RtsEngine {
   private aiCampPlacementReadyAt = new Map<string, number>();
   /** Per-faction economic planning buffers reused between sequential AI decisions. */
   private aiEconomicWorkerScratch: UnitEntity[] = [];
+  /** Reused gatherer/node pairs and cluster/profile buffers for AI camp payback planning. */
+  private aiAssignedGatherersScratch: Array<{ worker: UnitEntity; node: ResourceNode }> = [];
+  private aiAssignedGathererEntryPool: Array<{ worker: UnitEntity; node: ResourceNode }> = [];
+  private aiCampCandidateSeedByNodeScratch = new Map<string, { worker: UnitEntity; node: ResourceNode }>();
+  private aiCampCandidateSeedsScratch: Array<{ worker: UnitEntity; node: ResourceNode }> = [];
+  private aiCampProcessedClustersScratch = new Set<string>();
+  private aiCampClusterNodeIdsScratch: string[] = [];
+  private aiCampClusterNodeIdSetScratch = new Set<string>();
+  private aiCampClusterGatherersScratch: Array<{ worker: UnitEntity; node: ResourceNode }> = [];
+  private aiCampGathererProfilesScratch: Array<{
+    gatherPerSecond: number;
+    carryCapacity: number;
+    moveSpeed: number;
+    currentTravelDistance: number;
+    proposedTravelDistance: number;
+  }> = [];
+  private aiCampGathererProfilePool: Array<{
+    gatherPerSecond: number;
+    carryCapacity: number;
+    moveSpeed: number;
+    currentTravelDistance: number;
+    proposedTravelDistance: number;
+  }> = [];
   /** Reused nearest-two selection for resuming orphaned AI construction sites. */
   private aiConstructionResumeCandidatesScratch: UnitEntity[] = [];
   private aiConstructionResumeSelectionScratch = {
@@ -1997,6 +2020,16 @@ export class RtsEngine {
     this.aiWorkerRebalanceCursorByFaction.clear();
     this.aiNodeRelocationReadyAt.clear();
     this.aiCampPlacementReadyAt.clear();
+    this.aiAssignedGatherersScratch.length = 0;
+    this.aiAssignedGathererEntryPool.length = 0;
+    this.aiCampCandidateSeedByNodeScratch.clear();
+    this.aiCampCandidateSeedsScratch.length = 0;
+    this.aiCampProcessedClustersScratch.clear();
+    this.aiCampClusterNodeIdsScratch.length = 0;
+    this.aiCampClusterNodeIdSetScratch.clear();
+    this.aiCampClusterGatherersScratch.length = 0;
+    this.aiCampGathererProfilesScratch.length = 0;
+    this.aiCampGathererProfilePool.length = 0;
     this.aiPendingGarrisonReservationsScratch.clear();
     this.garrisonShelterCandidatesScratch.length = 0;
     this.garrisonShelterCandidatePool.length = 0;
@@ -17276,13 +17309,30 @@ export class RtsEngine {
             this.stats.gameDuration >= (this.aiCampPlacementReadyAt.get(aiId) || 0)
           ) {
             // Add camps only when a sustained gatherer cluster can repay its route savings.
-            const assignedGatherers = aiEconomicWorkers.flatMap((worker) => {
-              if (worker.state !== 'gathering' || !worker.targetResourceNodeId) return [];
+            // Reuse pair/profile records and all temporary collections; the former
+            // flatMap/filter/map/reduce pipeline allocated a fresh set for each AI turn.
+            const assignedGatherers = this.aiAssignedGatherersScratch;
+            assignedGatherers.length = 0;
+            let assignedGathererCount = 0;
+            for (const worker of aiEconomicWorkers) {
+              if (worker.state !== 'gathering' || !worker.targetResourceNodeId) continue;
               const node = resourceNodeById.get(worker.targetResourceNodeId);
-              if (!node || node.amount <= 0 || !['wood', 'gold', 'stone'].includes(node.resourceType)) return [];
-              return [{ worker, node }];
-            });
-            const processedClusters = new Set<string>();
+              if (!node || node.amount <= 0 ||
+                (node.resourceType !== 'wood' && node.resourceType !== 'gold' && node.resourceType !== 'stone')) continue;
+              let entry = this.aiAssignedGathererEntryPool[assignedGathererCount];
+              if (!entry) {
+                entry = { worker, node };
+                this.aiAssignedGathererEntryPool[assignedGathererCount] = entry;
+              } else {
+                entry.worker = worker;
+                entry.node = node;
+              }
+              assignedGatherers.push(entry);
+              assignedGathererCount++;
+            }
+
+            const processedClusters = this.aiCampProcessedClustersScratch;
+            processedClusters.clear();
             let bestCamp: {
               buildingType: 'lumber_camp' | 'mining_camp';
               centerX: number;
@@ -17291,30 +17341,56 @@ export class RtsEngine {
               score: number;
             } | null = null;
 
-            const candidateSeeds = [...new Map(assignedGatherers.map((entry) => [entry.node.id, entry])).values()]
-              .sort((a, b) =>
-                (nodeWorkerCounts.get(b.node.id) || 0) - (nodeWorkerCounts.get(a.node.id) || 0) ||
-                b.node.amount - a.node.amount ||
-                a.node.id.localeCompare(b.node.id)
-              )
-              .slice(0, 8);
+            // Keep Map insertion/overwrite behavior, sort order and top-eight cap identical.
+            const seedByNodeId = this.aiCampCandidateSeedByNodeScratch;
+            seedByNodeId.clear();
+            for (const entry of assignedGatherers) seedByNodeId.set(entry.node.id, entry);
+            const candidateSeeds = this.aiCampCandidateSeedsScratch;
+            candidateSeeds.length = 0;
+            for (const entry of seedByNodeId.values()) candidateSeeds.push(entry);
+            candidateSeeds.sort((a, b) =>
+              (nodeWorkerCounts.get(b.node.id) || 0) - (nodeWorkerCounts.get(a.node.id) || 0) ||
+              b.node.amount - a.node.amount ||
+              a.node.id.localeCompare(b.node.id)
+            );
+            if (candidateSeeds.length > 8) candidateSeeds.length = 8;
+
+            const cluster = this.aiCampClusterGatherersScratch;
+            const nodeIds = this.aiCampClusterNodeIdsScratch;
+            const nodeIdSet = this.aiCampClusterNodeIdSetScratch;
+            const profiles = this.aiCampGathererProfilesScratch;
+            const profilePool = this.aiCampGathererProfilePool;
             for (const seed of candidateSeeds) {
-              const cluster = assignedGatherers.filter((entry) =>
-                entry.node.resourceType === seed.node.resourceType &&
-                isWithinRadius2D(seed.node.x, seed.node.z, entry.node.x, entry.node.z, 13)
-              );
+              cluster.length = 0;
+              nodeIds.length = 0;
+              nodeIdSet.clear();
+              let sumX = 0;
+              let sumZ = 0;
+              for (const entry of assignedGatherers) {
+                if (
+                  entry.node.resourceType !== seed.node.resourceType ||
+                  !isWithinRadius2D(seed.node.x, seed.node.z, entry.node.x, entry.node.z, 13)
+                ) continue;
+                cluster.push(entry);
+                sumX += entry.node.x;
+                sumZ += entry.node.z;
+                if (!nodeIdSet.has(entry.node.id)) {
+                  nodeIdSet.add(entry.node.id);
+                  nodeIds.push(entry.node.id);
+                }
+              }
               if (cluster.length < 3) continue;
-              const nodeIds = [...new Set(cluster.map((entry) => entry.node.id))].sort();
+              nodeIds.sort();
               const clusterKey = nodeIds.join('|');
               if (processedClusters.has(clusterKey)) continue;
               processedClusters.add(clusterKey);
 
-              const totalNodeAmount = nodeIds.reduce(
-                (total, nodeId) => total + Math.max(0, resourceNodeById.get(nodeId)?.amount || 0),
-                0
-              );
-              const centerX = cluster.reduce((total, entry) => total + entry.node.x, 0) / cluster.length;
-              const centerZ = cluster.reduce((total, entry) => total + entry.node.z, 0) / cluster.length;
+              let totalNodeAmount = 0;
+              for (const nodeId of nodeIds) {
+                totalNodeAmount += Math.max(0, resourceNodeById.get(nodeId)?.amount || 0);
+              }
+              const centerX = sumX / cluster.length;
+              const centerZ = sumZ / cluster.length;
               const buildingType = seed.node.resourceType === 'wood' ? 'lumber_camp' : 'mining_camp';
               const hasNearbyCamp = aiBuildings.some((building) =>
                 building.buildingType === buildingType &&
@@ -17326,28 +17402,41 @@ export class RtsEngine {
               const spot = this.findSafeAiBuildSpot(centerX, centerZ, buildingType, angle, 5, 11);
               if (!spot) continue;
 
-              const profiles = cluster.flatMap(({ worker, node }) => {
+              profiles.length = 0;
+              let profileCount = 0;
+              for (const { worker, node } of cluster) {
                 const currentTravelDistance = this.estimateResourceDeliveryTravelDistance(aiId, worker, node);
-                if (currentTravelDistance === null) return [];
-                return [{
-                  gatherPerSecond: (worker.unitDef.stats.gatherSpeed || 2) *
-                    getEffectiveGatherMultiplier(
-                      node,
+                if (currentTravelDistance === null) continue;
+                let profile = profilePool[profileCount];
+                if (!profile) {
+                  profile = {
+                    gatherPerSecond: 0,
+                    carryCapacity: 0,
+                    moveSpeed: 0,
+                    currentTravelDistance: 0,
+                    proposedTravelDistance: 0,
+                  };
+                  profilePool[profileCount] = profile;
+                }
+                profile.gatherPerSecond = (worker.unitDef.stats.gatherSpeed || 2) *
+                  getEffectiveGatherMultiplier(
+                    node,
+                    aiGatherTechs,
+                    aiHasStarOath,
+                    getCachedResourceGatherTechMultiplier(
+                      this.resourceGatherTechMultiplierCache,
+                      aiId,
                       aiGatherTechs,
-                      aiHasStarOath,
-                      getCachedResourceGatherTechMultiplier(
-                        this.resourceGatherTechMultiplierCache,
-                        aiId,
-                        aiGatherTechs,
-                        node.resourceType,
-                      ),
+                      node.resourceType,
                     ),
-                  carryCapacity: worker.unitDef.stats.carryCapacity,
-                  moveSpeed: worker.unitDef.stats.speed,
-                  currentTravelDistance,
-                  proposedTravelDistance: Math.max(2, getDistance(node.x, node.z, spot.x, spot.z) - 4.5),
-                }];
-              });
+                  );
+                profile.carryCapacity = worker.unitDef.stats.carryCapacity;
+                profile.moveSpeed = worker.unitDef.stats.speed;
+                profile.currentTravelDistance = currentTravelDistance;
+                profile.proposedTravelDistance = Math.max(2, getDistance(node.x, node.z, spot.x, spot.z) - 4.5);
+                profiles.push(profile);
+                profileCount++;
+              }
               const payback = estimateAiResourceCampPaybackSeconds({
                 resourceType: seed.node.resourceType,
                 totalNodeAmount,
@@ -17358,10 +17447,11 @@ export class RtsEngine {
                 maximumPaybackSeconds: 180,
               });
               if (payback === null) continue;
-              const score = profiles.reduce(
-                (total, profile) => total + profile.currentTravelDistance - profile.proposedTravelDistance,
-                0
-              ) - payback * 0.2;
+              let savedTravelDistance = 0;
+              for (const profile of profiles) {
+                savedTravelDistance += profile.currentTravelDistance - profile.proposedTravelDistance;
+              }
+              const score = savedTravelDistance - payback * 0.2;
               if (!bestCamp || score > bestCamp.score) bestCamp = { buildingType, centerX, centerZ, angle, score };
             }
 

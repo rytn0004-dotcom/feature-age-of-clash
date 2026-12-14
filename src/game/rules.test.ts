@@ -1227,6 +1227,27 @@ test('ai-planner & economy: evaluateAiPlan prevents rule starvation and computeA
   assert.equal(plan.combatAction?.type, 'cluster_attack');
   assert.equal(plan.buildAction?.type, 'advance_age');
   assert.equal(plan.gatherAction?.targetId, 'military_eco');
+  const tiedPlan = evaluateAiPlan([
+    {
+      id: 'tie-first',
+      name: 'First tied attack',
+      enabled: true,
+      conditions: [],
+      action: { type: 'cluster_attack', priority: 50 },
+    },
+    {
+      id: 'tie-second',
+      name: 'Second tied attack',
+      enabled: true,
+      conditions: [],
+      action: { type: 'attack_player', priority: 50 },
+    },
+  ], {
+    food: 0, wood: 0, gold: 0, stone: 0, armyCount: 0,
+    workerCount: 0, underAttack: 0, enemyProximity: 0, gameTime: 0, age: 1,
+  });
+  assert.equal(tiedPlan.primaryAction?.type, 'cluster_attack',
+    'equal priority rules must retain their original declaration order');
   assert.deepEqual(
     plan.trainActions.map((t) => t.targetId),
     ['villager', 'swordsman']

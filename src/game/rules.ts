@@ -1058,11 +1058,20 @@ export function evaluateAiPlan(
   rules: AiRule[],
   snapshot: AiEvaluationSnapshot
 ): AiPlanResult {
-  const matched = rules
-    .filter((r) => r.enabled)
-    .filter((r) => r.conditions.every((cond) => evaluateCondition(cond, snapshot)))
-    .map((r) => r.action)
-    .sort((a, b) => b.priority - a.priority);
+  const matched: AiAction[] = [];
+  for (const rule of rules) {
+    if (!rule.enabled) continue;
+    let conditionsMet = true;
+    for (const condition of rule.conditions) {
+      if (!evaluateCondition(condition, snapshot)) {
+        conditionsMet = false;
+        break;
+      }
+    }
+    if (conditionsMet) matched.push(rule.action);
+  }
+  // Preserve the original stable priority ordering; matched actions retain rule order on ties.
+  matched.sort((a, b) => b.priority - a.priority);
 
   let combatAction: AiAction | null = null;
   let buildAction: AiAction | null = null;
