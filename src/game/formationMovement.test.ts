@@ -373,6 +373,17 @@ test('combat tactics: target motion refreshes slots only after the hysteresis th
   );
 });
 
+test('combat tactics: squared slot-refresh threshold preserves exact and diagonal boundaries', () => {
+  const anchor = { x: 0, z: 0 };
+  assert.equal(shouldRefreshFormationTacticalSlot('target-a', anchor, 'target-a', 3.2499, 0), false);
+  assert.equal(shouldRefreshFormationTacticalSlot('target-a', anchor, 'target-a', 3.25, 0), true);
+  assert.equal(shouldRefreshFormationTacticalSlot('target-a', anchor, 'target-a', 3.2501, 0), true);
+
+  // The square-root fallback keeps JavaScript Math.hypot's exact floating result.
+  assert.equal(shouldRefreshFormationTacticalSlot('target-a', anchor, 'target-a', 1.95, 2.6, 3.25), false);
+  assert.equal(shouldRefreshFormationTacticalSlot('target-a', anchor, 'target-a', 1.9501, 2.6, 3.25), true);
+});
+
 test('combat tactics: workers and non-member units never receive tactical combat slots', () => {
   const members = [{ id: 'worker-01', category: 'worker' as const }];
   assert.equal(

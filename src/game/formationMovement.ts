@@ -1,4 +1,5 @@
 import type { UnitCategory } from '../types/game';
+import { isAtLeastRadius2D } from './unitMotion';
 
 export interface FormationMovementMember {
   id: string;
@@ -623,7 +624,7 @@ export function shouldRefreshFormationTacticalSlot(
   ) {
     return true;
   }
-  return Math.hypot(nextTargetX - currentAnchor.x, nextTargetZ - currentAnchor.z) >= refreshDistance;
+  return isAtLeastRadius2D(currentAnchor.x, currentAnchor.z, nextTargetX, nextTargetZ, refreshDistance);
 }
 
 
