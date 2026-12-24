@@ -71,30 +71,52 @@ export interface DirectionalAttackInput {
 
 const FRONT_RESULT: DirectionalAttackResult = { zone: 'front', multiplier: 1 };
 
+function writeDirectionalAttackResult(
+  output: DirectionalAttackResult | undefined,
+  zone: DirectionalAttackZone,
+  multiplier: number,
+): DirectionalAttackResult {
+  if (!output) {
+    return zone === 'front' && multiplier === 1
+      ? FRONT_RESULT
+      : { zone, multiplier };
+  }
+  output.zone = zone;
+  output.multiplier = multiplier;
+  return output;
+}
+
 /**
- * Rewards coordinated melee pressure from the side and rear without changing
- * frontal balance. Cavalry gets a larger payoff so a screen-and-flank plan
- * becomes a meaningful counter to ranged and siege lines.
+ * Allocation-free directional attack calculation for combat hot paths.
+ * Supplying an output record reuses it for front, flank and rear results.
  */
-export function getDirectionalAttackModifier(
-  input: DirectionalAttackInput,
+export function getDirectionalAttackModifierValues(
+  attackerX: number,
+  attackerZ: number,
+  defenderX: number,
+  defenderZ: number,
+  defenderFacingX: number,
+  defenderFacingZ: number,
+  attackerCategory: UnitCategory,
+  defenderCategory: UnitCategory,
+  output?: DirectionalAttackResult,
 ): DirectionalAttackResult {
   if (
-    !Number.isFinite(input.attackerX) ||
-    !Number.isFinite(input.attackerZ) ||
-    !Number.isFinite(input.defenderX) ||
-    !Number.isFinite(input.defenderZ) ||
-    !Number.isFinite(input.defenderFacingX) ||
-    !Number.isFinite(input.defenderFacingZ)
-  ) return FRONT_RESULT;
-  if (input.attackerCategory !== 'melee' && input.attackerCategory !== 'cavalry') {
-    return FRONT_RESULT;
+    !Number.isFinite(attackerX) ||
+    !Number.isFinite(attackerZ) ||
+    !Number.isFinite(defenderX) ||
+    !Number.isFinite(defenderZ) ||
+    !Number.isFinite(defenderFacingX) ||
+    !Number.isFinite(defenderFacingZ)
+  ) return writeDirectionalAttackResult(output, 'front', 1);
+  if (attackerCategory !== 'melee' && attackerCategory !== 'cavalry') {
+    return writeDirectionalAttackResult(output, 'front', 1);
   }
 
-  const dx = input.attackerX - input.defenderX;
-  const dz = input.attackerZ - input.defenderZ;
-  const facingX = input.defenderFacingX;
-  const facingZ = input.defenderFacingZ;
+  const dx = attackerX - defenderX;
+  const dz = attackerZ - defenderZ;
+  const facingX = defenderFacingX;
+  const facingZ = defenderFacingZ;
   const distanceSquared = dx * dx + dz * dz;
   const facingLengthSquared = facingX * facingX + facingZ * facingZ;
 
@@ -130,7 +152,7 @@ export function getDirectionalAttackModifier(
       const comparisonSlack = comparisonScale * Number.EPSILON * 8;
 
       if (dot >= 0) {
-        if (dotSquared > frontLimitSquared + comparisonSlack) return FRONT_RESULT;
+        if (dotSquared > frontLimitSquared + comparisonSlack) return writeDirectionalAttackResult(output, 'front', 1);
         if (dotSquared < frontLimitSquared - comparisonSlack) {
           classificationResolved = true;
         }
@@ -148,12 +170,12 @@ export function getDirectionalAttackModifier(
   if (!classificationResolved) {
     const distance = Math.hypot(dx, dz);
     const facingLength = Math.hypot(facingX, facingZ);
-    if (distance < 0.001 || facingLength < 0.001) return FRONT_RESULT;
+    if (distance < 0.001 || facingLength < 0.001) return writeDirectionalAttackResult(output, 'front', 1);
 
     const facingDot =
       (dx / distance) * (facingX / facingLength) +
       (dz / distance) * (facingZ / facingLength);
-    if (facingDot >= 0.35) return FRONT_RESULT;
+    if (facingDot >= 0.35) return writeDirectionalAttackResult(output, 'front', 1);
     isRearAttack = facingDot <= -0.45;
   }
 
@@ -162,14 +184,31 @@ export function getDirectionalAttackModifier(
     input.defenderCategory === 'ranged' || input.defenderCategory === 'siege';
 
   if (isRearAttack) {
-    return {
-      zone: 'rear',
-      multiplier: (isCavalry ? 1.32 : 1.24) + (vulnerableBackline ? 0.04 : 0),
-    };
+    return writeDirectionalAttackResult(
+      output,
+      'rear',
+      (isCavalry ? 1.32 : 1.24) + (vulnerableBackline ? 0.04 : 0),
+    );
   }
 
-  return {
-    zone: 'flank',
-    multiplier: isCavalry ? 1.18 : 1.12,
-  };
+  return writeDirectionalAttackResult(output, 'flank', isCavalry ? 1.18 : 1.12);
+}
+
+/**
+ * Object-shaped compatibility wrapper for tools/tests and non-hot callers.
+ * The engine uses getDirectionalAttackModifierValues with a reusable output.
+ */
+export function getDirectionalAttackModifier(
+  input: DirectionalAttackInput,
+): DirectionalAttackResult {
+  return getDirectionalAttackModifierValues(
+    input.attackerX,
+    input.attackerZ,
+    input.defenderX,
+    input.defenderZ,
+    input.defenderFacingX,
+    input.defenderFacingZ,
+    input.attackerCategory,
+    input.defenderCategory,
+  );
 }

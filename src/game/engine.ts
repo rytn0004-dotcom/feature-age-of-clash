@@ -228,8 +228,9 @@ import { getStableAiObjectiveOffset, isSameAiObjectiveOrder } from './aiObjectiv
 import { findNearestAiGoldResourceNode, findNearestAiHomeShrine } from './aiObjectiveSelection';
 import { getMongolKitingRetreatGoal } from './mongolCombatTactics';
 import {
-  getDirectionalAttackModifier,
+  getDirectionalAttackModifierValues,
   writeMeleeCombatApproachPoint,
+  type DirectionalAttackResult,
 } from './combatTactics';
 import {
   applyMoraleImpactValues,
@@ -918,6 +919,8 @@ export class RtsEngine {
   private mangudaiTargetQueryScratch: UnitEntity[] = [];
   /** Reused close-combat destination; avoids allocating an approach point per chase tick. */
   private meleeCombatApproachPointScratch = { x: 0, z: 0 };
+  /** Shared result for synchronous melee directional-hit classification. */
+  private directionalAttackResultScratch: DirectionalAttackResult = { zone: 'front', multiplier: 1 };
   /** Rebuilt once per simulation step; avoids one full unit scan per active builder. */
   private activeConstructionWorkerCountByBuilding = new Map<string, number>();
   /** Per-worker route failure cooldowns, scoped to one construction target. */
@@ -10643,34 +10646,37 @@ export class RtsEngine {
     defender: UnitEntity,
     attackerX = attacker.x,
     attackerZ = attacker.z,
-  ) {
-    const velocityLength = Math.hypot(defender.velocity.x, defender.velocity.z);
+  ): DirectionalAttackResult {
+    const velocityX = defender.velocity.x;
+    const velocityZ = defender.velocity.z;
     let facingX = 0;
     let facingZ = 0;
 
-    // A moving unit faces its travel vector; a stationary unit uses its combat-facing yaw.
-    if (velocityLength > 0.18) {
-      facingX = defender.velocity.x / velocityLength;
-      facingZ = defender.velocity.z / velocityLength;
+    // Most hit targets are stationary. Use an exact squared-radius fast path so
+    // only moving defenders pay for vector normalization and its square root.
+    if (isBeyondRadius2D(velocityX, velocityZ, 0, 0, 0.18)) {
+      const velocityLength = Math.sqrt(velocityX * velocityX + velocityZ * velocityZ);
+      facingX = velocityX / velocityLength;
+      facingZ = velocityZ / velocityLength;
     } else {
       const yaw = (defender as any)._desiredYaw;
-      if (!Number.isFinite(yaw)) {
-        return { zone: 'front' as const, multiplier: 1 };
+      if (Number.isFinite(yaw)) {
+        facingX = Math.sin(yaw);
+        facingZ = Math.cos(yaw);
       }
-      facingX = Math.sin(yaw);
-      facingZ = Math.cos(yaw);
     }
 
-    return getDirectionalAttackModifier({
+    return getDirectionalAttackModifierValues(
       attackerX,
       attackerZ,
-      defenderX: defender.x,
-      defenderZ: defender.z,
-      defenderFacingX: facingX,
-      defenderFacingZ: facingZ,
-      attackerCategory: attacker.unitDef.category,
-      defenderCategory: defender.unitDef.category,
-    });
+      defender.x,
+      defender.z,
+      facingX,
+      facingZ,
+      attacker.unitDef.category,
+      defender.unitDef.category,
+      this.directionalAttackResultScratch,
+    );
   }
 
   /**

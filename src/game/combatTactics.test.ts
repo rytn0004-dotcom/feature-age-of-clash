@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getDirectionalAttackModifier,
+  getDirectionalAttackModifierValues,
   writeMeleeCombatApproachPoint,
 } from './combatTactics';
 
@@ -194,6 +195,34 @@ function getLegacyDirectionalAttackModifier(input: Parameters<typeof getDirectio
     ? { zone: 'rear' as const, multiplier: (cavalry ? 1.32 : 1.24) + (vulnerable ? 0.04 : 0) }
     : { zone: 'flank' as const, multiplier: cavalry ? 1.18 : 1.12 };
 }
+
+test('directional attack scalar path reuses the output record and matches the compatibility wrapper', () => {
+  const output = { zone: 'front' as const, multiplier: 1 };
+  const cases = [
+    base,
+    { ...base, attackerX: 2, attackerZ: 0 },
+    { ...base, attackerZ: -2, attackerCategory: 'cavalry' as const, defenderCategory: 'siege' as const },
+    { ...base, defenderFacingX: Number.NaN },
+    { ...base, attackerCategory: 'ranged' as const },
+    { ...base, attackerX: 1e200, defenderX: -1e200 },
+  ];
+  for (const input of cases) {
+    const expected = getDirectionalAttackModifier(input);
+    const actual = getDirectionalAttackModifierValues(
+      input.attackerX,
+      input.attackerZ,
+      input.defenderX,
+      input.defenderZ,
+      input.defenderFacingX,
+      input.defenderFacingZ,
+      input.attackerCategory,
+      input.defenderCategory,
+      output,
+    );
+    assert.equal(actual, output, 'the caller-provided output object must be reused');
+    assert.deepEqual(actual, expected);
+  }
+});
 
 test('squared directional attack classification matches the previous normalized-dot behavior', () => {
   let randomState = 0x4a6f7921;
