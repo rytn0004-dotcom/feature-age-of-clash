@@ -119,31 +119,59 @@ export function selectNearestMoraleRoutThreat<T extends MoraleRoutThreatCandidat
   return nearest;
 }
 
-/** Converts damage, attack angle and nearby losses into a bounded morale shock. */
-export function applyMoraleImpact(input: MoraleImpactInput): number {
-  const current = clampMorale(input.morale);
-  const damage = Number.isFinite(input.damage) ? Math.max(0, input.damage) : 0;
-  const maxHp = Number.isFinite(input.maxHp) && input.maxHp > 0 ? input.maxHp : 1;
-  const resistance = Number.isFinite(input.moraleShockResistance)
-    ? Math.max(0, Math.min(0.5, input.moraleShockResistance as number))
+/**
+ * Allocation-free morale calculation for hot combat call sites. The legacy
+ * object-shaped wrapper below remains available to tests and non-hot callers.
+ */
+export function applyMoraleImpactValues(
+  morale: number,
+  damage: number,
+  maxHp: number,
+  attackerCategory?: UnitCategory,
+  direction: MoraleAttackDirection = null,
+  nearbyAllyCasualty = false,
+  wasKilled = false,
+  moraleShockResistance?: number,
+  leaderCasualty = false,
+): number {
+  const current = clampMorale(morale);
+  const safeDamage = Number.isFinite(damage) ? Math.max(0, damage) : 0;
+  const safeMaxHp = Number.isFinite(maxHp) && maxHp > 0 ? maxHp : 1;
+  const resistance = Number.isFinite(moraleShockResistance)
+    ? Math.max(0, Math.min(0.5, moraleShockResistance as number))
     : 0;
-  if (input.nearbyAllyCasualty) {
-    const casualtyShock = 7.5 + (input.wasKilled ? 2.5 : 0) + (input.leaderCasualty ? 5 : 0);
+  if (nearbyAllyCasualty) {
+    const casualtyShock = 7.5 + (wasKilled ? 2.5 : 0) + (leaderCasualty ? 5 : 0);
     return clampMorale(current - casualtyShock * (1 - resistance));
   }
 
-  if (damage <= 0) return current;
-  let loss = Math.max(1.5, (damage / maxHp) * 32);
+  if (safeDamage <= 0) return current;
+  let loss = Math.max(1.5, (safeDamage / safeMaxHp) * 32);
 
-  if (input.attackerCategory === 'ranged') loss += 2.8;
-  else if (input.attackerCategory === 'siege') loss += 9;
-  else if (input.attackerCategory === 'special') loss += 3.5;
+  if (attackerCategory === 'ranged') loss += 2.8;
+  else if (attackerCategory === 'siege') loss += 9;
+  else if (attackerCategory === 'special') loss += 3.5;
 
-  if (input.direction === 'flank') loss += 5;
-  else if (input.direction === 'rear') loss += 9;
-  if (input.wasKilled) loss += 8;
+  if (direction === 'flank') loss += 5;
+  else if (direction === 'rear') loss += 9;
+  if (wasKilled) loss += 8;
 
   return clampMorale(current - loss * (1 - resistance));
+}
+
+/** Converts damage, attack angle and nearby losses into a bounded morale shock. */
+export function applyMoraleImpact(input: MoraleImpactInput): number {
+  return applyMoraleImpactValues(
+    input.morale,
+    input.damage,
+    input.maxHp,
+    input.attackerCategory,
+    input.direction,
+    !!input.nearbyAllyCasualty,
+    !!input.wasKilled,
+    input.moraleShockResistance,
+    !!input.leaderCasualty,
+  );
 }
 
 /**
@@ -180,15 +208,30 @@ export function getMoraleCombatModifiers(morale: number): MoraleCombatModifiers 
   }
 }
 
+/** Allocation-free rout gate for per-hit combat paths. */
+export function shouldUnitRoutValues(
+  morale: number,
+  isHumanControlled: boolean,
+  isWorker: boolean,
+  alreadyRouted: boolean,
+  cooldownReady: boolean,
+): boolean {
+  return Number.isFinite(morale) &&
+    morale <= 12 &&
+    !isHumanControlled &&
+    !isWorker &&
+    !alreadyRouted &&
+    cooldownReady;
+}
+
 /** Human-issued orders retain control; only AI combat troops can be forced to rout. */
 export function shouldUnitRout(input: MoraleRoutEligibility): boolean {
-  return (
-    Number.isFinite(input.morale) &&
-    input.morale <= 12 &&
-    !input.isHumanControlled &&
-    !input.isWorker &&
-    !input.alreadyRouted &&
-    input.cooldownReady
+  return shouldUnitRoutValues(
+    input.morale,
+    input.isHumanControlled,
+    input.isWorker,
+    input.alreadyRouted,
+    input.cooldownReady,
   );
 }
 

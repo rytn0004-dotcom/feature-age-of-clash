@@ -232,12 +232,12 @@ import {
   writeMeleeCombatApproachPoint,
 } from './combatTactics';
 import {
-  applyMoraleImpact,
+  applyMoraleImpactValues,
   getMoraleCombatModifiers,
   getMoraleRoutGoal,
   selectNearestMoraleRoutThreat,
   shouldRecoverUnitMorale,
-  shouldUnitRout,
+  shouldUnitRoutValues,
 } from './combatMorale';
 import { applySuppressionImpact, decaySuppression, getSuppressionCombatModifiers, getSuppressionImpact } from './combatSuppression';
 import {
@@ -10865,22 +10865,25 @@ export class RtsEngine {
       if (dx * dx + dz * dz > shockRadiusSquared) continue;
 
       const leadership = this.getNearbyLeadershipAura(ally);
-      ally.morale = applyMoraleImpact({
-        morale: ally.morale ?? 100,
-        damage: 0,
-        maxHp: ally.maxHp,
-        nearbyAllyCasualty: true,
-        leaderCasualty: isCommanderCasualty,
-        moraleShockResistance: leadership?.unitDef.leadershipAura?.moraleShockResistance ?? 0,
-      });
+      ally.morale = applyMoraleImpactValues(
+        ally.morale ?? 100,
+        0,
+        ally.maxHp,
+        undefined,
+        null,
+        true,
+        false,
+        leadership?.unitDef.leadershipAura?.moraleShockResistance ?? 0,
+        isCommanderCasualty,
+      );
       ally.moraleLastHitAt = this.simTime;
-      if (shouldUnitRout({
-        morale: ally.morale,
-        isHumanControlled: this.isHumanControlled(ally.faction),
-        isWorker: false,
-        alreadyRouted: !!ally.moraleRoutGoal,
-        cooldownReady: (ally.moraleRoutCooldownUntil ?? 0) <= this.simTime,
-      })) {
+      if (shouldUnitRoutValues(
+        ally.morale,
+        this.isHumanControlled(ally.faction),
+        false,
+        !!ally.moraleRoutGoal,
+        (ally.moraleRoutCooldownUntil ?? 0) <= this.simTime,
+      )) {
         this.startUnitMoraleRout(ally);
       }
     }
@@ -10894,15 +10897,16 @@ export class RtsEngine {
   ): void {
     if (target.unitDef.category === 'worker') return;
     const leadership = this.getNearbyLeadershipAura(target);
-    target.morale = applyMoraleImpact({
-      morale: target.morale ?? 100,
+    target.morale = applyMoraleImpactValues(
+      target.morale ?? 100,
       damage,
-      maxHp: target.maxHp,
-      attackerCategory: attacker?.unitDef.category,
+      target.maxHp,
+      attacker?.unitDef.category,
       direction,
-      wasKilled: target.hp <= 0,
-      moraleShockResistance: leadership?.unitDef.leadershipAura?.moraleShockResistance ?? 0,
-    });
+      false,
+      target.hp <= 0,
+      leadership?.unitDef.leadershipAura?.moraleShockResistance ?? 0,
+    );
     target.moraleLastHitAt = this.simTime;
 
     if (target.hp <= 0) {
@@ -10910,13 +10914,13 @@ export class RtsEngine {
       return;
     }
 
-    if (shouldUnitRout({
-      morale: target.morale,
-      isHumanControlled: this.isHumanControlled(target.faction),
-      isWorker: false,
-      alreadyRouted: !!target.moraleRoutGoal,
-      cooldownReady: (target.moraleRoutCooldownUntil ?? 0) <= this.simTime,
-    })) {
+    if (shouldUnitRoutValues(
+      target.morale,
+      this.isHumanControlled(target.faction),
+      false,
+      !!target.moraleRoutGoal,
+      (target.moraleRoutCooldownUntil ?? 0) <= this.simTime,
+    )) {
       this.startUnitMoraleRout(target, attacker);
     }
   }

@@ -225,3 +225,57 @@ test('morale rout threat selection rejects boundary, invalid and unbounded query
   assert.equal(selectNearestMoraleRoutThreat(candidates, 'self', Number.NaN, 0, 24, () => true), null);
   assert.equal(selectNearestMoraleRoutThreat(candidates, 'self', 0, 0, Infinity, () => true), null);
 });
+
+
+test('allocation-free morale values match the object-shaped wrapper for combat and casualty cases', async () => {
+  const { applyMoraleImpactValues } = await import('./combatMorale');
+  const cases = [
+    { morale: 100, damage: 6, maxHp: 100, attackerCategory: 'ranged' as const },
+    { morale: 83.5, damage: 18, maxHp: 120, direction: 'flank' as const },
+    { morale: 67, damage: 24, maxHp: 100, attackerCategory: 'siege' as const, direction: 'rear' as const, wasKilled: true, moraleShockResistance: 0.25 },
+    { morale: 80, damage: 0, maxHp: 100, nearbyAllyCasualty: true },
+    { morale: 80, damage: 0, maxHp: 100, nearbyAllyCasualty: true, leaderCasualty: true, moraleShockResistance: 0.4 },
+    { morale: Number.NaN, damage: Number.POSITIVE_INFINITY, maxHp: 0, attackerCategory: 'special' as const, wasKilled: true, moraleShockResistance: Number.NaN },
+  ];
+  for (const input of cases) {
+    const expected = applyMoraleImpact(input);
+    const actual = applyMoraleImpactValues(
+      input.morale,
+      input.damage,
+      input.maxHp,
+      input.attackerCategory,
+      input.direction,
+      input.nearbyAllyCasualty,
+      input.wasKilled,
+      input.moraleShockResistance,
+      input.leaderCasualty,
+    );
+    assert.equal(actual, expected);
+  }
+});
+
+test('allocation-free rout gate exactly matches the object-shaped wrapper', async () => {
+  const { shouldUnitRoutValues } = await import('./combatMorale');
+  const cases = [
+    { morale: 10, isHumanControlled: false, isWorker: false, alreadyRouted: false, cooldownReady: true },
+    { morale: 12, isHumanControlled: false, isWorker: false, alreadyRouted: false, cooldownReady: true },
+    { morale: 12.001, isHumanControlled: false, isWorker: false, alreadyRouted: false, cooldownReady: true },
+    { morale: 4, isHumanControlled: true, isWorker: false, alreadyRouted: false, cooldownReady: true },
+    { morale: 4, isHumanControlled: false, isWorker: true, alreadyRouted: false, cooldownReady: true },
+    { morale: 4, isHumanControlled: false, isWorker: false, alreadyRouted: true, cooldownReady: true },
+    { morale: 4, isHumanControlled: false, isWorker: false, alreadyRouted: false, cooldownReady: false },
+    { morale: Number.NaN, isHumanControlled: false, isWorker: false, alreadyRouted: false, cooldownReady: true },
+  ];
+  for (const input of cases) {
+    assert.equal(
+      shouldUnitRoutValues(
+        input.morale,
+        input.isHumanControlled,
+        input.isWorker,
+        input.alreadyRouted,
+        input.cooldownReady,
+      ),
+      shouldUnitRout(input),
+    );
+  }
+});
