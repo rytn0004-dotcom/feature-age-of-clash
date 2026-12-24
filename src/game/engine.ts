@@ -10655,7 +10655,7 @@ export class RtsEngine {
     // Most hit targets are stationary. Use an exact squared-radius fast path so
     // only moving defenders pay for vector normalization and its square root.
     if (isBeyondRadius2D(velocityX, velocityZ, 0, 0, 0.18)) {
-      const velocityLength = Math.sqrt(velocityX * velocityX + velocityZ * velocityZ);
+      const velocityLength = Math.hypot(velocityX, velocityZ);
       facingX = velocityX / velocityLength;
       facingZ = velocityZ / velocityLength;
     } else {
