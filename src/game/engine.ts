@@ -10969,6 +10969,20 @@ export class RtsEngine {
     (unit as any)._attackSwingDuration = undefined;
   }
 
+  /**
+   * Writes a non-melee attack destination into the shared movement scratch.
+   * moveUnitAlongPath consumes numeric coordinates synchronously and never
+   * retains this point object, so ranged/siege pursuit needs no per-step object.
+   */
+  private writeCombatTargetPositionScratch(
+    target: Pick<UnitEntity | BuildingEntity, 'x' | 'z'>,
+  ): { x: number; z: number } {
+    const point = this.meleeCombatApproachPointScratch;
+    point.x = target.x;
+    point.z = target.z;
+    return point;
+  }
+
   private stepUnitAttacking(unit: UnitEntity, dt: number) {
     if (!unit.targetEntityId) {
       this.cancelUnitAttackWindup(unit);
@@ -11171,7 +11185,7 @@ export class RtsEngine {
                   targetRadius,
                   attackRange: range,
                 })
-              : { x: target.x, z: target.z };
+              : this.writeCombatTargetPositionScratch(target);
           this.moveUnitAlongPath(unit, recoveryGoal.x, recoveryGoal.z, dt);
           unit.currentActionText = recoveryMode === 'pursue'
             ? '⚔️ 攻擊後搖 · 移動追擊'
@@ -11266,7 +11280,7 @@ export class RtsEngine {
                 targetRadius,
                 attackRange: range,
               })
-            : { x: target.x, z: target.z };
+            : this.writeCombatTargetPositionScratch(target);
         this.moveUnitAlongPath(unit, pursuitGoal.x, pursuitGoal.z, dt);
       }
     } else {
