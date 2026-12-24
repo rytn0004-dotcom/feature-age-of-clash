@@ -179,9 +179,9 @@ export function getDirectionalAttackModifierValues(
     isRearAttack = facingDot <= -0.45;
   }
 
-  const isCavalry = input.attackerCategory === 'cavalry';
+  const isCavalry = attackerCategory === 'cavalry';
   const vulnerableBackline =
-    input.defenderCategory === 'ranged' || input.defenderCategory === 'siege';
+    defenderCategory === 'ranged' || defenderCategory === 'siege';
 
   if (isRearAttack) {
     return writeDirectionalAttackResult(
